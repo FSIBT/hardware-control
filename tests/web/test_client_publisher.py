@@ -658,16 +658,22 @@ def test_start_refused_while_old_worker_is_alive(app, make_publisher):
         app.values = {("psu", "V"): 1.0}
         start_manual(pub)
         tick(pub)
-        assert wait_until(lambda: listener.fileno() >= 0)  # worker is pushing
-        time.sleep(0.2)  # let the push block on the silent server
-        pub.stop(timeout=0.2)
-        with pytest.raises(RuntimeError, match="still"):
-            pub.start()
-        assert wait_until(
-            lambda: not [t for t in threading.enumerate() if t.name == "web-publisher"]
-        )
-        start_manual(pub)  # fine once the old worker has ended
-        pub.stop()
+        # wait for the worker's connection: its push now blocks on the silent
+        # server (a fixed sleep was too short on a slow CI runner, where the
+        # worker had not connected yet)
+        listener.settimeout(10)
+        conn, _ = listener.accept()
+        with conn:
+            pub.stop(timeout=0.2)
+            with pytest.raises(RuntimeError, match="still"):
+                pub.start()
+            assert wait_until(
+                lambda: not [
+                    t for t in threading.enumerate() if t.name == "web-publisher"
+                ]
+            )
+            start_manual(pub)  # fine once the old worker has ended
+            pub.stop()
 
 
 @pytest.mark.parametrize(
