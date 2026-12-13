@@ -1,3 +1,28 @@
+# Python 3.15+ imports these when they are first used (PEP 810); older
+# versions ignore __lazy_modules__.
+__lazy_modules__ = [
+    "hardware_control.instruments.HP",
+    "hardware_control.instruments.Keithley",
+    "hardware_control.instruments.advantech",
+    "hardware_control.instruments.alicat",
+    "hardware_control.instruments.caen",
+    "hardware_control.instruments.hc_web",
+    "hardware_control.instruments.keysight",
+    "hardware_control.instruments.lakeshore",
+    "hardware_control.instruments.mks",
+    "hardware_control.instruments.ni",
+    "hardware_control.instruments.picotech",
+    "hardware_control.instruments.rigol",
+    "hardware_control.instruments.siglent",
+    "hardware_control.instruments.spellman",
+    "hardware_control.instruments.srs",
+    "hardware_control.instruments.tdkl",
+    "hardware_control.instruments.tenma",
+    "hardware_control.instruments.trinity_power",
+    "hardware_control.instruments.utility",
+    "hardware_control.instruments.vortran",
+]
+
 from .advantech import Adam_6015
 from .advantech import Adam_6024
 from .alicat import Alicat_M_Series
@@ -26,3 +51,25 @@ from .trinity_power import TPI
 from .spellman import Spellman_SL
 from .vortran import Stradus
 from .hc_web import HCWebServer
+
+# the subpackages and utility, which the imports above used to load
+import hardware_control.instruments.HP as HP
+import hardware_control.instruments.Keithley as Keithley
+import hardware_control.instruments.advantech as advantech
+import hardware_control.instruments.alicat as alicat
+import hardware_control.instruments.caen as caen
+import hardware_control.instruments.hc_web as hc_web
+import hardware_control.instruments.keysight as keysight
+import hardware_control.instruments.lakeshore as lakeshore
+import hardware_control.instruments.mks as mks
+import hardware_control.instruments.ni as ni
+import hardware_control.instruments.picotech as picotech
+import hardware_control.instruments.rigol as rigol
+import hardware_control.instruments.siglent as siglent
+import hardware_control.instruments.spellman as spellman
+import hardware_control.instruments.srs as srs
+import hardware_control.instruments.tdkl as tdkl
+import hardware_control.instruments.tenma as tenma
+import hardware_control.instruments.trinity_power as trinity_power
+import hardware_control.instruments.utility as utility
+import hardware_control.instruments.vortran as vortran

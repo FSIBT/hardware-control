@@ -45,6 +45,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The documentation dependencies moved from the `docs` extra (and the `dev`
   extra) to a `docs` dependency group that needs Python 3.13 or newer:
   `uv sync --group docs` instead of `pip install hardware-control[docs]`
+- Faster startup on Python 3.15+ only: `hardware_control` imports its
+  instruments, GUI widgets and controls when they are first used (PEP 810
+  lazy imports), so a program loads only the drivers and widgets it uses.
+  Older Python versions ignore this and import everything as before. On
+  3.15, `hc-query` starts in 0.04 s instead of 1 s
 
 ### Fixed
 - Virtual instruments are no longer queried for the `ONLINE` parameter in the
