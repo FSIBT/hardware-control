@@ -42,6 +42,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `hc-mcp` rewritten for `mcp >= 2.3.0`, supporting the 2026-07-28 protocol. It
   returns JSON, adds `call_commands` and `get_access_status`, and only offers
   the tools that the access mode allows
+- The documentation dependencies moved from the `docs` extra (and the `dev`
+  extra) to a `docs` dependency group that needs Python 3.13 or newer:
+  `uv sync --group docs` instead of `pip install hardware-control[docs]`
 
 ### Fixed
 - Virtual instruments are no longer queried for the `ONLINE` parameter in the

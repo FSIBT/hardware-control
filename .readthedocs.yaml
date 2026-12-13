@@ -10,14 +10,14 @@ build:
   apt_packages:
     - qmake6
   tools:
-    python: "3.11"
+    python: "3.13"
 
 sphinx:
    configuration: docs/source/conf.py
 
 python:
   install:
-    - method: pip
-      path: .
-      extra_requirements:
+    - method: uv
+      command: sync
+      groups:
         - docs

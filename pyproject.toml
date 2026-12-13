@@ -72,17 +72,9 @@ test = [
     "pytest >= 7.0.0",
     "pytest-benchmark >= 5.0.0",
 ]
-docs = [
-    "Sphinx >= 4.0.0",
-    "recommonmark",
-    "sphinx_rtd_theme",
-]
 dev = [
     "pytest >= 7.0.0",
     "pytest-benchmark >= 5.0.0",
-    "Sphinx >= 4.0.0",
-    "recommonmark",
-    "sphinx_rtd_theme",
     "ruff",
     "setuptools",
     "setuptools-scm",
@@ -99,9 +91,21 @@ homepage = "https://github.com/FSIBT/hardware-control"
 issues = "https://github.com/FSIBT/hardware-control/issues"
 changelog = "https://github.com/FSIBT/hardware-control/blob/main/CHANGELOG.md"
 
+[dependency-groups]
+docs = [
+    "Sphinx >= 4.0.0",
+    "recommonmark",
+    "sphinx_rtd_theme",
+]
+
 [tool.uv]
 # only use releases that are at least a week old (supply-chain cooldown)
 exclude-newer = "7 days"
+
+# the docs are built with Python 3.13 (CI, Read the Docs): locking the docs group for
+# Python 3.13 and newer only keeps one Sphinx version in uv.lock, so Dependabot can update it
+[tool.uv.dependency-groups]
+docs = { requires-python = ">=3.13" }
 
 [tool.setuptools.packages.find]
 where = ["src"]
