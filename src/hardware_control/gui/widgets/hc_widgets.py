@@ -23,12 +23,20 @@ from PyQt6.QtWidgets import (
     QSpinBox,
     QSizePolicy,
 )
-from PyQt6.QtGui import QPixmap, QIcon, QDoubleValidator, QFont, QFontMetrics
+from PyQt6.QtGui import (
+    QDoubleValidator,
+    QFont,
+    QFontMetrics,
+    QIcon,
+    QPixmap,
+    QValidator,
+)
 from PyQt6 import QtCore
 
 from rich import print
 
 from ...base.hooks import call_hooks
+from .digit_steps import DigitStepMixin, pad_number, step_text, strip_padding
 
 
 logger = logging.getLogger(__name__)
@@ -311,8 +319,12 @@ class HCLabel(HCMixin, QLabel):
         super().setText(text)
 
 
-class HCLineEdit(HCMixin, QLineEdit):
+class HCLineEdit(HCMixin, DigitStepMixin, QLineEdit):
     """A simple control widget with a label (QLabel) and an input box (QLineEdit).
+
+    If the text is a number, the left and right keys select a digit and the
+    up and down keys change it. The new value is sent on Enter or when the
+    widget loses the focus.
 
     Parameters
     ----------
@@ -355,7 +367,25 @@ class HCLineEdit(HCMixin, QLineEdit):
 
         self.setText(default_txt)
 
+        self._setup_digit_steps(self)
         self.editingFinished.connect(self.value_change)
+
+    def _step_digit(self, steps: int) -> None:
+        text = step_text(self.text(), self._digit, steps)
+        validator = self.validator
+        if validator is not None:
+            state = validator.validate(text, 0)[0]
+            if state != QValidator.State.Acceptable:
+                self._highlight_digit()
+                return
+        self.setText(text)
+        self.setModified(True)
+        self._highlight_digit()
+
+    def _remove_padding(self) -> None:
+        modified = self.isModified()
+        self.setText(strip_padding(self.text()))
+        self.setModified(modified)
 
     def value_change(self) -> None:
         # https://forum.qt.io/topic/105335/qlineedit-editingfinished-called-twice-if-press-enter-key-actual-bug/8
@@ -366,14 +396,19 @@ class HCLineEdit(HCMixin, QLineEdit):
         self.setModified(False)
 
         value = self.text()
+        if self._digit is not None:
+            value = strip_padding(value)
         self.app.set_instrument_parameter(self.instrument, self.parameter, value)
 
     def widget_update(self, value) -> None:
         self.setText(value)
 
 
-class UserEditMixin:
+class UserEditMixin(DigitStepMixin):
     """Tell edits by the user from values set by the program in a Qt spin box.
+
+    The left and right keys select a digit, and all steps then change this
+    digit, see :class:`~.digit_steps.DigitStepMixin`.
 
     The default range is wide, since Qt's own default (0 to 99) silently
     changes any value outside of it.
@@ -386,6 +421,7 @@ class UserEditMixin:
         self._edited = False
         self._out_of_range = None
         self.lineEdit().textEdited.connect(self._mark_edited)
+        self._setup_digit_steps(self.lineEdit())
 
     def _mark_edited(self) -> None:
         self._edited = True
@@ -393,9 +429,26 @@ class UserEditMixin:
     def stepBy(self, steps: int) -> None:
         """Called by Qt for the arrow buttons, the arrow keys and the mouse wheel."""
         old = self.value()
-        super().stepBy(steps)
+        if self._digit is None:
+            super().stepBy(steps)
+        else:
+            single_step = self.singleStep()
+            step = 10.0**self._digit
+            self.setSingleStep(step if isinstance(single_step, float) else int(step))
+            super().stepBy(steps)
+            self.setSingleStep(single_step)
+            self._highlight_digit()
         if self.value() != old:
             self._mark_edited()
+
+    def textFromValue(self, value) -> str:
+        """Called by Qt. Keeps the selected digit visible if it becomes zero."""
+        text = super().textFromValue(value)
+        digit = getattr(self, "_digit", None)
+        return text if digit is None else pad_number(text, digit)
+
+    def _remove_padding(self) -> None:
+        self.lineEdit().setText(self.textFromValue(self.value()))
 
     def take_edit(self) -> bool:
         """Return True once after the user changed the value."""

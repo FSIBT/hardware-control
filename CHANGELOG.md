@@ -56,6 +56,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `examples/web_monitor_demo.py` and `examples/web_client_standalone.py`
 - `Alarm(..., no_data_after=30)` also triggers the alarm if there is no new
   number for 30 seconds, e.g. since the instrument is offline. Off by default
+- Number inputs (`HCSpinBox`, `HCDoubleSpinBox`, `HCDoubleSpinComboBox` and
+  `HCLineEdit`): the left and right keys select a digit, which is highlighted for
+  a few seconds, and the up and down keys change the value in steps of this
+  digit, e.g. by 100, 10, 1 or 0.1
 
 ### Changed
 - `hc-mcp` rewritten for `mcp >= 2.3.0`, supporting the 2026-07-28 protocol. It
