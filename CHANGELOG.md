@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Caen_RSeries`: `CH<X>_I_MAX` is now a limit for `CH<X>_I_SET`. Before,
   setting it changed the set current of the channel. Use `CH<X>_I_SET` to set
   the current (not tested on hardware)
+- `Spellman_SL`: values outside of 0 to 120 kV and 0 to 2.5 mA are rejected
+  instead of changed to the nearest allowed value (not tested on hardware)
 
 ### Added
 - Remote access modes: off, read-only and full control, with an optional time
@@ -69,6 +71,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   contain a token
 - `Caen_RSeries`: replies that report an error are logged, and no longer
   read as a value (not tested on hardware)
+- `Spellman_SL`: reading voltage and current failed; both now also have
+  decimals. Error replies are logged, and a lost connection marks the
+  instrument as offline (not tested on hardware)
 
 ## [4.1.2] 2026-11-01
 

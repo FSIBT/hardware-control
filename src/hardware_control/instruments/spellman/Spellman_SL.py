@@ -5,13 +5,17 @@
 """
 
 import logging
-import math
 
 import numpy as np
 
 
 from ...base import Instrument
-from ...base.hooks import scaling_converter, format_int
+from ...base.hooks import (
+    format_float,
+    format_int,
+    reject_above_limit,
+    scaling_converter,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -75,14 +79,14 @@ class Spellman_SL(Instrument):
         self.add_parameter(
             "CH0_V_READ",
             read_command=f"{chr(2)}14,{chr(3)}",
-            post_hooks=[scaling_converter(120 / 4095), self.roundup()],
+            post_hooks=[scaling_converter(120 / 4095), format_float(".3f")],
             dummy_return="20",
         )
 
         self.add_parameter(
             "CH0_I_READ",
             read_command=f"{chr(2)}15,{chr(3)}",
-            post_hooks=[scaling_converter(2.5 / 4095), self.roundup()],
+            post_hooks=[scaling_converter(2.5 / 4095), format_float(".4f")],
             dummy_return="1",
         )
 
@@ -93,7 +97,11 @@ class Spellman_SL(Instrument):
             "CH0_V_SET",
             set_command=f"{chr(2)}10,{{}},{chr(3)}",
             pre_hooks=[
-                self.voltage_validator(self.max_V),
+                reject_above_limit(
+                    lambda: self.max_V,
+                    f"{instrument_name} CH0_V_SET",
+                    allow_negative=False,
+                ),
                 scaling_converter(4095 / 120),
                 format_int,
             ],
@@ -103,7 +111,11 @@ class Spellman_SL(Instrument):
             "CH0_I_SET",
             set_command=f"{chr(2)}11,{{}},{chr(3)}",
             pre_hooks=[
-                self.current_validator(self.max_I),
+                reject_above_limit(
+                    lambda: self.max_I,
+                    f"{instrument_name} CH0_I_SET",
+                    allow_negative=False,
+                ),
                 scaling_converter(4095 / 2.5),
                 format_int,
             ],
@@ -129,24 +141,6 @@ class Spellman_SL(Instrument):
                 dummy_return=self.dummy_status_return,
             )
 
-    def voltage_validator(self, value_max):
-        def validator(value):
-            value = float(value)
-            if value < 0:
-                return 0
-            return min(value, value_max)
-
-        return validator
-
-    def current_validator(self, value_curr):
-        def validator(value):
-            value = float(value)
-            if value < 0:
-                return 0
-            return min(value, value_curr)
-
-        return validator
-
     def create_parse_status(self, pos):
         def status_value(value):
             return value[pos]
@@ -157,16 +151,10 @@ class Spellman_SL(Instrument):
         value = bool(np.random.randint(10))
         return "True" if value != 1 else "False"
 
-    def roundup(self):
-        def round(value):
-            return f"{int(float(math.ceil(value)))}"
+    def read_package(self) -> list[str]:
+        """Read a reply and return its comma separated fields.
 
-        return round
-
-    def read_package(self):
-        """Read a string from the instrument.
-
-        This string consists of:
+        The reply consists of:
         ASCII STX (Start of message)
         2 ASCII numbers for command
         , SCII 0x2C character
@@ -179,31 +167,47 @@ class Spellman_SL(Instrument):
         Example: set KV to 1024: <STX>10,1024,<ETX>
 
         """
-        # read power supply's return value from after start char to before end char
-        value = self.device.recv(200)
-        value = str(value)[6:-6].split(",")
-        # response message has comma after STX only if error
-        if value[0] == "":
-            if value[0] == "1":
-                logger.error("Wrong number of parameters or parameter out of range")
-                return "Error, check log"
-            else:
-                logger.error("Parsing error or invalid command code.")
-                return value
-        # voltage or current reads only have one value, return as float to scale
-        if value[0] == "14" or value[0] == "15":
-            return float(value[1])
-        # only other option is status read so return list
-        return value
+        reply = self.device.recv(200).decode("ascii", errors="replace")
+        return reply.strip(f"{chr(2)}{chr(3)}").removesuffix(",").split(",")
 
-    def write(self, command):
-        self.device.send(command.encode())
-        x = self.read_package()
-        return x
+    def _exchange(self, command: str) -> list[str] | None:
+        """Send a command and return the fields of the reply, or None on an error."""
+        if self._dummy or not self._online:
+            return None
+        try:
+            self.device.sendall(command.encode())
+            fields = self.read_package()
+        except Exception:
+            logger.error(f"{self.name}: '{command[1:-1]}' failed", exc_info=True)
+            self._online = False
+            return None
+        # the command number is only missing in an error reply
+        if fields[0] == "":
+            self._log_refused(command, fields[1:])
+            return None
+        return fields
 
-    def query(self, command):
-        x = self.write(command)
-        return x
+    def _log_refused(self, command: str, error: list[str]) -> None:
+        reason = {
+            "1": "wrong number of parameters or parameter out of range",
+            "2": "parsing error or invalid command code",
+        }.get(error[0] if error else "", f"unexpected reply {error}")
+        logger.error(f"{self.name}: '{command[1:-1]}' refused: {reason}")
+
+    def write(self, command: str) -> None:
+        """Send a set command; the instrument confirms it with a '$'."""
+        fields = self._exchange(command)
+        if fields is not None and fields[1:] != ["$"]:
+            self._log_refused(command, fields[1:])
+
+    def query(self, command: str):
+        """Return the value for voltage and current, all fields for the status."""
+        fields = self._exchange(command)
+        if fields is None:
+            return None
+        if fields[0] in ("14", "15"):
+            return fields[1]
+        return fields
 
     def return_status(self):
         def status_dict(value):
