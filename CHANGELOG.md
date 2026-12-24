@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Remote access is now off by default. `hc-query` and other clients get an
   error, also for reads, until it is turned on in the App with the new menu
   or status bar indicator, or with `app.set_remote_access()`
+- Requires Python 3.12 or newer (the minimum of the current numpy)
 
 ### Added
 - Remote access modes: off, read-only and full control, with an optional time

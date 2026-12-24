@@ -4,7 +4,7 @@ Hardware Control supplies a collection of widgets and instrument drivers for con
 instruments. This guide will walk you through setting up a simple control
 program using Hardware Control.
 
-**Requirements:** Python 3.11 or higher (Python 3.14 is supported)
+**Requirements:** Python 3.12 or higher (up to 3.15 is tested)
 
 ### 1. Import Hardware Control
 
