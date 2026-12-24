@@ -96,8 +96,8 @@ class Demo(hc.HCMainWindow):
 
     def return_measured_vals(self):
         """Function that returns all the values measured up to this point."""
-        # Check if the list of measured values exists; if it does not, create it
-        if not hasattr(self, "measured_values"):
+        # Start a new list for the first value of each scan
+        if self.scan_widget.count == 0:
             self.measured_values = []
         # Add a random "measured value" to the list of measured values
         self.measured_values.append(random.uniform(0.0, 100.0))

@@ -4,9 +4,10 @@
 """
 
 from collections.abc import Callable
-import datetime
 import logging
+import re
 import time
+from typing import Any
 import warnings
 
 logger = logging.getLogger(__name__)
@@ -31,13 +32,11 @@ with warnings.catch_warnings():
         logger.warning(f"Error importing GPy: {e} - Gaussian Process features disabled")
 
 import numpy as np
-from scipy.stats import rv_discrete
 
 from PyQt6 import QtCore
 from PyQt6.QtCore import QTimer
 from PyQt6.QtGui import QIcon, QIntValidator
 from PyQt6.QtWidgets import (
-    QApplication,
     QGroupBox,
     QLineEdit,
     QProgressBar,
@@ -55,12 +54,34 @@ from .hc_widgets import load_pixmap
 logger = logging.getLogger(__name__)
 
 
+def parse_values(text: str) -> list[float]:
+    """Return the numbers in a text, which are separated by commas, spaces, or lines."""
+    values = [float(x) for x in re.split(r"[,\s]+", text) if x]
+    if not np.isfinite(values).all():
+        raise ValueError("the values need to be finite numbers")
+    return values
+
+
+def range_values(start: float, end: float, step: float) -> list[float]:
+    """Return the values from start to at most end; the step is negative to go down."""
+    if not np.isfinite([start, end, step]).all():
+        raise ValueError("start, end, and step need to be finite numbers")
+    if step == 0:
+        raise ValueError("the step is 0")
+    steps = (end - start) / step
+    if steps < 0:
+        raise ValueError(f"a step of {step} does not lead from {start} to {end}")
+    # allow for rounding errors, e.g. (0.3 - 0) / 0.1 is a bit less than 3
+    number = int(steps + 1e-6) + 1
+    return [float(f"{start + i * step:.12g}") for i in range(number)]
+
+
 class regressor:
     """Object that contains the Gaussian process capability of the scan widget."""
 
     def __init__(self, x_prescans, y_prescans, stepsize):
         # Intialize GP regressor object with the prescan measurements
-        self.x_measured = x_prescans
+        self.x_measured = np.asarray(x_prescans, dtype=float)
         self.y_measured = np.array(y_prescans)
         num_points = int((np.max(self.x_measured) - np.min(self.x_measured)) / stepsize)
         num_points += 1
@@ -127,7 +148,7 @@ class regressor:
         if np.count_nonzero(prob) != 0:
             prob /= prob.sum()
 
-            return prob
+        return prob
 
     def next_query_val(self):
         """Select the best point to measure next in a parameter scan."""
@@ -136,7 +157,8 @@ class regressor:
         # Form a normalized probability distribution out of the standard deviations
         pk = std
         pk = np.where(pk < 0, 0, pk)
-        pk /= pk.sum()
+        if pk.sum() > 0:
+            pk /= pk.sum()
 
         # Artificially deflate probability of choosing a point to measure that has many trained points next to it
         neigh_prob = self.neighbor_probability(
@@ -161,18 +183,15 @@ class regressor:
 
         # Normalize probability distribution...again
         pk = np.where(pk < 0, 0, pk)
+        if pk.sum() == 0:
+            # nothing stands out: any point that is not measured yet, if there is one
+            pk = np.where(idx_to_zero, 0.0, 1.0).reshape(pk.shape)
+            if pk.sum() == 0:
+                pk = np.ones(pk.shape)
         pk /= pk.sum()
 
         # Select x value for next query using the probability distribution
-        # (rv_discrete only takes integers, so we scale all values up by 100
-        # before using rv_discrete and then scale back down afterwards; for this
-        # reason, the stepsize of x_potential cannot be less than 0.01, for under
-        # those conditions there would still be some values that would not be
-        # whole numbers)
-        S = rv_discrete(
-            values=[(1e2 * self.x_potential).astype(int).reshape(-1, 1), pk]
-        )
-        x_query = float(S.rvs()) / 1e2
+        x_query = float(np.random.choice(self.x_potential, p=pk.ravel()))
         self.x_measured = np.append(self.x_measured, x_query).reshape(-1, 1)
 
     def update_model(self, new_y_val):
@@ -224,24 +243,28 @@ class ScanWidget(QGroupBox):
     name
         The scan widget name that appears in the user interface
     actions
-        A dictionary in which the values are functions to be called at each measured value
+        A dictionary in which the values are functions to be called at each scanned value,
+        after the parameter was set and the pause before
     scan_parameters
-        The parameters that one can scan; if no parameters are specified, then all parameters
-        in the instrument will be considered scan parameters
+        The parameters that one can scan, as a list for each instrument; if no parameters are
+        specified, then all parameters that can be set will be considered scan parameters
     GP_option
         Option to use a Gaussian process scan or not
     get_measured_values_fxn
-        Function that makes and returns a measurement at each parameter value
+        Function that makes a measurement at each parameter value and returns a list of all
+        measurements of this scan; required for a Gaussian process scan
     scan_cycle_fxn
         Optional function that will be executed after each measurement
         (i.e. once per measurement cycle)
     finish_scan_fxn
-        Optional function that will be executed at the conclusion of the scan
+        Optional function that will be executed at the conclusion of the scan, also if it
+        was stopped
 
+    An error in one of these functions is logged and stops the scan.
 
     :Scan Range GUI Parameters: * **Start** - Value at which the scan starts
-                                * **Stop** - Value at which the scan ends
-                                * **Step** - The step size between the values measured in the scan
+                                * **End** - Value at which the scan ends; it is only measured if it is a whole number of steps away
+                                * **Step** - The step size between the values measured in the scan; negative to scan down
 
 
     :Gaussian Process GUI Parameters: * **Start** - Value at which the Gaussian process pre-scan starts; this is also the minimum value that the Gaussian process will ever measure
@@ -258,7 +281,7 @@ class ScanWidget(QGroupBox):
         actions: dict,
         scan_parameters: dict | None = None,
         GP_option: bool = False,
-        get_measured_values_fxn: Callable = None,
+        get_measured_values_fxn: Callable | None = None,
         scan_cycle_fxn: Callable | None = None,
         finish_scan_fxn: Callable | None = None,
     ):
@@ -280,10 +303,21 @@ class ScanWidget(QGroupBox):
 
         self.values = ""
         self.val_list = []
-        self.count = 0
+        self.count = 0  # position of the current value in val_list
         self.number_of_values = 0
         self.GP_option = GP_option
-        self.GP_offset = 0.0
+        self.GP_regressor = None
+        self.GP_n_prescans = 0
+        self.GP_step = 0.0
+        self.measured_yvals = None
+
+        self.scanning = False
+        self.pause_before = True
+        self.end_time = 0.0
+        self._is_GP_scan = False
+        # counts the scans, to notice if one was replaced during a user function
+        self._run = 0
+        self._waiting_for_parameters = set()
 
         # Create scan widget UI elements
         # UI 1: Indicates instrument and parameter
@@ -549,6 +583,7 @@ class ScanWidget(QGroupBox):
 
         # Create timer to do scan
         self.scan_timer = QTimer(self)
+        self.scan_timer.timeout.connect(self.pause)
 
     def browse_values_files(self) -> None:
         """Browse files to use for scanning range."""
@@ -563,36 +598,47 @@ class ScanWidget(QGroupBox):
         self.values_file_edit.setText(filename)
 
     def set_instrument(self) -> None:
-        """When an instrumnet is selected, update the list of parameterts that can be scanned."""
-        if self.instrument_drop.currentText() == "":
-            # If within the first two minutes of running, reading data may not yet be configured
-            if (
-                not (
-                    datetime.datetime.now(datetime.UTC) - self.app.birth_time
-                ).total_seconds()
-                <= 2 * 60
-            ):
-                logger.warning("Scan Instrument dropdown is empty.")
-            return
-        else:
-            self.scan_instrument = self.instrument_drop.currentText()
-
-        self.parameter_drop.clear()
-        # If a list of scan_parameters is provided for each instrument,
-        # add those parameters to the parameter dropdown
-        if self.scan_parameters is not None:
-            self.parameter_drop.addItems(self.scan_parameters[self.scan_instrument])
-        # If list of scan parameters is not provided, add all the
-        # scan instrument's parameters to the parameter dropdown
-        else:
-            parameters = self.app.list_instrument_parameters(
-                self.instrument_drop.currentText()
-            )
-            self.parameter_drop.addItems(parameters)
+        """When an instrument is selected, update the list of parameters that can be scanned."""
+        self.scan_instrument = self.instrument_drop.currentText() or None
+        self._fill_parameters()
 
         # Set the scan bar progress to 0%
         self.scan_progress = 0
         self.progress_bar.setValue(self.scan_progress)
+
+        # the parameters of a remote instrument are not known before it connects
+        instrument = self.scan_instrument
+        if (
+            instrument is not None
+            and self.scan_parameters is None
+            and not self.app.parameters_known(instrument)
+            and instrument not in self._waiting_for_parameters
+        ):
+            self._waiting_for_parameters.add(instrument)
+            self.app.when_parameters_known(
+                instrument, lambda: self._parameters_arrived(instrument)
+            )
+
+    def _parameters_arrived(self, instrument: str) -> None:
+        self._waiting_for_parameters.discard(instrument)
+        if self.scan_instrument == instrument:
+            self._fill_parameters()
+
+    def _fill_parameters(self) -> None:
+        """List the parameters of the selected instrument.
+
+        These are the given scan parameters, or all parameters that can be set.
+        """
+        self.parameter_drop.clear()
+        if self.scan_instrument is None:
+            return
+        if self.scan_parameters is not None:
+            parameters = self.scan_parameters.get(self.scan_instrument, [])
+        else:
+            _, parameters, _ = self.app.get_instrument_parameters_and_commands(
+                self.scan_instrument
+            )
+        self.parameter_drop.addItems(parameters)
 
     def set_parameter(self) -> None:
         """When a parameter is selected, designate it as the scan parameter."""
@@ -604,184 +650,237 @@ class ScanWidget(QGroupBox):
 
     def action_changed(self) -> None:
         """Change the action done at each scanned value."""
-        self.scan_action = self.actions[self.action_drop.currentText()]
+        self.scan_action = self.actions.get(self.action_drop.currentText())
 
-    def new_scan(self):
-        "Set all parameters to initital scanning state and call start_scan."
-        self.count = 0
-        self.new_scan_time = ""
-        self.continue_scan = False
-        self.start_scan()
+    def new_scan(self) -> None:
+        """Start a new scan at the first value."""
+        self.start_scan(continuing=False)
 
-    def start_scan(self):
-        "Enable stop scan button and call scanning function."
-        if self.scan_instrument is None:
+    def continue_scan(self) -> None:
+        """Continue the previous scan.
+
+        A scan that was stopped goes on with the values that are left. After a
+        finished scan the values that are entered now are added to it.
+        """
+        self.start_scan(continuing=True)
+
+    def start_scan(self, continuing: bool = False) -> None:
+        """Check the inputs, set the first value and start the timers."""
+        if self.scanning:
+            logger.error("Scan Widget: a scan is already running.")
+            return
+        if not self.scan_instrument or not self.scan_parameter:
             logger.error(
-                f"Failed to find instrument {self.instrument_drop.currentText()}"
+                "Scan Widget: select an instrument and a parameter to start a scan."
             )
             return
-        if not self.compute_values():
+        if self.use_GP.isChecked() and self.get_measured_values is None:
+            logger.error("Scan Widget: a GP scan needs a function that measures.")
             return
-        instrument = self.instrument_drop.currentText()
-        parameter = self.parameter_drop.currentText()
+        if not self.compute_values(continuing):
+            return
         logger.info(
-            f"Starting scan\n\tInstrument: {instrument}\n\tParameter: {parameter}\n\tValues:{self.val_list}"
+            f"Starting scan\n\tInstrument: {self.scan_instrument}\n\tParameter: {self.scan_parameter}\n\tValues:{self.val_list}"
         )
-        self.scan_button.setEnabled(False)
-        self.continue_scan_button.setEnabled(False)
-        self.stop_button.setEnabled(True)
-        self.pause_before = True
-        self.pause_before_after()
+        self._run += 1
+        self.scan_finished = False
+        self._set_scanning(True)
+        self._go_to_value()
 
-    def compute_values(self):
-        """Compute the values for the scan to iterate over."""
+    def _set_scanning(self, scanning: bool) -> None:
+        """Set which inputs can be used."""
+        self.scanning = scanning
+        self.stop_button.setEnabled(scanning)
+        for widget in (
+            self.scan_button,
+            self.continue_scan_button,
+            # a running scan must not change to another parameter
+            self.instrument_drop,
+            self.parameter_drop,
+            self.values_select_box,
+        ):
+            widget.setEnabled(not scanning)
+
+    def _read_values(self) -> list[float]:
+        """Return the values of a List, Range or File scan.
+
+        Raises ValueError or OSError if this is not possible.
+        """
+        if self.use_range.isChecked():
+            start = float(self.range_start_edit.text())
+            end = float(self.range_end_edit.text())
+            step = float(self.range_step_edit.text())
+            return range_values(start, end, step)
         if self.use_list.isChecked():
-            new_val_list = [float(x) for x in self.list_edit.text().split(",")]
-            if self.continue_scan:
-                self.val_list += new_val_list
-            else:
-                self.val_list = new_val_list
-        elif self.use_range.isChecked():
-            try:
-                start = float(self.range_start_edit.text())
-                end = float(self.range_end_edit.text())
-                step_size = float(self.range_step_edit.text())
-            except ValueError:
-                logger.error(
-                    "Scan Widget: Invalid values for Range Scan start, end, or step."
-                )
-                return False
-            if self.continue_scan:
-                self.val_list += [
-                    float(v) for v in np.arange(start, end + step_size, step_size)
-                ]
-            else:
-                self.val_list = [
-                    float(v) for v in np.arange(start, end + step_size, step_size)
-                ]
-        elif self.use_file.isChecked():
+            return parse_values(self.list_edit.text())
+        if self.use_file.isChecked():
             filename = self.values_file_edit.text()
             if filename == "":
-                logger.error("Scan Widget: No filename provided for values file")
-                return False
-            # Read files
+                raise ValueError("no filename for the values")
             with open(filename) as file:
-                file_str = file.read().replace("\n", "")
-            new_val_list = [float(x) for x in file_str.split(",")]
-            if self.continue_scan:
-                self.val_list += new_val_list
-            else:
-                self.val_list = new_val_list
+                return parse_values(file.read())
+        raise ValueError("select a scanning method: Range, GP, List, or File")
 
-        elif self.use_GP.isChecked():
-            # If GP values are not inputted, get them from scan values
-            if self.GP_start_edit.text() == "":
-                self.GP_start_edit.setText(self.range_start_edit.text())
-            if self.GP_end_edit.text() == "":
-                self.GP_end_edit.setText(self.range_end_edit.text())
-            if self.GP_step_edit.text() == "":
-                self.GP_step_edit.setText(self.range_step_edit.text())
+    def _read_GP_values(self) -> tuple[list[float], int, float]:
+        """Return the pre-scan values, number of queries, and step of a GP scan."""
+        # If GP values are not inputted, get them from scan values
+        for GP_edit, range_edit in (
+            (self.GP_start_edit, self.range_start_edit),
+            (self.GP_end_edit, self.range_end_edit),
+            (self.GP_step_edit, self.range_step_edit),
+        ):
+            if GP_edit.text() == "":
+                GP_edit.setText(range_edit.text())
 
-            if float(self.GP_step_edit.text()) < 0.01:
-                logger.error(
-                    "ValueError: Gaussian process stepsize must be greater than 0.01."
-                )
-                return False
-            try:
-                start = float(self.GP_start_edit.text())
-                end = float(self.GP_end_edit.text())
-                step_size = float(self.GP_step_edit.text())
-            except ValueError:
-                logger.error(
-                    "Scan Widget: Invalid values for GP Scan start, end, or step."
-                )
-                return False
+        start = float(self.GP_start_edit.text())
+        end = float(self.GP_end_edit.text())
+        step = float(self.GP_step_edit.text())
+        n_queries = int(self.GP_n_queries_edit.text())
+        n_prescans = int(self.GP_n_prescans_edit.text())
 
-            self.GP_n_queries = int(self.GP_n_queries_edit.text())
-            self.GP_n_prescans = int(self.GP_n_prescans_edit.text())
+        if not np.isfinite([start, end, step]).all():
+            raise ValueError("start, end, and step need to be finite numbers")
+        if step < 0.01:
+            raise ValueError("the step of a GP scan must be at least 0.01")
+        if n_prescans < 2:
+            raise ValueError("a GP scan requires at least 2 pre-scans")
+        if n_queries < 0:
+            raise ValueError("the number of queries is negative")
+        if abs(end - start) / (n_prescans - 1) <= step:
+            raise ValueError("the step is larger than the step of the pre-scans")
+        prescans = [float(x) for x in np.linspace(start, end, n_prescans)]
+        return prescans, n_queries, step
 
-            if self.GP_n_prescans < 2:
-                logger.error(
-                    "ValueError: Gaussian process requires at least 2 prescans."
-                )
-                return False
+    def compute_values(self, continuing: bool = False) -> bool:
+        """Compute the values for the scan to iterate over.
 
-            self.prescan_vals = np.linspace(
-                int(self.GP_start_edit.text()),
-                int(self.GP_end_edit.text()),
-                self.GP_n_prescans,
-            )
+        Returns False, and keeps the previous scan, if the inputs can't be used.
+        """
+        if continuing and self.count < len(self.val_list):
+            return True  # the scan was stopped: values are left
 
-            if np.max(np.diff(self.prescan_vals)) <= float(self.GP_step_edit.text()):
-                logger.error(
-                    "ValueError: The GP minimum stepsize is larger than the prescan values stepsize."
-                )
-                return False
-
-            if self.continue_scan:
-                self.number_of_values += self.GP_n_queries
-                self.val_list = np.append(
-                    self.val_list, np.zeros(int(self.GP_n_queries))
-                )
-            else:
-                self.number_of_values = self.GP_n_queries + len(self.prescan_vals)
-                self.val_list = np.append(
-                    self.prescan_vals, np.zeros(int(self.GP_n_queries))
-                )
-
-            return True
-        else:
-            logger.error("Please select a scanning method: Range, GP, List, or File.")
+        use_GP = self.use_GP.isChecked()
+        if continuing and use_GP != self._is_GP_scan:
+            logger.error("Scan Widget: can't change to or from GP to continue a scan.")
+            return False
+        if use_GP and not HAS_GP_FEATURES:
+            logger.error("Scan Widget: a GP scan needs the package GPy.")
             return False
 
+        try:
+            if use_GP:
+                prescans, n_queries, step = self._read_GP_values()
+                # the values to query are not known yet
+                new_values = [0.0] * n_queries
+                if not continuing:
+                    new_values = prescans + new_values
+            else:
+                new_values = self._read_values()
+            if not new_values:
+                raise ValueError("there are no values to scan")
+        except (ValueError, OSError) as e:
+            logger.error(f"Scan Widget: invalid values for the scan: {e}")
+            return False
+
+        if continuing:
+            self.val_list += new_values
+        else:
+            self.count = 0
+            self.val_list = new_values
+            self._is_GP_scan = use_GP
+            self.GP_regressor = None
+            if use_GP:
+                self.GP_n_prescans = len(prescans)
+                self.GP_step = step
         self.number_of_values = len(self.val_list)
         return True
 
-    def pause_before_after(self):
-        """Determine whether an upcoming pause is before or after a measurement and call the pause function."""
-        self.start_time = time.time()
-        if self.pause_before:
-            dt = float(self.pause_edit_before.text())
-        else:
-            dt = float(self.pause_edit_after.text())
-        self.end_time = self.start_time + dt
+    def _go_to_value(self) -> None:
+        """Set the scan parameter to the current value and start the pause before."""
+        if self._is_GP_scan and self.count >= self.GP_n_prescans:
+            try:
+                self._query_GP()
+            except Exception:
+                logger.exception("Scan Widget: the Gaussian process failed.")
+                self.button_stop_scan()
+                return
+        self.app.set_instrument_parameter(
+            self.scan_instrument, self.scan_parameter, str(self.val_list[self.count])
+        )
+        self.pause_before = True
+        self.pause_before_after()
 
+    def _query_GP(self) -> None:
+        """Let the Gaussian process select the current value."""
+        if self.GP_regressor is None:
+            logger.info("Finished GP Pre-Scan. Starting GP querying.")
+            self.GP_regressor = regressor(
+                self.val_list[: self.count],
+                self.measured_yvals[: self.count],
+                self.GP_step,
+            )
+        GP = self.GP_regressor
+        # a stopped scan has selected a value already, but not measured it
+        if len(GP.x_measured) <= len(GP.y_measured):
+            GP.next_query_val()
+        self.val_list[self.count] = float(np.ravel(GP.x_measured)[-1])
+
+    def pause_before_after(self) -> None:
+        """Determine whether an upcoming pause is before or after a measurement and start it."""
+        edit = self.pause_edit_before if self.pause_before else self.pause_edit_after
         try:
-            self.scan_timer.timeout.disconnect()
-        except TypeError:
-            pass
-        self.scan_timer.timeout.connect(self.pause)
+            dt = max(0.0, float(edit.text()))
+        except ValueError:
+            logger.error(f"Scan Widget: invalid pause '{edit.text()}', using 0 s.")
+            dt = 0.0
+        self.end_time = time.monotonic() + dt
         self.scan_timer.start(100)
 
-    def pause(self):
-        """Give instruments time to update by pausing before and after measurement.
+    def _call(self, function: Callable | None) -> tuple[bool, Any]:
+        """Call a function of the user.
 
-        After pausing before, this function calls operate_cycle to start a new cycle."""
-        time_left = self.end_time - time.time()
+        Returns if the scan goes on, and the result. The scan stops if the
+        function fails, or if it was stopped while the function was running.
+        """
+        if function is None:
+            return True, None
+        run = self._run
+        try:
+            result = function()
+        except Exception:
+            logger.exception(f"Scan Widget: error in {function}, stopping the scan.")
+            if self.scanning and run == self._run:
+                self.button_stop_scan()
+            return False, None
+        return self.scanning and run == self._run, result
+
+    def pause(self) -> None:
+        """Give instruments time to update by pausing before and after the scan action.
+
+        After the pause after the action, this function calls operate_cycle."""
+        label = (
+            self.pause_timer_label_before
+            if self.pause_before
+            else self.pause_timer_label_after
+        )
+        time_left = self.end_time - time.monotonic()
         if time_left > 0:
-            if self.pause_before:
-                self.pause_timer_label_before.setText(f"{time_left:.1f}")
-            else:
-                self.pause_timer_label_after.setText(f"{time_left:.1f}")
-        else:
-            if self.pause_before:
-                self.pause_timer_label_before.setText("0.0")
-            else:
-                self.pause_timer_label_after.setText("0.0")
-            self.scan_timer.stop()
-            if self.pause_before:
-                scan_action = self.action_drop.currentText()
-                func = self.actions.get(scan_action, None)
-                if func is not None:
-                    logger.info(f"Running scan function '{scan_action}'")
-                    func()
-                self.first_run = False
-                self.pause_before = False
-                self.pause_before_after()
-            else:
-                self.operate_cycle()
+            label.setText(f"{time_left:.1f}")
+            return
+        label.setText("0.0")
+        self.scan_timer.stop()
+        if not self.pause_before:
+            self.operate_cycle()
+            return
 
-    def operate_cycle(self):
+        scan_action = self.action_drop.currentText()
+        logger.info(f"Running scan function '{scan_action}'")
+        goes_on, _ = self._call(self.actions.get(scan_action))
+        if goes_on:
+            self.pause_before = False
+            self.pause_before_after()
+
+    def operate_cycle(self) -> None:
         """Perform all actions that take place at one scan value measurement (i.e. in one cycle).
 
         These actions include making the desired measurement, updating the Gaussian
@@ -789,59 +888,33 @@ class ScanWidget(QGroupBox):
         updating the progress bar, moving to the next scan value to measure, and
         pausing when all these actions are completed.
         """
-        if self.use_GP.isChecked() is False:
-            self.GP_n_prescans = np.inf
-        self.measured_yvals = self.get_measured_values()
-
-        if self.count >= self.GP_n_prescans or self.continue_scan:
-            self.GP_regressor.update_model(
-                self.measured_yvals[self.count],
-            )
-        self.scan_cycle_fxn()
-
-        # Update progress bar
-        self.scan_progress = str((self.count + 1) / self.number_of_values * 100)
-        self.progress_bar.setValue(float(self.scan_progress))
-        QApplication.processEvents()
+        goes_on, self.measured_yvals = self._call(self.get_measured_values)
+        if not goes_on:
+            return
+        if self.GP_regressor is not None:
+            try:
+                self.GP_regressor.update_model(self.measured_yvals[self.count])
+            except Exception:
+                logger.exception("Scan Widget: the Gaussian process failed.")
+                self.button_stop_scan()
+                return
+        goes_on, _ = self._call(self.scan_cycle_fxn)
+        if not goes_on:
+            return
 
         # Move to next scan value
         self.count += 1
+        self.scan_progress = int(self.count / self.number_of_values * 100)
+        self.progress_bar.setValue(self.scan_progress)
         if self.count == self.number_of_values:
             logger.info(
                 f"Finished scan\n\tInstrument: {self.scan_instrument}\n\tParameter: {self.scan_parameter}\n\tValues:{self.val_list}."
             )
             self.end_scan()
             return
-        if self.count >= self.GP_n_prescans or self.continue_scan:
-            # For first GP query, initialize the GP regressor
-            if self.count == self.GP_n_prescans and not self.continue_scan:
-                logger.info("Finsihed GP Pre-Scan. Starting GP querying.")
-                self.GP_regressor = regressor(
-                    self.val_list[: self.count],
-                    self.measured_yvals[: self.count],
-                    float(self.GP_step_edit.text()),
-                )
+        self._go_to_value()
 
-            self.GP_regressor.next_query_val()
-            self.val_list[self.count] = self.GP_regressor.x_measured[-1]
-
-        # Update scan instrument with new value
-        v = self.val_list[self.count]
-        if type(v) == str:
-            v = v.strip()
-        self.app.set_instrument_parameter(
-            self.scan_instrument, self.scan_parameter, str(v)
-        )
-        # Start the scan
-        self.pause_before = True
-        self.pause_before_after()
-
-    def continue_scan(self):
-        "Continue the previous scan."
-        self.continue_scan = True
-        self.start_scan()
-
-    def update_scan_parameters(self):
+    def update_scan_parameters(self) -> None:
         """Determine which parameter can be scanned over."""
         self.instrument_drop.clear()
 
@@ -860,21 +933,23 @@ class ScanWidget(QGroupBox):
             scan_instruments.append(instrument)
         self.instrument_drop.addItems(scan_instruments)
 
-    def end_scan(self):
-        """Reset buttons to non-scanning state."""
+    def end_scan(self) -> None:
+        """Finish a scan after its last value."""
         self.scan_finished = True
-        self.stop_button.click()
+        self.button_stop_scan()
 
-    def button_stop_scan(self):
+    def button_stop_scan(self) -> None:
         """Reset the user interface to the state when the app is not scanning."""
         self.scan_timer.stop()
         self.pause_timer_label_before.setText("0.0")
         self.pause_timer_label_after.setText("0.0")
-        self.scan_button.setEnabled(True)
-        self.continue_scan_button.setEnabled(True)
-        self.stop_button.setEnabled(False)
-        if self.scan_finished is False:
-            logger.info("Scan Widget stopped manually by the user.")
-        self.progress_bar.setValue(float(self.scan_progress))
-        if self.progress_bar.value() > 0.0:
-            self.finish_scan()
+        self._set_scanning(False)
+        if not self.scan_finished:
+            logger.info(
+                f"Scan Widget stopped after {self.count} of {self.number_of_values} values."
+            )
+        if self.count > 0 and self.finish_scan is not None:
+            try:
+                self.finish_scan()
+            except Exception:
+                logger.exception("Scan Widget: error in the finish_scan function.")

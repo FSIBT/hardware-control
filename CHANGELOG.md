@@ -88,6 +88,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Requires pymodbus 3.10 or newer
 - `Dataset` records no value (`None`) for an instrument that is offline, instead
   of repeating the last value
+- `ScanWidget`: Continue after Stop goes on with the values that are left; after
+  a finished scan it adds the values entered now
 
 ### Fixed
 - Virtual instruments are no longer queried for the `ONLINE` parameter in the
@@ -158,6 +160,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Parameters that can only be set are no longer read every second, which logged an
   error each time
 - `TracePlotter` and `Oscilloscope` work with a single channel
+- `ScanWidget`: a scan failed at its first value with an exception, which ends a
+  PyQt6 program. Also: the first value was never set (it was measured at the
+  value from before), Stop could be undone by the next step, a range could go
+  one step past its end, Continue failed unless it was a GP scan, and a file
+  with one number per line was read as one number. The functions for measuring,
+  each cycle and the end are now optional, as documented; an error in one is
+  logged and stops the scan. Instrument and parameter are locked during a scan,
+  and only parameters that can be set are listed
 
 ## [4.1.2] 2026-11-01
 
