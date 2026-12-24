@@ -7,7 +7,7 @@ import logging
 
 from PyQt6.QtWidgets import QGridLayout, QGroupBox, QPushButton
 
-from ...base.gui_control import ValidatedControl
+from ...base.gui_control import ValidatedControl, for_channels
 from ..widgets.hc_widgets import HCLineEdit, HCComboBox, HCOnOffButton
 
 
@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 
 class FunctionGenerator(ValidatedControl, QGroupBox):
-    """A GUI for two-channel Function/Waveform generators.
+    """A GUI for Function/Waveform generators with one or two channels.
 
     Note
     ----
@@ -27,40 +27,28 @@ class FunctionGenerator(ValidatedControl, QGroupBox):
     hardware_control.instruments.siglent.Siglent_SDG
     """
 
-    # Required instrument parameters (validated automatically in __init__)
+    # Required instrument parameters (validated automatically in __init__ for
+    # the channels in use). Not all generators have the optional ones.
     _required_parameters = [
-        "CH1_ENABLE",
-        "CH1_FREQUENCY",
-        "CH1_AMPLITUDE",
-        "CH1_OFFSET",
-        "CH1_WAVEFORM",
-        "CH1_ENABLE_BURST",
-        "CH1_BURST_MODE",
-        "CH1_BURST_CYCLES",
-        "CH1_BURST_PER",
-        "CH1_TRIGGER_CHANNEL",
-        "CH1_TRIGGER_LEVEL",
-        "CH1_TRIGGER_EDGE",
-        "CH1_TRIGGER_DELAY",
-        "CH1_IMPEDANCE",
-        "CH1_POLARITY",
-        "CH2_ENABLE",
-        "CH2_FREQUENCY",
-        "CH2_AMPLITUDE",
-        "CH2_OFFSET",
-        "CH2_WAVEFORM",
-        "CH2_ENABLE_BURST",
-        "CH2_BURST_MODE",
-        "CH2_BURST_CYCLES",
-        "CH2_BURST_PER",
-        "CH2_TRIGGER_CHANNEL",
-        "CH2_TRIGGER_LEVEL",
-        "CH2_TRIGGER_EDGE",
-        "CH2_TRIGGER_DELAY",
-        "CH2_IMPEDANCE",
-        "CH2_POLARITY",
-        "CH2_TRACK",
+        "CH{ch}_ENABLE",
+        "CH{ch}_FREQUENCY",
+        "CH{ch}_AMPLITUDE",
+        "CH{ch}_OFFSET",
+        "CH{ch}_WAVEFORM",
+    ]
+    _optional_parameters = [
+        "CH{ch}_ENABLE_BURST",
+        "CH{ch}_BURST_MODE",
+        "CH{ch}_BURST_CYCLES",
+        "CH{ch}_BURST_PER",
+        "CH{ch}_TRIGGER_CHANNEL",
+        "CH{ch}_TRIGGER_LEVEL",
+        "CH{ch}_TRIGGER_EDGE",
+        "CH{ch}_TRIGGER_DELAY",
+        "CH{ch}_IMPEDANCE",
+        "CH{ch}_POLARITY",
         "CH1_TRACK",
+        "CH2_TRACK",
     ]
 
     def __init__(
@@ -72,6 +60,9 @@ class FunctionGenerator(ValidatedControl, QGroupBox):
         widget_name: str = "",
         set_default_fxn=None,
     ):
+        self._required_parameters = for_channels(
+            self._required_parameters, range(1, num_channels + 1)
+        )
         # Validation happens automatically in super().__init__
         # Pass widget_name to QGroupBox parent
         super().__init__(

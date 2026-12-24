@@ -50,6 +50,7 @@ def document_required_parameters(cls):
     params_read = getattr(cls, "_required_read_only", [])
     params_write = getattr(cls, "_required_write_only", [])
     cmds = getattr(cls, "_required_commands", [])
+    optional = getattr(cls, "_optional_parameters", [])
 
     # Build required_params dict for formatting
     required_params = {}
@@ -64,8 +65,30 @@ def document_required_parameters(cls):
 
     if required_params:
         _append_params_to_class_docs(cls, required_params)
+    if optional:
+        cls.__doc__ = (cls.__doc__ or "") + (
+            "\n\n**Optional Instrument Parameters** (hidden if not available)\n\n"
+            + "".join(f"  - ``{p}``\n" for p in sorted(optional))
+        )
 
     return cls
+
+
+def for_channels(names: list[str], channels) -> list[str]:
+    """Replace ``{ch}`` in parameter names with every channel.
+
+    Names without it are kept as they are.
+
+    >>> for_channels(["TIMEBASE", "CH{ch}_OFFSET"], [1, 2])
+    ['TIMEBASE', 'CH1_OFFSET', 'CH2_OFFSET']
+    """
+    out = []
+    for name in names:
+        if "{ch}" in name:
+            out.extend(name.replace("{ch}", str(ch)) for ch in channels)
+        else:
+            out.append(name)
+    return out
 
 
 def _append_params_to_class_docs(cls, required_params):
@@ -140,6 +163,9 @@ class ValidatedControl:
     - ``_required_read_only``: Read-only parameters
     - ``_required_write_only``: Write-only parameters
     - ``_required_commands``: Commands
+    - ``_optional_parameters``: Parameters and commands that the control can use.
+      They are listed in the documentation and not validated, since HC widgets
+      are hidden if the instrument does not have their parameter.
 
     Validation happens automatically in __init__ when the control is instantiated.
     No manual validation call is needed.

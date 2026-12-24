@@ -47,7 +47,8 @@ class Demo(hc.HCMainWindow):
             self.app,
             "Keysight-4000",
             [1, 2, 3, 4],
-            "Keysight 4000",
+            ["V"] * 4,
+            widget_name="Keysight 4000",
         )
 
         # Add the control to the main widget

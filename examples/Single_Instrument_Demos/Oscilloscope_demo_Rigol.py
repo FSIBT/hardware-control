@@ -46,7 +46,8 @@ class Demo(hc.HCMainWindow):
             self.app,
             "Rigol-1000",
             [1, 2, 3, 4],
-            "Rigol Oscilloscope",
+            ["V"] * 4,
+            widget_name="Rigol Oscilloscope",
             instrument_type="rigol",
         )
 

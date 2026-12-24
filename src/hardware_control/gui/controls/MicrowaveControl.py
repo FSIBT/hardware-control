@@ -32,7 +32,7 @@ class MicrowaveController(ValidatedControl, QGroupBox):
 
     See Also
     --------
-    hardware_control.instruments.trinity_power.TDI.TDI
+    hardware_control.instruments.trinity_power.TPI
     """
 
     # Required instrument parameters (validated automatically in __init__)

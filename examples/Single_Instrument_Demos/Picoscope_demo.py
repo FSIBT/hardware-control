@@ -47,7 +47,8 @@ class Demo(hc.HCMainWindow):
             self.app,
             "Picoscope-2000a",
             channels,
-            "Picoscope",
+            ["V"] * len(channels),
+            widget_name="Picoscope",
             instrument_type="picoscope",
         )
 

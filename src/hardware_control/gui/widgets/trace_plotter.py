@@ -110,11 +110,12 @@ class TracePlotter(QGroupBox):
             left_label, units=self.units[0], **{"font-size": "14pt"}
         )
         self.p1.getAxis("left").setTextPen(channel_colors[0])
-        right_label = ", ".join(right_label_items)
-        self.p1.getAxis("right").setLabel(
-            right_label, units=self.units[1], **{"font-size": "14pt"}
-        )
-        self.p1.getAxis("right").setTextPen(channel_colors[1])
+        if right_label_items:
+            right_label = ", ".join(right_label_items)
+            self.p1.getAxis("right").setLabel(
+                right_label, units=self.units[1], **{"font-size": "14pt"}
+            )
+            self.p1.getAxis("right").setTextPen(channel_colors[1])
 
         # Y-axis range widgets
         self.vmin_labs = []
@@ -243,10 +244,11 @@ class TracePlotter(QGroupBox):
             self.scalings[0] * float(self.vmins[0].text()),
             self.scalings[0] * float(self.vmaxs[0].text()),
         )
-        self.p2.setYRange(
-            self.scalings[1] * float(self.vmins[1].text()),
-            self.scalings[1] * float(self.vmaxs[1].text()),
-        )
+        if len(self.channels) > 1:
+            self.p2.setYRange(
+                self.scalings[1] * float(self.vmins[1].text()),
+                self.scalings[1] * float(self.vmaxs[1].text()),
+            )
 
     def automate_resize(self, wave, channel):
         """Resize according to channel trace min and max."""

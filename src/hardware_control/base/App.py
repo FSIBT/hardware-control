@@ -590,7 +590,7 @@ class App(QApplication):
             *self.get_instrument_parameters_and_commands(instrument)
         )
         for parameter in set(self._data[instrument]) - known:
-            logger.error(
+            logger.warning(
                 f"Remote instrument '{instrument}' has no parameter/command '{parameter}'"
             )
             entry = self._data[instrument].pop(parameter)
@@ -697,7 +697,10 @@ class App(QApplication):
                 continue
             if callable(parameter_or_function):
                 parameter_or_function()
-            else:
+                continue
+            reads, sets, _ = self.get_instrument_parameters_and_commands(instrument)
+            # there is nothing to read for a parameter that can only be set
+            if parameter_or_function in reads or parameter_or_function not in sets:
                 self.update_instrument_parameter(
                     instrument, parameter_or_function, priority=0
                 )

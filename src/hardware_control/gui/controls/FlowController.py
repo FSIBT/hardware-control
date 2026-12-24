@@ -21,7 +21,7 @@ class FlowController(ValidatedControl, QGroupBox):
 
     See Also
     --------
-    hardware_control.instruments.alicat.Alicat_M_Series.Alicat_M_Series
+    hardware_control.instruments.alicat.Alicat_M_Series
     """
 
     # Required instrument parameters (validated automatically in __init__)

@@ -36,7 +36,7 @@ class DelayGenerator(ValidatedControl, QGroupBox):
 
     See Also
     --------
-    hardware_control.instruments.srs.SRS_DG535.SRS_DG535
+    hardware_control.instruments.srs.SRS_DG535
     """
 
     # Required instrument parameters (validated automatically in __init__)

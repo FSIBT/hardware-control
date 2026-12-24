@@ -13,7 +13,7 @@ from PyQt6.QtWidgets import (
     QLabel,
 )
 
-from ...base.gui_control import ValidatedControl
+from ...base.gui_control import ValidatedControl, for_channels
 from ..widgets import (
     HCGridLayout,
     HCLineEdit,
@@ -49,64 +49,36 @@ class Oscilloscope(ValidatedControl, QGroupBox):
     --------
     hardware_control.instruments.keysight.Keysight_4000X
     hardware_control.instruments.rigol.Rigol_DS1000Z
-    hardware_control.instruments.picotech.Picotech_6000
+    hardware_control.instruments.picotech.Picoscope
     """
 
-    # Required instrument parameters (validated automatically in __init__)
+    # Required instrument parameters (validated automatically in __init__ for
+    # the channels in use). Not all oscilloscopes have the optional ones.
     _required_parameters = [
         "TIMEBASE",
         "TIME_OFFSET",
         "TRIGGER_EDGE",
         "TRIGGER_LEVEL",
         "TRIGGER_CHANNEL",
+        "CH{ch}_VOLTS_DIV",
+        "CH{ch}_OFFSET",
+        "CH{ch}_COUPLING",
+        "CH{ch}_PROBE_ATTEN",
+    ]
+    _required_read_only = ["CH{ch}_WAVEFORM"]
+    _required_commands = ["SINGLE_TRIGGER"]
+    _optional_parameters = [
         "LABELS_ENABLED",
         "TRIGGER_COUPLING",
         "NUM_POINTS",
-        # Channel parameters (for up to 4 channels)
-        "CH1_VOLTS_DIV",
-        "CH1_OFFSET",
-        "CH1_COUPLING",
-        "CH1_PROBE_ATTEN",
-        "CH1_BW_LIM",
-        "CH1_LABEL",
-        "CH1_ON-OFF",
-        "CH1_INVERT",
-        "CH1_IMPEDANCE",
-        "CH2_VOLTS_DIV",
-        "CH2_OFFSET",
-        "CH2_COUPLING",
-        "CH2_PROBE_ATTEN",
-        "CH2_BW_LIM",
-        "CH2_LABEL",
-        "CH2_ON-OFF",
-        "CH2_INVERT",
-        "CH2_IMPEDANCE",
-        "CH3_VOLTS_DIV",
-        "CH3_OFFSET",
-        "CH3_COUPLING",
-        "CH3_PROBE_ATTEN",
-        "CH3_BW_LIM",
-        "CH3_LABEL",
-        "CH3_ON-OFF",
-        "CH3_INVERT",
-        "CH3_IMPEDANCE",
-        "CH4_VOLTS_DIV",
-        "CH4_OFFSET",
-        "CH4_COUPLING",
-        "CH4_PROBE_ATTEN",
-        "CH4_BW_LIM",
-        "CH4_LABEL",
-        "CH4_ON-OFF",
-        "CH4_INVERT",
-        "CH4_IMPEDANCE",
+        "CH{ch}_BW_LIM",
+        "CH{ch}_LABEL",
+        "CH{ch}_ON-OFF",
+        "CH{ch}_INVERT",
+        "CH{ch}_IMPEDANCE",
+        "RUN",
+        "STOP",
     ]
-    _required_read_only = [
-        "CH1_WAVEFORM",
-        "CH2_WAVEFORM",
-        "CH3_WAVEFORM",
-        "CH4_WAVEFORM",
-    ]
-    _required_commands = ["SINGLE_TRIGGER", "RUN", "STOP"]
 
     def __init__(
         self,
@@ -117,6 +89,8 @@ class Oscilloscope(ValidatedControl, QGroupBox):
         widget_name: str = "Oscilloscope",
         instrument_type: str = "keysight",
     ):
+        self._required_parameters = for_channels(self._required_parameters, channels)
+        self._required_read_only = for_channels(self._required_read_only, channels)
         # Validation happens automatically in super().__init__
         super().__init__(app, instrument_name, widget_name)
 
@@ -182,37 +156,19 @@ class Oscilloscope(ValidatedControl, QGroupBox):
                 )
 
     def default_update_readout(self) -> None:
-        """Register certain parameterts to be automatically udpated."""
-
+        """Register all available parameters to be automatically updated."""
         update = [
-            "TIMEBASE",
-            "TIME_OFFSET",
-            "TRIGGER_EDGE",
-            "TRIGGER_LEVEL",
-            "TRIGGER_CHANNEL",
+            p
+            for p in self._required_parameters
+            + self._required_read_only
+            + for_channels(self._optional_parameters, self.channels)
+            if p not in ("RUN", "STOP")
         ]
-        if not self.instrument_type == "picoscope":
-            update.append("LABELS_ENABLED")
-            update.append("TRIGGER_COUPLING")
-        if self.instrument_type == "keysight":
-            update.append("NUM_POINTS")
-
-        for ch in self.channel_widgets:
-            update.append(f"CH{ch.channel}_VOLTS_DIV")
-            update.append(f"CH{ch.channel}_OFFSET")
-            update.append(f"CH{ch.channel}_COUPLING")
-            update.append(f"CH{ch.channel}_PROBE_ATTEN")
-            update.append(f"CH{ch.channel}_WAVEFORM")
-            if self.instrument_type == "keysight" or self.instrument_type == "rigol":
-                update.append(f"CH{ch.channel}_BW_LIM")
-                update.append(f"CH{ch.channel}_LABEL")
-                update.append(f"CH{ch.channel}_ON-OFF")
-                update.append(f"CH{ch.channel}_INVERT")
-                if self.instrument_type == "keysight":
-                    update.append(f"CH{ch.channel}_IMPEDANCE")
-
         for parameter in update:
-            self.app.add_auto_update_instrument_parameter(self.instrument, parameter)
+            if self.app.is_parameter(self.instrument, parameter):
+                self.app.add_auto_update_instrument_parameter(
+                    self.instrument, parameter
+                )
 
 
 class OscilloscopeChannelWidget(QWidget):

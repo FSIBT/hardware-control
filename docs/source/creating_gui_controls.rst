@@ -95,6 +95,16 @@ Declare required parameters as class attributes:
 
       _required_commands = ["RESET", "AUTO_RANGE", "CLEAR_ERRORS"]
 
+**_optional_parameters** (list of str):
+   Parameters and commands that the control uses if the instrument has them. They
+   are only listed in the documentation and not validated: HC widgets for a
+   parameter that does not exist are hidden. Require only what the control cannot
+   work without, so that it can be used with more instruments.
+
+   .. code-block:: python
+
+      _optional_parameters = ["LABEL", "BANDWIDTH_LIMIT"]
+
 Error Messages
 ~~~~~~~~~~~~~~
 
@@ -223,6 +233,9 @@ for documentation, then **expand them as instance attributes** for validation:
 
 .. code-block:: python
 
+    from hardware_control.base.gui_control import ValidatedControl, for_channels
+
+
     class MultiChannelControl(ValidatedControl, QGroupBox):
         """Control for multiple channels.
 
@@ -235,16 +248,8 @@ for documentation, then **expand them as instance attributes** for validation:
 
         def __init__(self, app, instrument_name, channels, name="Multi-Channel"):
             # Expand patterns for actual channels BEFORE calling super
-            self._required_parameters = [
-                param.replace("{ch}", str(ch))
-                for param in self.__class__._required_parameters
-                for ch in channels
-            ]
-            self._required_read_only = [
-                param.replace("{ch}", str(ch))
-                for param in self.__class__._required_read_only
-                for ch in channels
-            ]
+            self._required_parameters = for_channels(self._required_parameters, channels)
+            self._required_read_only = for_channels(self._required_read_only, channels)
 
             # Validation uses expanded instance attributes
             super().__init__(app, instrument_name, name)

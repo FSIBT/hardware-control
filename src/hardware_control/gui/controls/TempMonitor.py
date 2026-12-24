@@ -27,7 +27,7 @@ class TempMonitor(ValidatedControl, QGroupBox):
 
     See Also
     --------
-    hardware_control.instruments.lakeshore.Lakeshore224
+    hardware_control.instruments.lakeshore.Lakeshore_224
     """
 
     # No class-level required parameters - they're dynamically determined from channel_list

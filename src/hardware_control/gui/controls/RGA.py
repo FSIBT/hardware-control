@@ -34,7 +34,7 @@ class RGA(ValidatedControl, QGroupBox):
 
     See Also
     --------
-    hardware_control.instruments.srs.CIS200
+    hardware_control.instruments.srs.SRS_CIS200
     """
 
     # Required instrument parameters (validated automatically in __init__)

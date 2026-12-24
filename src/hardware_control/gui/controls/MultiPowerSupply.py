@@ -213,7 +213,11 @@ class MultiPowerSupply(ValidatedControl, QGroupBox):
 
             # Register all parameters for auto-update
             for param in params:
-                self.app.add_auto_update_instrument_parameter(self.instrument, param)
+                # not all power supplies have, for example, limits
+                if self.app.is_parameter(self.instrument, param):
+                    self.app.add_auto_update_instrument_parameter(
+                        self.instrument, param
+                    )
 
             # Add widget hooks to calculate power when V_OUT or I_OUT updates
             # The hook is called after the widget updates, so both values should be available
