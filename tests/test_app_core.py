@@ -126,7 +126,9 @@ def test_app_online_and_settings(app, tmp_path, caplog):
     app.set_instrument_parameter("PSU", "B", 7)
     app.save_settings(saved_file)
     assert json.loads(saved_file.read_text()) == {"PSU": {"A": 1, "B": 7, "C": 3}}
-    assert handle(app, lambda: ("B", "7") in driver.calls)
+    # the real online state arrives after the fake one and loads the settings again
+    assert handle(app, lambda: len(driver.calls) == 5)
+    assert ("B", "7") in driver.calls
     driver.calls.clear()
     app.load_settings_hook("PSU", saved_file)("True")
     assert handle(app, lambda: len(driver.calls) == 3)

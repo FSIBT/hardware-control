@@ -40,6 +40,9 @@ class FakeApp:
     call_continuous_commands = App.call_continuous_commands
     list_instrument_parameters = App.list_instrument_parameters
     handle_request = App.handle_request
+    is_parameter = App.is_parameter
+    parameters_known = App.parameters_known
+    _is_disconnected = App._is_disconnected
     _send_set_request = App._send_set_request
     _send_command_request = App._send_command_request
     _check_callable = App._check_callable
@@ -61,6 +64,8 @@ class FakeApp:
         self.zmq_publisher = Publisher()
         self.stop_threads_event = threading.Event()
         self.continuous_commands = set()
+        self._unknown_parameters = {}
+        self._remote_instruments = {}
         self._data = {"PSU": self._instrument()}
 
     @staticmethod

@@ -165,7 +165,7 @@ class Dataset(QObject):
 
         # If a parameter is specified, only track that parameter
         if parameter is not None:
-            if parameter not in self.app._data[instrument]:
+            if not self.app.is_parameter(instrument, parameter):
                 logger.error(f"{parameter} not available for {instrument}.")
                 return
 
@@ -175,6 +175,14 @@ class Dataset(QObject):
             # If alias is specified, change parameter name to alias
             if alias is not None:
                 self.define_alias(f"{instrument}:{parameter}", alias)
+        elif not self.app.parameters_known(instrument):
+            # a remote instrument that has not connected yet
+            self.app.when_parameters_known(
+                instrument,
+                lambda: self.track_instrument(
+                    instrument, plot_ax=plot_ax, auto_update=auto_update
+                ),
+            )
         else:
             for p in self.app.list_instrument_parameters(instrument):
                 # Never track the special "IGNORE" parameter

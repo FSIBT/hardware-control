@@ -1,5 +1,6 @@
 """Tests for instruments that run in another program (ZMQSingleInstrument)."""
 
+import sys
 import threading
 import time
 
@@ -9,6 +10,9 @@ import zmq
 from hardware_control.base.Instrument import Instrument
 from hardware_control.base.ZMQRemoteAdapter import ZMQRemoteAdapter, ZMQSingleInstrument
 from hardware_control.remote import HardwareControlClient
+
+# the package has a class with the name of the module
+ZMQRemoteAdapter_module = sys.modules[ZMQRemoteAdapter.__module__]
 
 
 def free_address():
@@ -49,31 +53,34 @@ def remote():
 
 
 class FakeApp:
-    def __init__(self, context, address, name="PSU", **kwargs):
+    def __init__(self, context, address, name="PSU"):
         self.publisher = context.socket(zmq.PUB)
         port = self.publisher.bind_to_random_port("tcp://127.0.0.1")
         self.remote = ZMQRemoteAdapter(
-            name, address, context, f"tcp://127.0.0.1:{port}", **kwargs
+            name, address, context, f"tcp://127.0.0.1:{port}"
         )
-        self.subscriber = context.socket(zmq.SUB)
-        self.subscriber.connect(
-            f"tcp://{self.remote.instrument_ipaddress}:{self.remote.instrument_port}"
-        )
-        self.subscriber.subscribe("")
+
+    def connect(self):
+        assert wait_for(lambda: self.remote.check() or self.remote.connected)
         time.sleep(0.3)
+        return self
 
 
 def wait_for(condition, timeout=5):
     end = time.monotonic() + timeout
-    while time.monotonic() < end and not condition():
+    while time.monotonic() < end:
+        if condition():
+            return True
         time.sleep(0.01)
-    return condition()
+    return False
 
 
 def test_remote_instrument(context, remote):
     driver, address, thread = remote
-    app = FakeApp(context, address)
-    assert app.remote.list_parameters() == [["ONLINE"], ["V"], []]
+    app = FakeApp(context, address).connect()
+    assert app.remote.parameters == (["ONLINE"], ["V"], [])
+    # the online state arrives without waiting for the next connection check
+    assert app.remote.subscriber.recv_string(zmq.NOBLOCK) == "PSU ONLINE True"
     app.publisher.send_string("PSU 1 set V 5")
     app.publisher.send_string("PSU2 1 set V 6")
     assert wait_for(lambda: driver.calls)
@@ -86,10 +93,11 @@ def test_remote_instrument(context, remote):
 
 def test_app_can_connect_again_after_a_crash(context, remote):
     driver, address, thread = remote
-    first = FakeApp(context, address)
+    first = FakeApp(context, address).connect()
     first.publisher.send_string("PSU 1 set V 1")
     assert wait_for(lambda: driver.calls == ["1"])
-    second = FakeApp(context, address)  # the first one did not send STOP
+    # the first one did not send STOP
+    second = FakeApp(context, address).connect()
     second.publisher.send_string("PSU 1 set V 2")
     assert wait_for(lambda: driver.calls == ["1", "2"])
     first.publisher.send_string("PSU 1 set V 3")
@@ -102,36 +110,42 @@ def test_app_can_connect_again_after_a_crash(context, remote):
 
 def test_unknown_request_gets_a_reply(context, remote):
     _, address, thread = remote
-    app = FakeApp(context, address)
-    assert app.remote._request("DANCE") == "Unknown command"
+    app = FakeApp(context, address).connect()
+    app.remote._new_socket()
+    app.remote.req_rep_socket.setsockopt(zmq.RCVTIMEO, 5000)
+    app.remote.req_rep_socket.send_string("DANCE")
+    assert app.remote.req_rep_socket.recv_string() == "Unknown command"
     app.remote.join()
     thread.join(timeout=5)
 
 
-def test_no_remote_program_is_an_error_after_the_timeout(context):
-    start = time.monotonic()
-    with pytest.raises(ConnectionError, match="PSU"):
-        ZMQRemoteAdapter("PSU", free_address(), context, "tcp://x:1", timeout=0.2)
-    assert time.monotonic() - start < 2
+def test_other_instrument_is_an_error_logged_once(context, remote, monkeypatch, caplog):
+    monkeypatch.setattr(ZMQRemoteAdapter_module, "CONNECTION_CHECK_INTERVAL", 0.05)
+    app = FakeApp(context, remote[1], name="OTHER")
+    assert not wait_for(app.remote.check, timeout=0.5)
+    assert not app.remote.connected
+    assert caplog.text.count("expected this instrument") == 1
 
 
-def test_other_instrument_is_an_error(context, remote):
-    with pytest.raises(ConnectionError, match="OTHER"):
-        FakeApp(context, remote[1], name="OTHER")
-
-
-def test_requests_work_again_after_a_timeout(context, remote):
-    """The remote program can be slow, for example while its instrument is."""
+def test_slow_program_loses_the_connection_and_comes_back(context, remote, monkeypatch):
+    """A program that waits for its instrument does not answer."""
+    monkeypatch.setattr(ZMQRemoteAdapter_module, "CONNECTION_CHECK_INTERVAL", 0.05)
+    monkeypatch.setattr(ZMQRemoteAdapter_module, "REMOTE_TIMEOUT", 0.5)
     driver, address, thread = remote
-    app = FakeApp(context, address)
+    app = FakeApp(context, address).connect()
     slow = threading.Event()
     driver.add_parameter("SLOW", set_command=lambda value: slow.wait(10))
     app.publisher.send_string("PSU 1 set SLOW 1")
-    time.sleep(0.3)
-    with pytest.raises(ConnectionError):
-        app.remote._request("LIST_PARAMETERS", timeout=0.2)
+    app.publisher.send_string("PSU 1 set V 7")
+    assert wait_for(app.remote.check)
+    assert not app.remote.connected
     slow.set()
-    assert "V" in app.remote.list_parameters()[1]
+    app.connect()
+    assert "SLOW" in app.remote.parameters[1]
+    # the same app connected again, so its requests are not dropped
+    assert wait_for(lambda: driver.calls == ["7"])
+    app.publisher.send_string("PSU 1 set V 8")
+    assert wait_for(lambda: driver.calls == ["7", "8"])
     app.remote.join()
     thread.join(timeout=5)
     assert not thread.is_alive()

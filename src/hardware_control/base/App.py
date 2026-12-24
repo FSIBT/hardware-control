@@ -72,7 +72,7 @@ def ensure_parameter_and_instrument_exists(f):
             )
             return
 
-        if parameter not in self._data[instrument]:
+        if not self.is_parameter(instrument, parameter):
             logger.error(
                 f"Cannot find parameter/command '{parameter}' for instrument '{instrument}' in {f.__name__} in app"
             )
@@ -107,6 +107,11 @@ class App(QApplication):
         self.zmq_subscribers = {}
         # last ONLINE value reported by every instrument, before any hooks
         self._online_states = {}
+        # instruments that run in another program, by name
+        self._remote_instruments = {}
+        # remote instruments that never connected, so that we don't know their
+        # parameters yet, with functions to call once we do
+        self._unknown_parameters = {}
         self.birth_time = datetime.datetime.now(datetime.UTC)
         self.computer = platform.system()
         # Set app name for IPC registry
@@ -163,6 +168,7 @@ class App(QApplication):
 
         # a timer to check ZMQ messages
         self.zmq_timer = QTimer(self)
+        self.zmq_timer.timeout.connect(self.check_remote_instruments)
         self.zmq_timer.timeout.connect(self.parse_message_from_instruments)
         self.zmq_timer.timeout.connect(self.handle_request)
         self.zmq_timer.timeout.connect(self.handle_ipc_request)
@@ -269,7 +275,11 @@ class App(QApplication):
     def register_parameters_and_commands(
         self, instrument: str, read_parameters, set_parameters, commands
     ) -> None:
-        """Adds all parameter names to a data dictionary and sets default values."""
+        """Adds all parameter names to a data dictionary and sets default values.
+
+        Hooks, widgets and values of parameters that exist already are kept,
+        since a remote instrument can connect after they were added.
+        """
         # Store the parameter/command lists for get_instrument_parameters_and_commands()
         self._data[instrument]["__capabilities__"] = {
             "read_parameters": list(read_parameters),
@@ -277,30 +287,19 @@ class App(QApplication):
             "commands": list(commands),
         }
 
-        for r in read_parameters:
-            p = {
-                "read_value": None,
-                "set_value": None,
-                "post_read_hooks": [],
-                "pre_set_hooks": [],
-                "widgets": [],
+        for name in [*read_parameters, *set_parameters]:
+            entry = self._data[instrument].setdefault(name, {})
+            entry.setdefault("read_value", None)
+            entry.setdefault("set_value", None)
+            for key in ("post_read_hooks", "pre_set_hooks", "widgets"):
+                entry.setdefault(key, [])
+            entry.pop("pre_call_hooks", None)
+        for name in commands:
+            old = self._data[instrument].get(name, {})
+            self._data[instrument][name] = {
+                "pre_call_hooks": old.get("pre_call_hooks", []),
+                "widgets": old.get("widgets", []),
             }
-            self._data[instrument][r] = p
-        for s in set_parameters:
-            p = {
-                "read_value": None,
-                "set_value": None,
-                "post_read_hooks": [],
-                "pre_set_hooks": [],
-                "widgets": [],
-            }
-            self._data[instrument][s] = p
-        for c in commands:
-            p = {
-                "pre_call_hooks": [],
-                "widgets": [],
-            }
-            self._data[instrument][c] = p
 
         # Offline until the instrument reports otherwise. This is not a change,
         # so no hooks are called.
@@ -492,7 +491,7 @@ class App(QApplication):
         zmq_instrument.start()
 
     def add_remote_instrument(
-        self, name: str, address: str, timeout: float = 10.0
+        self, name: str, address: str, timeout: float = 2.0
     ) -> None:
         """Connect to a instrument driver on, for example, a different computer.
 
@@ -503,6 +502,15 @@ class App(QApplication):
         remote side). This task is mostly handled by
         :class:`~.base.ZMQRemoteAdapter.ZMQRemoteAdapter`.
 
+        The remote program does not need to be running. Until it is, the
+        instrument is offline, and it is used as soon as the program is
+        available. The same happens if the program is restarted.
+
+        The names of the parameters are only known after the first
+        connection. Before that any name is accepted, for example for
+        widgets, hooks and datasets. Names that turn out not to exist are
+        then logged as an error, and their widgets are hidden.
+
         Parameters
         ----------
         name
@@ -510,8 +518,7 @@ class App(QApplication):
         address
            The ipaddress:port combination where the remote instrument is running
         timeout
-           Seconds to wait for the remote instrument, which needs to be
-           running already. Without an answer the instrument is not added.
+           Seconds to wait for the remote instrument before continuing without it
         """
         if name in self._data:
             logger.error(
@@ -520,37 +527,98 @@ class App(QApplication):
             return
 
         try:
-            zmq_instrument = ZMQRemoteAdapter(
-                name,
-                address,
-                self.zmq_context,
-                self.zmq_publisher_address,
-                timeout=timeout,
+            remote = ZMQRemoteAdapter(
+                name, address, self.zmq_context, self.zmq_publisher_address
             )
-        except ConnectionError as e:
-            logger.error(f"Cannot add remote instrument '{name}': {e}")
+        except zmq.ZMQError as e:
+            logger.error(
+                f"Cannot add remote instrument '{name}', invalid address '{address}': {e}"
+            )
             return
-        try:
-            reads, sets, commands = zmq_instrument.list_parameters()
-        except (ConnectionError, ValueError) as e:
-            logger.error(f"Cannot add remote instrument '{name}': {e}")
-            zmq_instrument.req_rep_socket.close()
-            return
-
-        subscriber = self.zmq_context.socket(zmq.SUB)
-        subscriber.connect(
-            f"tcp://{zmq_instrument.instrument_ipaddress}:{zmq_instrument.instrument_port}"
-        )
-        subscriber.subscribe("")
-        self.zmq_subscribers[name] = subscriber
 
         self._data[name] = {}
-        self.register_parameters_and_commands(name, reads, sets, commands)
+        self.register_parameters_and_commands(name, ["ONLINE"], [], [])
         self._data[name]["IGNORE"] = False
-
+        self._unknown_parameters[name] = []
+        self._remote_instruments[name] = remote
         # save somewhere to be able to call close, this works, since
         # we add a .join() method to the ZMQ remote instrument
-        self.threads.append(zmq_instrument)
+        self.threads.append(remote)
+
+        deadline = time.monotonic() + timeout
+        while not remote.connected and time.monotonic() < deadline:
+            self._check_remote_instrument(remote)
+            time.sleep(0.01)
+        if not remote.connected:
+            logger.warning(
+                f"Remote instrument '{name}' at {address} is not available yet"
+            )
+
+    def check_remote_instruments(self) -> None:
+        """Connect to remote instruments and notice if one is gone."""
+        if self.stop_threads_event.is_set():
+            return
+        for remote in self._remote_instruments.values():
+            self._check_remote_instrument(remote)
+
+    def _check_remote_instrument(self, remote: ZMQRemoteAdapter) -> None:
+        name = remote.name
+        if not remote.check():
+            return
+        if not remote.connected:
+            logger.warning(f"Lost the connection to remote instrument '{name}'")
+            self.zmq_subscribers.pop(name, None)
+            self._handle_value(name, "ONLINE", "False")
+            return
+
+        logger.info(f"Connected to remote instrument '{name}'")
+        self.zmq_subscribers[name] = remote.subscriber
+        self.register_parameters_and_commands(name, *remote.parameters)
+        waiting = self._unknown_parameters.pop(name, None)
+        if waiting is None:
+            return
+        self._remove_missing_parameters(name)
+        for function in waiting:
+            try:
+                function()
+            except Exception:
+                logger.exception(f"'{name}': error after the first connection")
+
+    def _remove_missing_parameters(self, instrument: str) -> None:
+        """Remove names that were used before the first connection but don't exist."""
+        known = {"IGNORE", "__capabilities__"}.union(
+            *self.get_instrument_parameters_and_commands(instrument)
+        )
+        for parameter in set(self._data[instrument]) - known:
+            logger.error(
+                f"Remote instrument '{instrument}' has no parameter/command '{parameter}'"
+            )
+            entry = self._data[instrument].pop(parameter)
+            self.add_skip_update_instrument_parameter(instrument, parameter)
+            self.continuous_commands = {
+                c for c in self.continuous_commands if c[:2] != (instrument, parameter)
+            }
+            for widget in entry["widgets"]:
+                hide = getattr(widget, "hide_missing", None)
+                if callable(hide):
+                    hide()
+
+    def parameters_known(self, instrument: str) -> bool:
+        """Return False for a remote instrument that never connected."""
+        return instrument not in self._unknown_parameters
+
+    def when_parameters_known(
+        self, instrument: str, function: Callable[[], Any]
+    ) -> None:
+        """Call a function once the parameters of an instrument are known.
+
+        This is right away, except for a remote instrument that has not
+        connected yet.
+        """
+        if self.parameters_known(instrument):
+            function()
+        else:
+            self._unknown_parameters[instrument].append(function)
 
     def parse_message_from_instruments(self) -> None:
         """Check for messages from the instruments.
@@ -567,6 +635,8 @@ class App(QApplication):
                 except zmq.ZMQError:
                     break
                 logger.debug(f"App got '{msg}' from '{name}'")
+                if name in self._remote_instruments:
+                    self._remote_instruments[name].seen()
 
                 try:
                     inst_name, parameter, value = msg.split()
@@ -590,24 +660,27 @@ class App(QApplication):
                     logger.error(f"{parameter} not available for instrument {name}")
                     continue
 
-                if parameter == "ONLINE":
-                    # instruments repeat this value, only a change is news
-                    if value == self._online_states.get(name):
-                        continue
-                    self._online_states[name] = value
+                self._handle_value(name, parameter, value)
 
-                post_read_hooks = self._data[name][parameter]["post_read_hooks"]
-                value = call_hooks(post_read_hooks, value)
-                if value is not None:
-                    # update value
-                    self._data[name][parameter]["read_value"] = value
+    def _handle_value(self, name: str, parameter: str, value: str) -> None:
+        """Store a value from an instrument: call the hooks, alarms and widgets."""
+        if parameter == "ONLINE":
+            # instruments repeat this value, only a change is news
+            if value == self._online_states.get(name):
+                return
+            self._online_states[name] = value
 
-                    # check alarms
-                    self.alarm_manager.process_update(name, parameter, value)
+        value = call_hooks(self._data[name][parameter]["post_read_hooks"], value)
+        if value is not None:
+            # update value
+            self._data[name][parameter]["read_value"] = value
 
-                    # update widgets
-                    for w in self._data[name][parameter]["widgets"]:
-                        w.hc_update()
+            # check alarms
+            self.alarm_manager.process_update(name, parameter, value)
+
+            # update widgets
+            for w in self._data[name][parameter]["widgets"]:
+                w.hc_update()
 
     def update_instruments(self) -> None:
         """Update the app's dictionary of instrument parameter values in a desginated set of parameters."""
@@ -645,7 +718,7 @@ class App(QApplication):
         automatic updates.
         """
         if not callable(parameter):
-            if parameter not in self._data[instrument]:
+            if not self.is_parameter(instrument, parameter):
                 logger.error(
                     f"Cannot find parameter/command '{parameter}' for instrument '{instrument}' in app."
                 )
@@ -674,7 +747,7 @@ class App(QApplication):
         regular interval. The command will not be called continuously unless the
         status parameter in the self.continuous_commands set is set to True.
         """
-        if command not in self._data[instrument]:
+        if not self.is_parameter(instrument, command):
             logger.error(
                 f"Cannot find parameter/command '{command}' for instrument '{instrument}' in app."
             )
@@ -699,8 +772,24 @@ class App(QApplication):
 
     @ensure_instrument_exists
     def is_parameter(self, instrument: str, parameter: str) -> bool:
-        """Check if the app knows about this instrument parameter."""
-        return parameter in self._data[instrument]
+        """Check if the app knows about this instrument parameter.
+
+        For a remote instrument that has not connected yet, we don't know
+        its parameters. Then this accepts, and adds, any name.
+        """
+        if parameter in self._data[instrument]:
+            return True
+        if self.parameters_known(instrument):
+            return False
+        self._data[instrument][parameter] = {
+            "read_value": None,
+            "set_value": None,
+            "post_read_hooks": [],
+            "pre_set_hooks": [],
+            "pre_call_hooks": [],
+            "widgets": [],
+        }
+        return True
 
     def get_instrument_parameters_and_commands(
         self, instrument: str
@@ -764,6 +853,11 @@ class App(QApplication):
         """
         self._send_set_request(instrument, parameter, value, priority, skip_hooks)
 
+    def _is_disconnected(self, instrument: str) -> bool:
+        """Return True for a remote instrument whose program is not available."""
+        remote = self._remote_instruments.get(instrument)
+        return remote is not None and not remote.connected
+
     def _send_set_request(
         self,
         instrument: str,
@@ -787,6 +881,10 @@ class App(QApplication):
         # Don't try to set parameters in dummy mode
         if self.dummy:
             return "skipped", "App is running in dummy mode"
+
+        if self._is_disconnected(instrument):
+            logger.error(f"'{instrument}' is offline, not setting '{parameter}'")
+            return "error", f"Instrument '{instrument}' is offline"
 
         if not skip_hooks:
             if "pre_set_hooks" not in self._data[instrument][parameter]:
@@ -866,6 +964,9 @@ class App(QApplication):
         """
         if self.stop_threads_event.is_set() or self.zmq_publisher.closed:
             return "error", "App is stopping"
+        if self._is_disconnected(instrument):
+            logger.error(f"'{instrument}' is offline, not calling '{command}'")
+            return "error", f"Instrument '{instrument}' is offline"
         hook = None
         try:
             pre_call_hooks = self._data[instrument][command]["pre_call_hooks"]
@@ -938,7 +1039,7 @@ class App(QApplication):
            The hook function to be added.
         """
         if instrument in self._data:
-            if parameter in self._data[instrument]:
+            if self.is_parameter(instrument, parameter):
                 if when not in ["post_read_hooks", "pre_set_hooks", "pre_call_hooks"]:
                     logger.error(
                         f"'{instrument}': '{parameter}' has wrong hook type: '{when}'. Needs to be one of 'post_read_hooks', 'pre_set_hooks', 'pre_call_hooks'"
@@ -1222,6 +1323,8 @@ class App(QApplication):
             return f"Unknown instrument '{instrument}'"
         if parameter == "IGNORE":
             return None
+        if parameter != "ONLINE" and not self.parameters_known(instrument):
+            return f"Instrument '{instrument}' is offline"
         reads, sets, commands = self.get_instrument_parameters_and_commands(instrument)
         if parameter in commands:
             return f"'{parameter}' is a command, not a parameter"
@@ -1241,6 +1344,8 @@ class App(QApplication):
         """
         if instrument not in self._data:
             return f"Unknown instrument '{instrument}'"
+        if not self.parameters_known(instrument):
+            return f"Instrument '{instrument}' is offline"
         reads, sets, commands = self.get_instrument_parameters_and_commands(instrument)
         if parameter in commands:
             return f"'{parameter}' is a command, not a parameter"
@@ -1262,6 +1367,8 @@ class App(QApplication):
         """Return why a command cannot be called, or None if it can."""
         if instrument not in self._data:
             return f"Unknown instrument '{instrument}'"
+        if not self.parameters_known(instrument):
+            return f"Instrument '{instrument}' is offline"
         _, _, commands = self.get_instrument_parameters_and_commands(instrument)
         if command not in commands:
             return f"Unknown command '{command}' for instrument '{instrument}'"

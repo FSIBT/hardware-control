@@ -2,6 +2,7 @@
 
 import json
 import logging
+import time
 from typing import Any
 
 import zmq
@@ -9,9 +10,15 @@ from setproctitle import setproctitle
 
 from .error_handling import safe_cleanup
 from .Instrument import Instrument
-from .zmq_helper import adapter_step
+from .zmq_helper import CONNECTION_CHECK_INTERVAL, adapter_step, check_adapter_online
 
 logger = logging.getLogger(__name__)
+
+# seconds without any sign of life until a remote instrument is offline. A
+# program that is waiting for a slow instrument does not answer.
+REMOTE_TIMEOUT = 30.0
+# seconds until a new subscription receives messages
+SUBSCRIBE_TIME = 0.2
 
 
 class ZMQSingleInstrument:
@@ -80,6 +87,7 @@ class ZMQSingleInstrument:
 
         self.zmq_topic_length = len(self.name) + 1
         self.zmq_subscriber = None
+        self.app_publisher = ""
         self.poller = zmq.Poller()
         self.poller.register(self.zmq_new, zmq.POLLIN)
 
@@ -112,6 +120,8 @@ class ZMQSingleInstrument:
         if message == "LIST_PARAMETERS" and self.zmq_subscriber is not None:
             logger.info("Got parameter list request")
             self.zmq_new.send_string(json.dumps(self.instrument.list_parameters()))
+            # the app has already subscribed, so that this arrives
+            check_adapter_online(self, repeat=True)
             return True
 
         words = message.split()
@@ -133,6 +143,10 @@ class ZMQSingleInstrument:
 
     def _subscribe_to(self, publisher: str) -> None:
         """Listen to an app. This replaces an earlier app, e.g. one that crashed."""
+        if publisher == self.app_publisher:
+            # the same app lost the connection, but we are still subscribed
+            self.next_connection_check = 0.0
+            return
         subscriber = self.zmq_context.socket(zmq.SUB)
         try:
             subscriber.connect(publisher)
@@ -150,6 +164,7 @@ class ZMQSingleInstrument:
             # requests of the first app
             self.priority_queue = {0: [], 1: [], 2: []}
         self.zmq_subscriber = subscriber
+        self.app_publisher = publisher
         self.poller.register(subscriber, zmq.POLLIN)
         # report the online status to the new app at once
         self.next_connection_check = 0.0
@@ -167,114 +182,183 @@ class ZMQSingleInstrument:
 
 
 class ZMQRemoteAdapter:
-    """A placeholder for a remote instrument that, for example, could be running on a remote computer.
+    """The app's connection to an instrument that runs in another program.
 
-    To be able to connect to an instrument on a remote computer. The
-    program on that computer needs to wrap the instrument driver in
-    the :class:`ZMQSingleInstrument`.
+    The remote program does not need to be running: :meth:`check`, which the
+    app calls regularly, connects as soon as it is available, notices when it
+    is gone, and connects again when it comes back.
 
-    :class:`ZMQRemoteAdapter` is used in the main app to connect to
-    :class:`ZMQSingleInstrument` and will handle all the REQ/REP commands
-    that are needed.
+    The following requests are sent to the remote end, a
+    :class:`ZMQSingleInstrument`:
 
-    This class then sets up the required communication by using a separate ZMQ REQ/REP channel.
+    APP <address>
+       Subscribe to the publisher of our app. The reply is the name of the
+       instrument and the ip address and port of its publisher.
 
-    The REQ/REP channel implements the following commands
-
-    APP <publisher ip:publisher port>
-       The ZMQ address the remote instrument needs to subscribe to. The remote end needs to respond
-       with the remote ZMQ publisher that the app needs to connect to
     LIST_PARAMETERS
-       List all available read and set parameters and command names
+       Get the available parameters and commands. This is also used to check
+       that the remote end is still there.
+
     STOP
-       Unsubscribe the remote end and close the connection
+       End the remote program
+
+    Parameters
+    ----------
+    name
+        The name of the instrument
+    address
+        The "<ipaddress>:<port>" of the remote program
+    context
+        The ZMQ context of the app
+    publisher
+        The address of the app's publisher
+
+    Raises
+    ------
+    zmq.ZMQError
+        If the address is not valid
     """
 
-    def __init__(
-        self,
-        name: str,
-        address: str,
-        context: Any,
-        publisher: str,
-        timeout: float = 10.0,
-    ) -> None:
-        """Connect to the remote instrument.
-
-        Parameters
-        ----------
-        timeout
-            Seconds to wait for the remote program
-
-        Raises
-        ------
-        ConnectionError
-            If there is no answer, or it is not from this instrument
-        """
+    def __init__(self, name: str, address: str, context: Any, publisher: str) -> None:
         self.name = name
-        self.context = context
         self.address = address
-        self.timeout = timeout
-        self._connect()
+        self.context = context
+        self.publisher = publisher
 
-        try:
-            logger.info(f"{name} sending App publisher info to remote {address}")
-            message = self._request(f"APP {publisher}")
-            logger.info(
-                f"{name} receiving remote zmq information, publisher at: {message}"
-            )
-            words = message.split()
-            if len(words) != 3 or words[0] != name:
-                raise ConnectionError(
-                    f"expected instrument '{name}' at {address}, but got '{message}'"
-                )
-        except ConnectionError:
-            self.req_rep_socket.close()
-            raise
-        _, self.instrument_ipaddress, self.instrument_port = words
+        self.connected = False
+        # read parameters, set parameters and commands of the remote instrument
+        self.parameters: tuple[list[str], list[str], list[str]] | None = None
+        # receives values from the remote instrument
+        self.subscriber: zmq.Socket | None = None
 
-    def _connect(self) -> None:
-        """Create the REQ socket and connect it to the remote instrument."""
+        self.req_rep_socket: zmq.Socket | None = None
+        self._waiting_for_reply = False
+        self._next_request = 0.0
+        # the remote end was still there at this time
+        self._last_seen = 0.0
+        self._last_error = ""
+        self._start()
+
+    def _new_socket(self) -> None:
+        """Create a new REQ socket: an old one is stuck if a reply never came."""
+        if self.req_rep_socket is not None:
+            self.req_rep_socket.close(0)
         self.req_rep_socket = self.context.socket(zmq.REQ)
         self.req_rep_socket.linger = 0
-        self.req_rep_socket.connect(f"tcp://{self.address}")
-
-    def _request(self, message: str, timeout: float | None = None) -> str:
-        """Send a request and return the reply."""
-        milliseconds = int(1000 * (self.timeout if timeout is None else timeout))
-        self.req_rep_socket.setsockopt(zmq.SNDTIMEO, milliseconds)
-        self.req_rep_socket.setsockopt(zmq.RCVTIMEO, milliseconds)
         try:
-            self.req_rep_socket.send_string(message)
-            return self.req_rep_socket.recv_string()
-        except zmq.ZMQError as e:
-            # a REQ socket cannot send again without receiving a reply, so
-            # we need a new socket for the next request
+            self.req_rep_socket.connect(f"tcp://{self.address}")
+        except zmq.ZMQError:
             self.req_rep_socket.close()
-            self._connect()
-            raise ConnectionError(
-                f"no answer from remote instrument '{self.name}' at {self.address}: {e}"
-            ) from e
+            raise
 
-    def list_parameters(self) -> tuple[list[str], list[str], list[str]]:
-        """Get a list of all available parameters from the remote instrument.
+    def _send(self, message: str) -> None:
+        self.req_rep_socket.send_string(message)
+        self._waiting_for_reply = True
 
-        Needed so that the instrument can be registered with the `app`
-        and the necessary `app._data` entries can be created.
+    def _start(self) -> None:
+        """Ask the remote end to connect. ZMQ delivers this once it is running."""
+        self.connected = False
+        if self.subscriber is not None:
+            self.subscriber.close(0)
+            self.subscriber = None
+        self._new_socket()
+        self._last_seen = time.monotonic()
+        self._send(f"APP {self.publisher}")
+
+    def _retry_later(self, error: str) -> None:
+        """Log an unexpected reply (only once) and try again after some time."""
+        if error != self._last_error:
+            logger.error(f"Remote instrument '{self.name}' at {self.address}: {error}")
+            self._last_error = error
+        self._next_request = time.monotonic() + CONNECTION_CHECK_INTERVAL
+
+    def seen(self) -> None:
+        """Note that we got a message from the remote instrument."""
+        self._last_seen = time.monotonic()
+
+    def check(self) -> bool:
+        """Do the next step to connect, or to check the connection, without waiting.
+
+        Returns
+        -------
+        bool
+            True if :attr:`connected` changed
         """
-        logger.info(f"{self.name} requesting parameter list")
-        return json.loads(self._request("LIST_PARAMETERS"))
+        now = time.monotonic()
+        if self._waiting_for_reply:
+            try:
+                reply = self.req_rep_socket.recv_string(flags=zmq.NOBLOCK)
+            except zmq.Again:
+                if now - self._last_seen < REMOTE_TIMEOUT:
+                    return False
+                was_connected = self.connected
+                self._start()
+                return was_connected
+            self._waiting_for_reply = False
+            self._last_seen = now
+            return self._handle_reply(reply)
+
+        if now >= self._next_request:
+            if self.subscriber is not None:
+                self._send("LIST_PARAMETERS")
+            else:
+                self._start()
+        return False
+
+    def _handle_reply(self, reply: str) -> bool:
+        if self.subscriber is None:
+            # the reply to APP
+            words = reply.split()
+            if len(words) != 3 or words[0] != self.name:
+                self._retry_later(f"expected this instrument, but got '{reply}'")
+                return False
+            self.subscriber = self.context.socket(zmq.SUB)
+            self.subscriber.subscribe("")
+            try:
+                self.subscriber.connect(f"tcp://{words[1]}:{words[2]}")
+            except zmq.ZMQError as e:
+                self.subscriber.close()
+                self.subscriber = None
+                self._retry_later(f"cannot connect to '{reply}': {e}")
+                return False
+            # The reply to the next request comes with the online state. Give the
+            # subscription some time, otherwise that message gets lost.
+            self._next_request = time.monotonic() + SUBSCRIBE_TIME
+            return False
+
+        try:
+            reads, sets, commands = json.loads(reply)
+        except ValueError:
+            # a restarted program does not know us
+            was_connected = self.connected
+            self._start()
+            return was_connected
+        self._next_request = time.monotonic() + CONNECTION_CHECK_INTERVAL
+        if self.connected:
+            return False
+        self.parameters = (reads, sets, commands)
+        self.connected = True
+        self._last_error = ""
+        return True
 
     def join(self) -> None:
         """Duck type to make this class behave similar to a Thread.
 
-        At the end of the app, all instruments running in separate
-        threads are ended and those threads are then joined back into
-        the main app. This method provides the same interface and will
-        disconnect the remote instrument from the app.
+        For normal instruments App keeps a list of threads and calls
+        `.join` on all of them at the end of the program. We mimic
+        this function, so that we can handle a remote instrument the
+        same way. Here we call STOP on the remote site.
         """
-        logger.info(f"{self.name} stopping remote")
         try:
-            self._request("STOP", timeout=5)
-        except ConnectionError as e:
+            if self.connected:
+                logger.info(f"{self.name} stopping remote")
+                self._new_socket()
+                self.req_rep_socket.setsockopt(zmq.RCVTIMEO, 5000)
+                self.req_rep_socket.send_string("STOP")
+                self.req_rep_socket.recv_string()
+        except zmq.ZMQError as e:
             logger.warning(f"Error during remote stop for '{self.name}': {e}")
+        self.connected = False
         safe_cleanup("ZMQ REQ/REP cleanup", self.req_rep_socket.close, self.name)
+        if self.subscriber is not None:
+            safe_cleanup("ZMQ subscriber cleanup", self.subscriber.close, self.name)

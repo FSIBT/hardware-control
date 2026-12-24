@@ -198,15 +198,20 @@ class HCMixin:
             if auto_update:
                 self.app.add_auto_update_instrument_parameter(instrument, parameter)
         else:
-            # hide widget, put parameter on list to skip when auto-updating
-            logger.info(
-                f"widget for {self.instrument}:{self.parameter} does not exist, hiding it."
-            )
+            # put parameter on list to skip when auto-updating
             self.app.add_skip_update_instrument_parameter(
                 self.instrument, self.parameter
             )
-            self.label.hide()
-            self.hide()
+            self.hide_missing()
+
+    def hide_missing(self) -> None:
+        """Hide the widget, since the instrument does not have the parameter."""
+        logger.info(
+            f"widget for {self.instrument}:{self.parameter} does not exist, hiding it."
+        )
+        self._visible = False
+        self.label.hide()
+        self.hide()
 
     def _infer_access_pattern(self) -> str:
         """Infer if this widget reads, writes, or both based on widget type.
@@ -879,6 +884,8 @@ class HCDoubleSpinComboBox(HCMixin):
         label_align: str = "left",
         auto_update=True,
     ):
+        self.spin = _UnitSpinBox()
+        self.combo = QComboBox()
         super().__init__(
             app=app,
             instrument=instrument,
@@ -889,8 +896,6 @@ class HCDoubleSpinComboBox(HCMixin):
         )
 
         self.units = units
-        self.spin = _UnitSpinBox()
-        self.combo = QComboBox()
         # last value in the fundamental unit, None as long as it is not known
         self._value = None
 
@@ -899,6 +904,11 @@ class HCDoubleSpinComboBox(HCMixin):
 
         self.spin.editingFinished.connect(self.value_change)
         self.combo.currentIndexChanged.connect(self.show_in_unit)
+
+    def hide(self) -> None:
+        """Hide both input boxes, since this is not a widget itself."""
+        self.spin.hide()
+        self.combo.hide()
 
     def value_change(self) -> None:
         if not self.spin.take_edit():

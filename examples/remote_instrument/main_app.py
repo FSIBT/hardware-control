@@ -37,9 +37,9 @@ class Demo(hc.HCMainWindow):
 
         self.tabs = QTabWidget()
 
-        # to connect to a remote instrument, the remote program needs to be running
-        # and we need to know the IP address and port number that we have defined in that
-        # progra,. See client.py
+        # to connect to a remote instrument, we need to know the IP address and port
+        # number that we have defined in the remote program. See client.py
+        # It can be started, or restarted, at any time.
         self.app.add_remote_instrument("alicat", "127.0.0.1:4444")
 
         self.instr_ctrl = hc.gui.FlowController(self.app, "alicat", "Flow Controller")
@@ -53,6 +53,6 @@ class Demo(hc.HCMainWindow):
         self.show()
 
 
-print("*** client.py must already be running ***")
+print("*** The instrument is offline until client.py is running ***")
 main_window = Demo(dummy=dummy)
 sys.exit(main_window.app.exec_())

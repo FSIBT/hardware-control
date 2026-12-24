@@ -268,6 +268,19 @@ class ValidatedControl:
                 f"Available instruments: {list(self.app.instruments)}"
             )
 
+        # A remote instrument that never connected: check it once it does
+        unknown = getattr(self.app, "_unknown_parameters", {})
+        if self.instrument in unknown:
+
+            def check_later():
+                try:
+                    self._validate_parameters(required_params)
+                except ValueError as e:
+                    logger.error(e)
+
+            self.app.when_parameters_known(self.instrument, check_later)
+            return
+
         # Get instrument capabilities
         read_params, set_params, commands = (
             self.app.get_instrument_parameters_and_commands(self.instrument)

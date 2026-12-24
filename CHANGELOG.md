@@ -76,9 +76,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ONLINE` is `"False"` as soon as an instrument is added, not `None`. Hooks on
   `ONLINE` are still only called when the value changes. A lost connection is
   reported at once instead of at the next check
-- `add_remote_instrument` gives up after `timeout` seconds (default 10) and logs
-  an error if the remote program is not running. Before, the App waited forever.
-  Start the remote program first
+- `add_remote_instrument` no longer waits forever if the remote program is not
+  running. The App starts, the instrument is offline, and it is used as soon as
+  the program is available, also after a restart of the program. Before the
+  first connection, widgets, hooks and datasets accept any parameter name. Names
+  that don't exist are then logged, and their widgets are hidden
 - The value of a parameter set with `instrument.PARAMETER = value` is no longer
   stored in the driver object, where it hid the value of the instrument
 - Requires pymodbus 3.10 or newer
@@ -145,6 +147,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Dataset.to_pandas` uses the time as the index, `Dataset.get_columns` always
   returns a dictionary, and parameters that are added later no longer make
   `to_pandas` fail
+- `HCDoubleSpinComboBox` for a parameter that the instrument does not have is
+  hidden like other widgets. Before, creating it failed
 
 ## [4.1.2] 2026-11-01
 
