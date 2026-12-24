@@ -23,19 +23,19 @@ class AlarmPanel(QWidget):
         self.app = app
         self.manager = self.app.alarm_manager
 
-        self.table = QTableWidget(0, 7, self)
-        self.table.setHorizontalHeaderLabels(
-            [
-                "Active",
-                "Clear",
-                "Name",
-                "Instrument",
-                "Parameter",
-                "Cmp",
-                "Thresh",
-                "Dur [s]",
-            ]
-        )
+        headers = [
+            "Active",
+            "Clear",
+            "Name",
+            "Instrument",
+            "Parameter",
+            "Cmp",
+            "Thresh",
+            "Dur [s]",
+            "No data [s]",
+        ]
+        self.table = QTableWidget(0, len(headers), self)
+        self.table.setHorizontalHeaderLabels(headers)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
 
@@ -43,6 +43,7 @@ class AlarmPanel(QWidget):
         lay.addWidget(self.table)
 
         # update whenever list changes or an alarm toggles
+        self.manager.alarms_changed.connect(self._refresh)
         self.manager.alarm_cleared.connect(self._refresh)
         self.manager.alarm_triggered.connect(self._refresh)
         self._refresh()
@@ -54,6 +55,8 @@ class AlarmPanel(QWidget):
             # LED indicator
             led = LED_Widget(colour_on="red")
             led.set_on(a.latched)
+            if a.no_data:
+                led.setToolTip("There is no new data")
             self.table.setCellWidget(row, 0, led)
 
             # clear button
@@ -70,6 +73,7 @@ class AlarmPanel(QWidget):
                     a.comparator,
                     str(a.threshold),
                     str(a.duration),
+                    str(a.no_data_after) if a.no_data_after > 0 else "off",
                 ),
                 start=2,
             ):

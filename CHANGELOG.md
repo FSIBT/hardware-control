@@ -168,6 +168,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   each cycle and the end are now optional, as documented; an error in one is
   logged and stops the scan. Instrument and parameter are locked during a scan,
   and only parameters that can be set are listed
+- `PlotTool` and `MiniPlotTool`: a channel without data no longer hides the
+  other channels, and `time_zone` is used (the default is still
+  "America/Los_Angeles")
+- `AlarmPanel` shows the duration, the new `no_data_after`, and alarms that are
+  added or removed later
 
 ## [4.1.2] 2026-11-01
 

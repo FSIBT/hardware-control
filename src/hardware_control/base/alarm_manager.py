@@ -28,6 +28,9 @@ class AlarmManager(QObject):
     alarm_cleared = pyqtSignal(Alarm)
     """Emitted when an alarm has been cleared."""
 
+    alarms_changed = pyqtSignal()
+    """Emitted when an alarm has been added or removed."""
+
     def __init__(self, app: Any) -> None:
         super().__init__()
         self.app = app
@@ -63,12 +66,15 @@ class AlarmManager(QObject):
 
     def add_alarm(self, alarm: Alarm) -> None:
         self.alarms.append(alarm)
+        self.alarms_changed.emit()
 
     def remove_alarm(self, alarm: Alarm) -> None:
         try:
             self.alarms.remove(alarm)
         except ValueError:
             logger.debug(f"Alarm {alarm} not in active list - already removed")
+        else:
+            self.alarms_changed.emit()
 
     def clear(self, alarm: Alarm) -> None:
         """Clear an alarm.

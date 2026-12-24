@@ -32,7 +32,10 @@ logger = logging.getLogger(__name__)
 
 
 class PlotBase(QWidget):
-    """Base class for plotting widgets to display measured data."""
+    """Base class for plotting widgets to display measured data.
+
+    Times are shown in ``time_zone``, a name such as "Europe/Berlin".
+    """
 
     def __init__(
         self,
@@ -205,11 +208,11 @@ class PlotBase(QWidget):
 
             df = dataset.to_pandas(columns=["time:time", key], cleanup=True)
             if df.empty:
-                return
+                continue
 
             y_values = df[key].to_numpy()
             x_values = pd.to_datetime(df["time:time"], unit="s", utc=True)
-            x_values = x_values.dt.tz_convert("America/Los_Angeles")
+            x_values = x_values.dt.tz_convert(self.time_zone)
             x_values = x_values.apply(lambda dt: dt.replace(tzinfo=None))
             x_values = mdates.date2num(x_values)
 
@@ -234,6 +237,7 @@ class PlotBase(QWidget):
                 logger.error(
                     f"Plot axis {plot_ax} is invalid. Plot axis must be either 1 or 2."
                 )
+                continue
 
             if label_name not in self.param_colors.keys():
                 if len(self.unused_colors) == 0:
