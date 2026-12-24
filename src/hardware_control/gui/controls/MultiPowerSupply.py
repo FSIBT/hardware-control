@@ -152,7 +152,7 @@ class MultiPowerSupply(ValidatedControl, QGroupBox):
             self.all_disable_but.setCheckable(False)
 
             self.all_spacer = QSpacerItem(
-                10, 10, QSizePolicy.Minimum, QSizePolicy.Expanding
+                10, 10, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding
             )
             self.master_layout.addItem(self.all_spacer, 1, 0, 1, 1)
             self.master_layout.addWidget(self.all_enable_but, 1, 1)

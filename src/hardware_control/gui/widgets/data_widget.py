@@ -63,10 +63,14 @@ class DataWidget(QWidget):
 
         # Data Table
         self.table = QTableWidget()
-        self.table.setSizeAdjustPolicy(QAbstractScrollArea.AdjustToContents)
+        self.table.setSizeAdjustPolicy(
+            QAbstractScrollArea.SizeAdjustPolicy.AdjustToContents
+        )
         self.table.setRowCount(15)
         self.table.setColumnCount(4)
-        self.table.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.table.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
+        )
 
         self.save_button = QPushButton()
         self.save_button.setText("Save")
@@ -122,15 +126,17 @@ class DataWidget(QWidget):
         ds_name = self.current_dataset
 
         msg = QMessageBox()
-        msg.setIcon(QMessageBox.Warning)
+        msg.setIcon(QMessageBox.Icon.Warning)
         msg.setText("Are you sure you want to delete the dataset?")
         msg.setInformativeText(
             f"Continuing will permanently erase all data in Dataset '{ds_name}'."
         )
-        msg.setStandardButtons(QMessageBox.No | QMessageBox.Yes)
+        msg.setStandardButtons(
+            QMessageBox.StandardButton.No | QMessageBox.StandardButton.Yes
+        )
         buttonReply = msg.exec()
 
-        if buttonReply == QMessageBox.No:
+        if buttonReply == QMessageBox.StandardButton.No:
             return
 
         try:

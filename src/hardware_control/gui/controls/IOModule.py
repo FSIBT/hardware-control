@@ -157,7 +157,7 @@ class IOModule(ValidatedControl, QGroupBox):
                 self.app.set_instrument_parameter(self.instrument, param, value)
 
         self.channel_spacer = QSpacerItem(
-            10, 10, QSizePolicy.Minimum, QSizePolicy.Expanding
+            10, 10, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding
         )
         self.channel_panel.addItem(
             self.channel_spacer,
@@ -166,7 +166,7 @@ class IOModule(ValidatedControl, QGroupBox):
         )
 
         self.bottom_spacer = QSpacerItem(
-            10, 10, QSizePolicy.Minimum, QSizePolicy.Expanding
+            10, 10, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding
         )
         self.channel_panel.addItem(self.bottom_spacer, int(load_idx / num_columns), 0)
 
@@ -261,7 +261,7 @@ class AnalogOutputChannel(QGroupBox):
             super().__init__()
 
         self.edit_spacer = QSpacerItem(
-            10, 10, QSizePolicy.Minimum, QSizePolicy.Expanding
+            10, 10, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding
         )
 
         self.edit = HCLineEdit(
@@ -371,7 +371,7 @@ class DigitalOutputChannel(QGroupBox):
         )
 
         self.edit_spacer = QSpacerItem(
-            10, 10, QSizePolicy.Minimum, QSizePolicy.Expanding
+            10, 10, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding
         )
 
         self.main_layout = QGridLayout()

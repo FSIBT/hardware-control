@@ -97,6 +97,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An instrument no longer receives messages for another instrument whose name
   starts with its own name. With `PSU` and `PSU2`, setting a voltage on `PSU2`
   also set it on `PSU`, and with `PSU` and `PSU_B` the thread of `PSU` stopped
+- `IOModule`, `MultiPowerSupply`, `DataWidget`, `ScanWidget`, `HCFixedLabel` and
+  the trace plots work without the old enum names that pyqtgraph adds to PyQt6.
+  They failed on Python 3.15
 
 ## [4.1.2] 2026-11-01
 

@@ -498,7 +498,7 @@ class ScanWidget(QGroupBox):
         self.scan_button.setCheckable(False)
         self.scan_button.clicked.connect(self.new_scan)
         self.scan_button.setSizePolicy(
-            QSizePolicy(QSizePolicy.Maximum, QSizePolicy.Maximum)
+            QSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Maximum)
         )
 
         self.continue_scan_button = QPushButton()
@@ -506,7 +506,7 @@ class ScanWidget(QGroupBox):
         self.continue_scan_button.setCheckable(False)
         self.continue_scan_button.clicked.connect(self.continue_scan)
         self.continue_scan_button.setSizePolicy(
-            QSizePolicy(QSizePolicy.Maximum, QSizePolicy.Maximum)
+            QSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Maximum)
         )
         self.continue_scan_button.setEnabled(False)
 
@@ -515,7 +515,7 @@ class ScanWidget(QGroupBox):
         self.stop_button.setIcon(QIcon(load_pixmap("stop.svg")))
         self.stop_button.setCheckable(False)
         self.stop_button.setSizePolicy(
-            QSizePolicy(QSizePolicy.Maximum, QSizePolicy.Maximum)
+            QSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Maximum)
         )
         self.stop_button.setEnabled(False)
         self.stop_button.clicked.connect(self.button_stop_scan)

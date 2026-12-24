@@ -954,7 +954,7 @@ class HCFixedLabel(HCMixin, QLabel):
         self.setFont(font)
 
         fm = QFontMetrics(self.font())
-        self.setFixedWidth(fm.width(init_label))
+        self.setFixedWidth(fm.horizontalAdvance(init_label))
 
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         if color is not None:

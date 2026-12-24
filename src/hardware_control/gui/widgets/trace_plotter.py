@@ -170,7 +170,7 @@ class TracePlotter(QGroupBox):
             )
 
             pen = pg.mkPen(
-                color=channel_colors[idx], style=QtCore.Qt.SolidLine, width=2
+                color=channel_colors[idx], style=QtCore.Qt.PenStyle.SolidLine, width=2
             )
             curve = pg.PlotCurveItem(pen=pen, symbol=None)
             self.plot_items[channel] = curve
