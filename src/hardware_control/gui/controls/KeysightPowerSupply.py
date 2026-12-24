@@ -104,6 +104,10 @@ class ChannelDisplay(QVBoxLayout):
 class KeysightPowerSupply(ValidatedControl, QGroupBox):
     """Control program for a Keysight Power Supply.
 
+    With the default ``persona`` "3631A" the power supply turns all channels on
+    or off together, so there is one button. With any other value each channel has
+    its own button.
+
     See Also
     --------
     hardware_control.instruments.keysight.Keysight_36300
@@ -166,10 +170,11 @@ class KeysightPowerSupply(ValidatedControl, QGroupBox):
                 ChannelDisplay(
                     self.app,
                     self.instrument,
-                    idx + 1,
+                    channel,
                     self.channel_colors[idx],
                     set_voltage_option=channel in self.set_voltage_channels,
                     set_current_option=channel in self.set_current_channels,
+                    persona=persona,
                 )
             )
 
@@ -233,11 +238,11 @@ class KeysightPowerSupply(ValidatedControl, QGroupBox):
 
     def default_update_readout(self):
         """Register values for automatic updates."""
-        for channel in self.channels:
+        for channel, widget in zip(self.channels, self.channel_widgets, strict=True):
             tmp = [f"CH{channel}_ENABLE", f"CH{channel}_I_OUT", f"CH{channel}_V_OUT"]
-            if self.channel_widgets[channel - 1].set_voltage_option:
+            if widget.set_voltage_option:
                 tmp.append(f"CH{channel}_V_SET")
-            if self.channel_widgets[channel - 1].set_current_option:
+            if widget.set_current_option:
                 tmp.append(f"CH{channel}_I_SET")
 
             for parameter in tmp:

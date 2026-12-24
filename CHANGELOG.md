@@ -173,6 +173,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   "America/Los_Angeles")
 - `AlarmPanel` shows the duration, the new `no_data_after`, and alarms that are
   added or removed later
+- `KeysightPowerSupply`: `channels` such as `[1, 3]` show these channels instead
+  of the first two, and a `persona` other than "3631A" shows a button for each
+  channel (not tested on hardware)
 
 ## [4.1.2] 2026-11-01
 
