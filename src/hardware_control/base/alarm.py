@@ -1,3 +1,4 @@
+import math
 import time
 from dataclasses import dataclass, field
 from typing import Any, ClassVar
@@ -21,6 +22,10 @@ class Alarm:
     action: str = "beep"  # name of action in AlarmManager.action_library
     latched: bool = False  # becomes True when alarm fires
     _t0: float = 0.0  # private – when the limit was first crossed
+    # also trigger if there is no new number for this many seconds (0 is off),
+    # e.g. since the instrument is offline. Use a time that is several times
+    # longer than the time between two updates.
+    no_data_after: float = 0.0
     alarm_id: int = field(init=False)
 
     _next_id: ClassVar[int] = 0
@@ -28,6 +33,8 @@ class Alarm:
     def __post_init__(self) -> None:
         Alarm._next_id += 1
         self.alarm_id = Alarm._next_id
+        self.no_data = False  # True if the alarm triggered since there was no data
+        self._last_data = time.monotonic()
 
     def evaluate(self, value: Any) -> bool:
         """Returns True when alarm becomes *newly* active.
@@ -42,6 +49,9 @@ class Alarm:
             v = float(value)
         except (TypeError, ValueError):
             return False
+
+        if not math.isnan(v):
+            self._last_data = time.monotonic()
 
         if self.comparator not in COMPARATORS:
             return False
@@ -69,6 +79,18 @@ class Alarm:
             return False
         return False
 
+    def evaluate_no_data(self) -> bool:
+        """Returns True when the alarm becomes *newly* active since there is no data."""
+        if self.no_data_after <= 0 or self.latched:
+            return False
+        if time.monotonic() - self._last_data < self.no_data_after:
+            return False
+        self.latched = True
+        self.no_data = True
+        return True
+
     def clear(self) -> None:
         self.latched = False
+        self.no_data = False
+        self._last_data = time.monotonic()
         self._t0 = 0.0

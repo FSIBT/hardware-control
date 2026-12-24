@@ -1,9 +1,12 @@
 from collections import defaultdict
+from contextlib import contextmanager
 import datetime
 import json
 import logging
+import os
 from pathlib import Path
 import pickle
+import tempfile
 import time
 
 import numpy as np
@@ -12,6 +15,35 @@ import pandas as pd
 from PyQt6.QtCore import QObject, QTimer
 
 logger = logging.getLogger(__name__)
+
+
+@contextmanager
+def replace_file(filename: Path, mode: str = "w", **kwargs):
+    """Open a temporary file that replaces ``filename`` once it is complete.
+
+    If writing fails or the program is stopped, the old file is kept.
+    """
+    # write to the target of a symbolic link instead of replacing the link
+    filename = Path(filename).resolve()
+    fd, name = tempfile.mkstemp(dir=filename.parent, prefix=f".{filename.name}.")
+    temporary = Path(name)
+    try:
+        with open(fd, mode, **kwargs) as outfile:
+            yield outfile
+            outfile.flush()
+            os.fsync(outfile.fileno())
+        # mkstemp makes the file private, use the normal permissions instead
+        try:
+            permissions = filename.stat().st_mode & 0o777
+        except FileNotFoundError:
+            umask = os.umask(0)
+            os.umask(umask)
+            permissions = 0o666 & ~umask
+        temporary.chmod(permissions)
+        temporary.replace(filename)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
 
 
 class Dataset(QObject):
@@ -214,7 +246,11 @@ class Dataset(QObject):
         logger.debug(f"Dataset {self.name} autosaving to file {self.autosave_filename}")
 
         if self.autosave_enabled:
-            self.save(self.autosave_filename, self.autosave_format)
+            try:
+                self.save(self.autosave_filename, self.autosave_format)
+            except Exception:
+                # this runs from a timer, where an exception ends the program
+                logger.exception(f"Autosave of dataset '{self.name}' failed")
 
     def save_txt(self, filename: Path, header: str | None = None) -> None:
         """Save data as a txt file.
@@ -287,21 +323,22 @@ class Dataset(QObject):
         if filename.suffix != ".json":
             filename = filename.with_suffix(".json")
 
-        with filename.open("w", encoding="utf-8") as outfile:
+        with replace_file(filename, encoding="utf-8") as outfile:
             json.dump(self.data, outfile, ensure_ascii=False, indent=4)
 
     def save_pickle(self, filename: Path) -> None:
         """Save data as a pickle file."""
         if filename.suffix != ".pickle":
             filename = filename.with_suffix(".pickle")
-        with filename.open("wb") as outfile:
+        with replace_file(filename, "wb") as outfile:
             pickle.dump(self.data, outfile)
 
     def save_npy(self, filename: Path) -> None:
         """Save data as a .npy file."""
         if filename.suffix != ".npy":
             filename = filename.with_suffix(".npy")
-        np.save(filename, self.data)
+        with replace_file(filename, "wb") as outfile:
+            np.save(outfile, self.data)
 
     def save(self, filename: Path, file_format: str) -> None:
         """Saves the Dataset to a file. Format specifies the file format.
@@ -337,6 +374,9 @@ class Dataset(QObject):
     def update_data(self) -> None:
         """Log values from the specified instruments in the Dataset.
 
+        The value is None if the instrument is offline, since the App then
+        still has the last value from before.
+
         This is normally called by the internal timer.
         """
         logger.debug(f"Updating data in Dataset {self.name}.")
@@ -345,10 +385,21 @@ class Dataset(QObject):
 
         for instrument, parameter, plot_ax in self.instruments:
             value = self.app.get_instrument_parameter(instrument, parameter)
-            self.data[f"{instrument}:{parameter}"].append(value)
+            if parameter != "ONLINE" and self._is_offline(instrument):
+                value = None
+            column = self.data[f"{instrument}:{parameter}"]
+            # all columns need the same length, also if they were added later
+            column.extend([None] * (len(self) - 1 - len(column)))
+            column.append(value)
+
+    def _is_offline(self, instrument: str) -> bool:
+        """Virtual instruments are never offline."""
+        if instrument in self.app.virtual_instruments:
+            return False
+        return self.app.get_instrument_parameter(instrument, "ONLINE") == "False"
 
     def get_columns(self, columns: list) -> dict:
-        """Return a subset of columns.
+        """Return a subset of columns. Columns that don't exist are left out.
 
         Parameters
         ----------
@@ -364,12 +415,8 @@ class Dataset(QObject):
         for name in columns:
             if name in self.data:
                 out[name] = self.data[name]
-            # If within the first two minutes of running, reading data may not yet be configured
-            elif (
-                datetime.datetime.now(datetime.UTC) - self.app.birth_time
-            ).total_seconds() <= 2 * 60:
-                return
-            else:
+            # nothing to report if no data has been taken yet
+            elif len(self) > 0:
                 logger.error(f"{name} does not exist in data set {self.name}.")
         return out
 
@@ -385,7 +432,12 @@ class Dataset(QObject):
         columns
             Keys in self.data that should be returned
         cleanup
-            Remove all None values
+            Remove all rows in which any of the columns has no value
+
+        Returns
+        -------
+        pd.DataFrame
+            Uses the time as the index if it is one of the columns
         """
         if columns is None:
             data = self.data
@@ -402,6 +454,7 @@ class Dataset(QObject):
             df = df.dropna()
 
         if "time:time" in df.columns:
-            df.set_index("time:time")
+            # keep the column, and no name since it would be ambiguous
+            df = df.set_index("time:time", drop=False).rename_axis(None)
 
         return df

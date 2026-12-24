@@ -172,6 +172,7 @@ class App(QApplication):
         self.update_instrument_timer = QTimer(self)
         self.update_instrument_timer.timeout.connect(self.update_instruments)
         self.update_instrument_timer.timeout.connect(self.call_continuous_commands)
+        self.update_instrument_timer.timeout.connect(self.alarm_manager.check_no_data)
         # going through the mode applies the time limit
         self.update_instrument_timer.timeout.connect(lambda: self.remote_access.mode)
         self.update_instrument_timer.start(1000)

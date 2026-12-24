@@ -54,6 +54,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `HCWebServer` driver and `ChannelHistory` to read channels of other
   experiments from the server into an App, including gaps and `to_pandas`
 - `examples/web_monitor_demo.py` and `examples/web_client_standalone.py`
+- `Alarm(..., no_data_after=30)` also triggers the alarm if there is no new
+  number for 30 seconds, e.g. since the instrument is offline. Off by default
 
 ### Changed
 - `hc-mcp` rewritten for `mcp >= 2.3.0`, supporting the 2026-07-28 protocol. It
@@ -76,6 +78,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The value of a parameter set with `instrument.PARAMETER = value` is no longer
   stored in the driver object, where it hid the value of the instrument
 - Requires pymodbus 3.10 or newer
+- `Dataset` records no value (`None`) for an instrument that is offline, instead
+  of repeating the last value
 
 ### Fixed
 - Virtual instruments are no longer queried for the `ONLINE` parameter in the
@@ -131,6 +135,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `HardwareControlClient` can be used again after a communication error
 - "Save Instrument States" and `App.save_settings` failed with a `TypeError`. The
   saved file can now also be used for `add_load_settings_hook`
+- `Dataset` files are only replaced once the new file is complete, so a full disk
+  or a crash while saving does not destroy the old data. A failing autosave is
+  logged instead of ending the program
+- `Dataset.to_pandas` uses the time as the index, `Dataset.get_columns` always
+  returns a dictionary, and parameters that are added later no longer make
+  `to_pandas` fail
 
 ## [4.1.2] 2026-11-01
 

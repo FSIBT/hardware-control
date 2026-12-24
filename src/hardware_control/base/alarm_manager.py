@@ -49,6 +49,18 @@ class AlarmManager(QObject):
                 if a.evaluate(value):
                     self._trigger(a)
 
+    def check_no_data(self) -> None:
+        """Trigger alarms that have not received data for too long.
+
+        The main app calls this regularly.
+        """
+        for a in self.alarms:
+            if a.evaluate_no_data():
+                logger.warning(
+                    f"Alarm '{a.alias}': no data from {a.instrument}:{a.parameter} for {a.no_data_after} s"
+                )
+                self._trigger(a)
+
     def add_alarm(self, alarm: Alarm) -> None:
         self.alarms.append(alarm)
 

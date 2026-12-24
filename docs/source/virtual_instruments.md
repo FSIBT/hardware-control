@@ -117,6 +117,11 @@ app.alarm_manager.add_alarm(
 )
 ```
 
+A threshold is only checked when a new value arrives. To also trigger the alarm
+if there are no more values, for example since an instrument is offline, set
+`no_data_after` to a number of seconds. This works for all instruments. Use a
+time that is several times longer than the time between two updates.
+
 ## Complete Example
 
 Here's a complete example showing random number generation and user input:
