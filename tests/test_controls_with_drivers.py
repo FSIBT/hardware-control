@@ -99,6 +99,8 @@ def test_in_own_process():
 def app():
     from hardware_control.base.App import App
 
+    # it adds old names to PyQt6, which can hide errors
+    assert "qtpy" not in sys.modules
     app = App()
     app.zmq_timer.stop()
     app.update_instrument_timer.stop()
@@ -135,6 +137,7 @@ def test_control_accepts_driver(app, control, path, caplog):
         (control.__name__, driver.__name__), CONTROL_ARGUMENTS.get(control.__name__, {})
     )
     control(app, name, **arguments)
+    assert "qtpy" not in sys.modules
     assert [r.message for r in caplog.records if r.levelname == "ERROR"] == []
 
 

@@ -10,3 +10,4 @@ from .ZMQRemoteAdapter import ZMQSingleInstrument, ZMQRemoteAdapter
 from . import hooks
 from .alarm import Alarm
 from . import error_handling
+from . import gui_control

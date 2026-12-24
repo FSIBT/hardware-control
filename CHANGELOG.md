@@ -28,6 +28,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   from a program no longer changes the instrument: use
   `app.set_instrument_parameter`. A value typed into a `HCSpinBox` is sent on
   Enter or when it loses the focus, no longer for every key
+- `import hardware_control` no longer always loads qtpy (used by `Qtconsole`),
+  which adds the short enum names of PyQt5 back to PyQt6. A program that uses,
+  e.g., `Qt.AlignRight` can now fail with an `AttributeError`: use
+  `Qt.AlignmentFlag.AlignRight`, or add `import qtpy.QtCore, qtpy.QtGui,
+  qtpy.QtWidgets` at the start of the program for now
 
 ### Added
 - Remote access modes: off, read-only and full control, with an optional time
@@ -70,11 +75,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The documentation dependencies moved from the `docs` extra (and the `dev`
   extra) to a `docs` dependency group that needs Python 3.13 or newer:
   `uv sync --group docs` instead of `pip install hardware-control[docs]`
-- Faster startup on Python 3.15+ only: `hardware_control` imports its
-  instruments, GUI widgets and controls when they are first used (PEP 810
-  lazy imports), so a program loads only the drivers and widgets it uses.
-  Older Python versions ignore this and import everything as before. On
-  3.15, `hc-query` starts in 0.04 s instead of 1 s
+- Faster startup: `hardware_control` imports its instruments, GUI widgets and
+  controls when they are first used, so a program loads only what it uses
+  (`import hardware_control` and using `App`: 0.15 s instead of 0.55 s on Python
+  3.13). An import error of an optional package also appears only then. Python
+  3.15+ uses its lazy imports (PEP 810) for this
 - `ONLINE` is `"False"` as soon as an instrument is added, not `None`. Hooks on
   `ONLINE` are still only called when the value changes. A lost connection is
   reported at once instead of at the next check
@@ -123,7 +128,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   starts with its own name. With `PSU` and `PSU2`, setting a voltage on `PSU2`
   also set it on `PSU`, and with `PSU` and `PSU_B` the thread of `PSU` stopped
 - `IOModule`, `MultiPowerSupply`, `DataWidget`, `ScanWidget`, `HCFixedLabel` and
-  the trace plots work without the old enum names that pyqtgraph adds to PyQt6.
+  the trace plots work without the old enum names that qtpy adds to PyQt6.
   They failed on Python 3.15
 - An error in an instrument driver no longer ends the thread of the instrument.
   If the thread does stop, the instrument is shown as offline and the App can

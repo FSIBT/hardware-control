@@ -8,11 +8,14 @@ from pathlib import Path
 import pickle
 import tempfile
 import time
+from typing import TYPE_CHECKING
 
 import numpy as np
-import pandas as pd
 
 from PyQt6.QtCore import QObject, QTimer
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 logger = logging.getLogger(__name__)
 
@@ -432,7 +435,7 @@ class Dataset(QObject):
         self,
         columns: list | None = None,
         cleanup: bool = True,
-    ) -> pd.DataFrame:
+    ) -> "pd.DataFrame":
         """Return a subset of columns as a pandas dataframe and optionally clean it up.
 
         Parameters
@@ -451,6 +454,9 @@ class Dataset(QObject):
             data = self.data
         else:
             data = self.get_columns(columns)
+
+        # takes a while to import, and is only needed here
+        import pandas as pd
 
         df = pd.DataFrame.from_dict(data)
 

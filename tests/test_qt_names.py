@@ -1,7 +1,7 @@
 """PyQt6 only has fully qualified enum names, e.g. ``QSizePolicy.Policy.Minimum``.
 
-The short names appear to work once pyqtgraph is imported, since it adds
-them back to PyQt6, but not in a program (or Python version) without it.
+The short names appear to work once qtpy is imported (by qtconsole), since it
+adds them back to PyQt6, but not in a program without it.
 """
 
 import ast
