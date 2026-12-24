@@ -863,7 +863,7 @@ requires-dist = [
     { name = "platformdirs", specifier = ">=4.0.0" },
     { name = "plotly", marker = "extra == 'server'" },
     { name = "psutil", specifier = ">=5.9.0" },
-    { name = "pymodbus", specifier = ">=3.0.0" },
+    { name = "pymodbus", specifier = ">=3.10.0" },
     { name = "pyqt6" },
     { name = "pyqtgraph" },
     { name = "pyserial" },

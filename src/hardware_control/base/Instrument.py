@@ -500,7 +500,10 @@ class Instrument:
             and "post_hooks" in self.__dict__
             and parameter in self.set_commands
         ):
+            # don't also store the value here, a later read would return it
+            # instead of asking the instrument
             self.set_value(parameter, value)
+            return
         super().__setattr__(parameter, value)
 
     def command(self, command_name: str) -> None:
@@ -808,15 +811,20 @@ class Instrument:
                 unit = int(unit)
 
                 if command == "write_coil":
-                    self.device.write_coil(address=address, value=value, unit=unit)
+                    reply = self.device.write_coil(
+                        address=address, value=value, device_id=unit
+                    )
                 elif command == "write_registers":
-                    self.device.write_registers(
-                        address=address, values=value, unit=unit
+                    reply = self.device.write_registers(
+                        address=address, values=value, device_id=unit
                     )
                 else:
                     logger.error(
                         f"modbus command for {command} currently not implemented for instrument '{self.name}'"
                     )
+                    return
+                if reply.isError():
+                    logger.error(f"'{self.name}' rejected {command}: {reply}")
         except Exception:
             logger.error(f"Write {command} failed in {self.name}", exc_info=True)
             self._online = False
@@ -828,9 +836,10 @@ class Instrument:
         data = b""
         while True:
             part = sock.recv(BUFF_SIZE)
+            if not part:
+                raise ConnectionError("the instrument closed the connection")
             data += part
-            data_str = str(part)
-            if data_str[-3:-1] == "\\n":
+            if part.endswith(b"\n"):
                 break
         return data
 
@@ -877,12 +886,16 @@ class Instrument:
                 unit = int(unit)
                 if command == "read_input_registers":
                     reply = self.device.read_input_registers(
-                        count=nr, address=address, unit=unit
+                        count=nr, address=address, device_id=unit
                     )
                 else:
                     logger.error(
                         f"modbus command for {command} currently not implemented for instrument '{self.name}'"
                     )
+                    return None
+                if reply.isError():
+                    logger.error(f"'{self.name}' rejected {command}: {reply}")
+                    return None
 
             return reply
         except Exception as e:

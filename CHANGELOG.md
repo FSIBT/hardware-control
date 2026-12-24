@@ -70,6 +70,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ONLINE` is `"False"` as soon as an instrument is added, not `None`. Hooks on
   `ONLINE` are still only called when the value changes. A lost connection is
   reported at once instead of at the next check
+- `add_remote_instrument` gives up after `timeout` seconds (default 10) and logs
+  an error if the remote program is not running. Before, the App waited forever.
+  Start the remote program first
+- The value of a parameter set with `instrument.PARAMETER = value` is no longer
+  stored in the driver object, where it hid the value of the instrument
+- Requires pymodbus 3.10 or newer
 
 ### Fixed
 - Virtual instruments are no longer queried for the `ONLINE` parameter in the
@@ -115,6 +121,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   online, not also when it goes offline, and skips unknown parameters instead of
   the rest of the file
 - Sets that an instrument cannot handle, e.g. a value with a space, are logged
+- Remote instruments: an App can connect again after a crash, a request always
+  gets a reply, and the connection to the instrument is closed at the end. If a
+  second App connects, it replaces the first one
+- Modbus instruments, e.g. the Alicat M series, work with current versions of
+  pymodbus, and error replies are logged (not tested on hardware)
+- A socket that the instrument closed is a lost connection. Before, reading from
+  it never ended
+- `HardwareControlClient` can be used again after a communication error
 
 ## [4.1.2] 2026-11-01
 
