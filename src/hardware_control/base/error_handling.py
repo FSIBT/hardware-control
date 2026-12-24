@@ -143,7 +143,14 @@ def error_context(
         raise
     except recoverable_exceptions as e:
         # Recoverable errors - log as warnings
-        log_error(operation, e, context, level="warning", exc_info=False)
+        log_error(
+            operation,
+            e,
+            context,
+            level="warning",
+            set_offline=set_offline,
+            exc_info=False,
+        )
         if not reraise:
             return default_return
         raise

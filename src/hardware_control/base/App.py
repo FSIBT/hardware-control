@@ -6,6 +6,7 @@ from pathlib import Path
 import platform
 import tempfile
 import threading
+import time
 from typing import Any
 from collections.abc import Callable
 import datetime
@@ -104,6 +105,8 @@ class App(QApplication):
         self.stop_threads_event = threading.Event()
         self._data = {}
         self.zmq_subscribers = {}
+        # last ONLINE value reported by every instrument, before any hooks
+        self._online_states = {}
         self.birth_time = datetime.datetime.now(datetime.UTC)
         self.computer = platform.system()
         # Set app name for IPC registry
@@ -121,6 +124,8 @@ class App(QApplication):
             self.ipaddress = ipaddress
         self.zmq_publisher_address = f"tcp://{self.ipaddress}"
         self.zmq_context = zmq.Context()
+        # don't wait for messages that nobody receives when closing the app
+        self.zmq_context.linger = 0
         # to talk to all the instruments
         self.zmq_publisher = self.zmq_context.socket(zmq.PUB)
 
@@ -187,9 +192,10 @@ class App(QApplication):
             self.update_instrument_timer.stop()
         # wait for all threads to end with timeout
         timeout_seconds = 5.0
+        deadline = time.monotonic() + timeout_seconds
         for t in self.threads:
             if hasattr(t, "is_alive"):  # Regular threads (ZMQAdapter)
-                t.join(timeout=timeout_seconds)
+                t.join(timeout=max(0.0, deadline - time.monotonic()))
                 if t.is_alive():
                     logger.warning(
                         f"Thread '{t.name}' did not stop within {timeout_seconds}s timeout"
@@ -294,6 +300,11 @@ class App(QApplication):
                 "widgets": [],
             }
             self._data[instrument][c] = p
+
+        # Offline until the instrument reports otherwise. This is not a change,
+        # so no hooks are called.
+        self._data[instrument]["ONLINE"]["read_value"] = "False"
+        self._online_states[instrument] = "False"
 
     def set_remote_access(
         self,
@@ -564,6 +575,12 @@ class App(QApplication):
                 if parameter not in self._data[name]:
                     logger.error(f"{parameter} not available for instrument {name}")
                     continue
+
+                if parameter == "ONLINE":
+                    # instruments repeat this value, only a change is news
+                    if value == self._online_states.get(name):
+                        continue
+                    self._online_states[name] = value
 
                 post_read_hooks = self._data[name][parameter]["post_read_hooks"]
                 value = call_hooks(post_read_hooks, value)
@@ -1487,6 +1504,11 @@ class App(QApplication):
         """
         self.stop()
 
+        # Loop through datasets, save all sets to autosave
+        for key in self.data_sets:
+            if self.data_sets[key].autosave_enabled:
+                self.data_sets[key].autosave()
+
         # Delete registry file
         try:
             registry_dir = Path(user_cache_dir("hardware-control", "lbnl")) / "apps"
@@ -1527,16 +1549,18 @@ class App(QApplication):
             logger.warning(f"Error closing IPC socket: {e}")
 
         # Terminate ZMQ context
+        running = [
+            t.name for t in self.threads if hasattr(t, "is_alive") and t.is_alive()
+        ]
+        if running:
+            # term() would wait until these threads have closed their sockets
+            logger.warning(f"Not closing the ZMQ context, still running: {running}")
+            return
         try:
             self.zmq_context.term()
             logger.debug("Terminated ZMQ context")
         except Exception as e:
             logger.warning(f"Error terminating ZMQ context: {e}")
-
-        # Loop through datasets, save all sets to autosave
-        for key in self.data_sets:
-            if self.data_sets[key].autosave_enabled:
-                self.data_sets[key].autosave()
 
     @handle_file_operation
     def save_settings(self, filename: str | Path) -> None:
@@ -1606,7 +1630,7 @@ class App(QApplication):
                     logger.warning(
                         f"{parameter} not found in {instrument}. Settings for {parameter} were not set."
                     )
-                    return value
+                    continue
                 set_value = all_settings[parameter]
                 self.set_instrument_parameter(
                     instrument, parameter, set_value, skip_hooks=skip_hooks
@@ -1618,7 +1642,7 @@ class App(QApplication):
 
     @ensure_instrument_exists
     def add_load_settings_hook(self, instrument: str, filename: str | Path) -> None:
-        """Add a hook that loads a file with a dictionary of instrument settings.
+        """Load a file with a dictionary of instrument settings whenever the instrument comes online.
 
         Parameters
         ----------
@@ -1626,9 +1650,11 @@ class App(QApplication):
             Name of JSON file to read settings from. See load_settings method
             for details on the formatting of the JSON file.
         """
+        load_settings = self.load_settings_hook(instrument, filename, skip_hooks=False)
+
+        def load_settings_when_online(value):
+            return load_settings(value) if str(value) == "True" else value
+
         self.add_hook(
-            instrument,
-            "ONLINE",
-            "post_read_hooks",
-            self.load_settings_hook(instrument, filename, skip_hooks=False),
+            instrument, "ONLINE", "post_read_hooks", load_settings_when_online
         )

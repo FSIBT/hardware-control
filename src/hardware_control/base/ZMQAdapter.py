@@ -1,16 +1,11 @@
 import logging
 import threading
-import time
 from typing import Any
 
 import zmq
 from setproctitle import setproctitle
 
-from .zmq_helper import (
-    handle_ZMQ_message_from_app,
-    check_adapter_online,
-    add_ZMQ_message_to_queue,
-)
+from .zmq_helper import adapter_step, check_adapter_online
 from .error_handling import safe_cleanup
 
 logger = logging.getLogger(__name__)
@@ -27,18 +22,17 @@ class ZMQAdapter(threading.Thread):
     and therefore hosts the custom event loop.
     """
 
-    # Class constants for event loop timing
-    CONNECTION_CHECK_INTERVAL = 50  # Check connection every N loop iterations
-    POLL_TIMEOUT_MS = 100  # ZMQ poll timeout in milliseconds
-
     def __init__(
         self, instrument: Any, stopevent: Any, context: Any, publisher: str
     ) -> None:
-        super().__init__(name=instrument.name)
+        # a daemon thread, so that an instrument that never answers cannot
+        # keep the program from ending
+        super().__init__(name=instrument.name, daemon=True)
         self.instrument = instrument
         self.stop = stopevent
         self.name = instrument.name
         self.online = False
+        self.next_connection_check = 0.0
 
         # priority queues for incoming commands
         self.priority_queue = {0: [], 1: [], 2: []}
@@ -54,6 +48,8 @@ class ZMQAdapter(threading.Thread):
         # create our own publisher
         self.zmq_publisher_address = "tcp://" + self.get_address(publisher)
         self.zmq_publisher = context.socket(zmq.PUB)
+        # time to deliver the last message, e.g. that the instrument is offline
+        self.zmq_publisher.linger = 1000
         self.zmq_publisher_port = self.zmq_publisher.bind_to_random_port(
             self.zmq_publisher_address, min_port=4000, max_port=8000
         )
@@ -83,42 +79,20 @@ class ZMQAdapter(threading.Thread):
         poller = zmq.Poller()
         poller.register(self.zmq_subscriber, zmq.POLLIN)
 
-        i = -1
-        while not self.stop.is_set():
-            i += 1
-            # check if we are online and report status back to app
-            if i % self.CONNECTION_CHECK_INTERVAL == 0:
-                self.instrument.try_connect()
-                check_adapter_online(self)
-
-            # get all ZMQ messages using poller
-            # Poll with short timeout to allow checking stop event regularly
-            socks = dict(poller.poll(timeout=self.POLL_TIMEOUT_MS))
-            if self.zmq_subscriber in socks:
-                # Get all available messages
-                get_messages = True
-                while get_messages:
-                    try:
-                        msg = self.zmq_subscriber.recv_string(flags=zmq.NOBLOCK)
-                        add_ZMQ_message_to_queue(self, msg)
-                    except zmq.ZMQError:
-                        get_messages = False
-
-            # handle messages in queue
-            handle_ZMQ_message_from_app(self)
-
-        logger.debug(f"Closing the Instrument: {self.instrument.name}")
-        self.instrument.close()
-
-        # Clean up ZMQ resources when thread stops
         try:
-            poller.unregister(self.zmq_subscriber)
-        except Exception as e:
-            logger.warning(
-                f"Error unregistering subscriber from poller for '{self.name}': {e}"
+            while not self.stop.is_set():
+                adapter_step(self, poller)
+        except Exception:
+            logger.exception(f"The thread of instrument '{self.name}' stopped")
+            self.instrument._online = False
+            safe_cleanup(
+                "Reporting as offline", lambda: check_adapter_online(self), self.name
             )
-
-        self._cleanup_zmq_resources()
+        finally:
+            logger.debug(f"Closing the Instrument: {self.instrument.name}")
+            safe_cleanup("Closing the instrument", self.instrument.close, self.name)
+            # The app cannot close as long as these are open
+            self._cleanup_zmq_resources()
 
     def _cleanup_zmq_resources(self) -> None:
         """Clean up ZMQ sockets when the adapter thread stops."""

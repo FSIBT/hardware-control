@@ -1,18 +1,75 @@
 """Functions that are commonly used for ZMQ functionality; these are primarily used in `ZMQAdapter` and `ZMQRemoteAdapter`."""
 
 import logging
+import time
 from typing import Any
+
+import zmq
 
 logger = logging.getLogger(__name__)
 
 
-def check_adapter_online(adapter: Any) -> None:
-    """Report change in online status to app."""
-    if adapter.instrument._online != adapter.online:
+# seconds between two connection checks (and attempts to reconnect)
+CONNECTION_CHECK_INTERVAL = 5.0
+# how long to wait for a new message if there is nothing to do
+POLL_TIMEOUT_MS = 100
+
+
+def check_adapter_online(adapter: Any, repeat: bool = False) -> None:
+    """Report the online status to the app if it changed.
+
+    With ``repeat`` it is also reported if it did not change. A message can
+    get lost, for example if it is sent before the app has subscribed.
+    """
+    if repeat or adapter.instrument._online != adapter.online:
         adapter.online = adapter.instrument._online
         adapter.zmq_publisher.send_string(
             f"{adapter.instrument.name} ONLINE {adapter.online}"
         )
+
+
+def adapter_step(adapter: Any, poller: zmq.Poller) -> dict:
+    """Run the event loop of an adapter once.
+
+    Checks the connection if it is time to do so, sorts all new messages into
+    the queues, and handles a single message. Handling only one message makes
+    sure that a new message with a higher priority overtakes waiting ones. An
+    error in the instrument driver is logged and does not end the loop.
+
+    Returns
+    -------
+    dict
+        The sockets that have messages, for sockets the caller handles.
+    """
+    if time.monotonic() >= adapter.next_connection_check:
+        try:
+            adapter.instrument.try_connect()
+        except Exception:
+            logger.exception(f"'{adapter.name}': error while connecting")
+            adapter.instrument._online = False
+        check_adapter_online(adapter, repeat=True)
+        adapter.next_connection_check = time.monotonic() + CONNECTION_CHECK_INTERVAL
+
+    # don't wait for new messages while there is still work to do
+    timeout = 0 if any(adapter.priority_queue.values()) else POLL_TIMEOUT_MS
+    sockets = dict(poller.poll(timeout=timeout))
+    if adapter.zmq_subscriber in sockets:
+        while True:
+            try:
+                msg = adapter.zmq_subscriber.recv_string(flags=zmq.NOBLOCK)
+            except zmq.Again:
+                break
+            try:
+                add_ZMQ_message_to_queue(adapter, msg)
+            except ValueError:
+                logger.error(f"'{adapter.name}' got an invalid message '{msg}'")
+
+    try:
+        handle_ZMQ_message_from_app(adapter)
+    except Exception:
+        logger.exception(f"'{adapter.name}': error while handling a message")
+    check_adapter_online(adapter)
+    return sockets
 
 
 def add_ZMQ_message_to_queue(adapter: Any, msg: str) -> None:
@@ -43,29 +100,18 @@ def add_ZMQ_message_to_queue(adapter: Any, msg: str) -> None:
     priority, msg_rest = msg.split(maxsplit=1)
     priority = int(priority)
 
-    msg_compare = msg_rest
-    if msg_rest.startswith("set "):
-        msg_compare, value = msg_rest.rsplit(maxsplit=1)
-
-    if priority == 0:
-        if msg_compare not in adapter.priority_queue[0]:
-            # special check for set where we ignore the value
-            if msg_rest.startswith("set "):
-                for i, m in enumerate(adapter.priority_queue[0]):
-                    if m.startswith(msg_compare):
-                        adapter.priority_queue[0].pop(i)
-                        break
-            adapter.priority_queue[0].append(msg_rest)
-        return
-    if priority == 1:
-        if msg_compare not in adapter.priority_queue[1]:
-            # special check for set where we ignore the value
-            if msg_rest.startswith("set "):
-                for i, m in enumerate(adapter.priority_queue[1]):
-                    if m.startswith(msg_compare):
-                        adapter.priority_queue[1].pop(i)
-                        break
-            adapter.priority_queue[1].append(msg_rest)
+    if priority in (0, 1):
+        queue = adapter.priority_queue[priority]
+        if msg_rest.startswith("set "):
+            # a new value replaces the one that is still waiting
+            target = msg_rest.split()[:2]
+            for i, m in enumerate(queue):
+                if m.split()[:2] == target:
+                    queue.pop(i)
+                    break
+            queue.append(msg_rest)
+        elif msg_rest not in queue:
+            queue.append(msg_rest)
         return
     if priority == 2:
         adapter.priority_queue[2].append(msg_rest)
@@ -119,6 +165,7 @@ def handle_ZMQ_message_from_app(adapter: Any) -> None:
 
     # the different messages are whitespace separated, so we can easily parse them
     logger.debug(f"'{adapter.name}' working on ZMQ message: {msg}")
+    request = msg
     msg = msg.split()
     if len(msg) == 2:
         command = msg[0]
@@ -134,27 +181,36 @@ def handle_ZMQ_message_from_app(adapter: Any) -> None:
             logger.debug(
                 f"'{adapter.name}' got get request '{parameter}' [priority={priority}]"
             )
-            if parameter not in adapter.instrument.read_commands:
+            if (
+                parameter != "ONLINE"
+                and parameter not in adapter.instrument.read_commands
+            ):
                 logger.error(
                     f"'{parameter}' read command not available in instrument '{adapter.name}'"
                 )
                 return
             value = adapter.instrument.get_value(parameter)
-            # make sure that there are no spaces in the value string
+            if value is None:
+                logger.debug(f"'{adapter.name}' has no value for '{parameter}'")
+                return
+            # make sure that there is no whitespace in the value string
             # since the app expects exactly three white-space-separated strings
-            value = f"{value}"
-            if " " in value:
-                value = value.replace(" ", "")
+            text = "".join(f"{value}".split())
+            if not text:
+                logger.error(
+                    f"'{adapter.name}' returned an empty value for '{parameter}', ignoring it"
+                )
+                return
+            if text != f"{value}":
                 logger.debug(
                     f"In {adapter.name} - {parameter}: Found a white space(s) in returned value. Removing them."
                 )
 
-            logger.debug(f"sending value '{value}' back for {parameter}")
-            if value is not None:
-                adapter.zmq_publisher.send_string(
-                    f"{adapter.instrument.name} {parameter} {value}"
-                )
-                return
+            logger.debug(f"sending value '{text}' back for {parameter}")
+            adapter.zmq_publisher.send_string(
+                f"{adapter.instrument.name} {parameter} {text}"
+            )
+            return
     elif len(msg) == 3:
         command = msg[0]
         if command == "set":
@@ -165,3 +221,7 @@ def handle_ZMQ_message_from_app(adapter: Any) -> None:
             )
             adapter.instrument[parameter] = value
             return
+
+    logger.error(
+        f"'{adapter.name}' ignores the request '{request}': it is unknown, or its value is empty or contains whitespace"
+    )

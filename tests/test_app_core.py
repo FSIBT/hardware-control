@@ -1,0 +1,143 @@
+"""Tests for the App with real instrument threads: online state, settings and closing."""
+
+import json
+import logging
+import os
+import subprocess
+import sys
+import threading
+import time
+
+import pytest
+import zmq
+
+from hardware_control.base import zmq_helper
+from hardware_control.base.App import App
+from hardware_control.base.Instrument import Instrument
+
+
+class Driver(Instrument):
+    def __init__(self, name):
+        super().__init__(name, "127.0.0.1:1")
+        self.calls = []
+        self.reachable = True
+        for p in "ABC":
+            self.add_parameter(
+                p,
+                read_command=lambda: 1,
+                set_command=lambda value, p=p: self.calls.append((p, value)),
+            )
+
+    def try_connect(self):
+        self._online = self.reachable
+        return self._online
+
+    def close(self):
+        pass
+
+
+OWN_PROCESS = "HC_TEST_APP_PROCESS"
+
+
+@pytest.fixture
+def app(monkeypatch):
+    monkeypatch.setattr(zmq_helper, "CONNECTION_CHECK_INTERVAL", 0.2)
+    app = App()
+    app.zmq_timer.stop()
+    app.update_instrument_timer.stop()
+    yield app
+    if not app.stop_threads_event.is_set():
+        app.close()
+
+
+@pytest.mark.skipif(OWN_PROCESS in os.environ, reason="runs the tests below")
+def test_in_own_process():
+    """Only one QApplication can exist in a process, and other tests create one."""
+    result = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", __file__],
+        env={**os.environ, OWN_PROCESS: "1", "QT_QPA_PLATFORM": "offscreen"},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def handle(app, condition, timeout=5):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        app.parse_message_from_instruments()
+        if condition():
+            return True
+        time.sleep(0.01)
+    return False
+
+
+def state(app, name="PSU"):
+    return app.get_instrument_parameter(name, "ONLINE")
+
+
+@pytest.mark.skipif(OWN_PROCESS not in os.environ, reason="needs its own process")
+def test_app_online_and_settings(app, tmp_path, caplog):
+    """One test, since only one App can exist in a process."""
+    settings = tmp_path / "settings.json"
+    settings.write_text(json.dumps({"A": 1, "unknown": 2, "C": 3}))
+    driver = Driver("PSU")
+    driver.reachable = False
+    app.add_instrument(driver)
+    seen = []
+    app.add_hook("PSU", "ONLINE", "post_read_hooks", lambda v: seen.append(v) or v)
+    app.add_load_settings_hook("PSU", settings)
+
+    # offline from the start, which is not reported as a change
+    assert state(app) == "False"
+    time.sleep(0.3)
+    app.parse_message_from_instruments()
+    assert state(app) == "False" and seen == []
+
+    # settings are applied when the instrument comes online ...
+    driver.reachable = True
+    assert handle(app, lambda: state(app) == "True", timeout=8)
+    assert handle(app, lambda: len(driver.calls) == 2)
+    assert driver.calls == [("A", "1"), ("C", "3")]
+    assert "unknown" in caplog.text
+
+    # ... but not again for a repeated state, or when it goes offline
+    subscriber = app.zmq_subscribers["PSU"]
+    messages = iter(["PSU ONLINE True", "PSU ONLINE False", "PSU ONLINE False"])
+
+    class Fake:
+        def recv_string(self, flags=0):
+            try:
+                return next(messages)
+            except StopIteration:
+                raise zmq.Again
+
+    app.zmq_subscribers["PSU"] = Fake()
+    app.parse_message_from_instruments()
+    app.zmq_subscribers["PSU"] = subscriber
+    assert seen == ["True", "False"]
+    assert state(app) == "False"
+    time.sleep(0.2)
+    assert len(driver.calls) == 2
+
+    # an instrument that hangs must not keep the App from closing
+    hang = threading.Event()
+    stuck = Driver("STUCK")
+    stuck.add_parameter("HANG", set_command=lambda value: hang.wait(30))
+    app.add_instrument(stuck)
+    time.sleep(0.3)
+    app.set_instrument_parameter("STUCK", "HANG", 1)
+    saved = []
+    dataset = type(
+        "D", (), {"autosave_enabled": True, "autosave": lambda self: saved.append(1)}
+    )()
+    app.data_sets["d"] = dataset
+    time.sleep(0.2)
+    start = time.monotonic()
+    with caplog.at_level(logging.WARNING):
+        app.close()
+    assert time.monotonic() - start < 8
+    assert saved == [1]
+    assert "STUCK" in caplog.text
+    hang.set()

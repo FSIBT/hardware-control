@@ -67,6 +67,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   lazy imports), so a program loads only the drivers and widgets it uses.
   Older Python versions ignore this and import everything as before. On
   3.15, `hc-query` starts in 0.04 s instead of 1 s
+- `ONLINE` is `"False"` as soon as an instrument is added, not `None`. Hooks on
+  `ONLINE` are still only called when the value changes. A lost connection is
+  reported at once instead of at the next check
 
 ### Fixed
 - Virtual instruments are no longer queried for the `ONLINE` parameter in the
@@ -100,6 +103,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `IOModule`, `MultiPowerSupply`, `DataWidget`, `ScanWidget`, `HCFixedLabel` and
   the trace plots work without the old enum names that pyqtgraph adds to PyQt6.
   They failed on Python 3.15
+- An error in an instrument driver no longer ends the thread of the instrument.
+  If the thread does stop, the instrument is shown as offline and the App can
+  still be closed
+- `App.close` also returns if an instrument hangs, and datasets are saved before
+  the connections are closed
+- Waiting messages for an instrument are handled without a delay of up to 0.1 s
+  each, and the connection is checked every 5 s also if the instrument is busy
+- `set CH1 ...` no longer removes a waiting `set CH10 ...`
+- `add_load_settings_hook` only loads the settings when the instrument comes
+  online, not also when it goes offline, and skips unknown parameters instead of
+  the rest of the file
+- Sets that an instrument cannot handle, e.g. a value with a space, are logged
 
 ## [4.1.2] 2026-11-01
 
