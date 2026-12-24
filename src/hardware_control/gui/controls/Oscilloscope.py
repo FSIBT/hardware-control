@@ -239,6 +239,7 @@ class OscilloscopeChannelWidget(QWidget):
             label="Volts/Div (V)",
             label_align="right",
         )
+        self.volts_div.setMinimum(0)
         self.volts_div.setValue(1)
 
         self.volts_offset = HCDoubleSpinBox(
@@ -461,6 +462,7 @@ class OscilloscopeHorizontalWidget(QGroupBox):
         )
         self.timebase.spin.setDecimals(3)
         self.timebase.spin.setMaximum(1e9)
+        self.timebase.spin.setMinimum(0)
         self.timebase.spin.setValue(1)
         self.timebase.combo.setCurrentText("ms")
         if instrument_type == "picoscope":
@@ -488,6 +490,7 @@ class OscilloscopeHorizontalWidget(QGroupBox):
         )
         self.num_points.setSingleStep(1)
         self.num_points.setDecimals(0)
+        self.num_points.setMinimum(0)
         self.num_points.setMaximum(4e6)
 
         # ******* DEFINE LAYOUT

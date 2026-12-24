@@ -372,8 +372,53 @@ class HCLineEdit(HCMixin, QLineEdit):
         self.setText(value)
 
 
-class HCDoubleSpinBox(HCMixin, QDoubleSpinBox):
-    """A simple control widget with a label (QLabel) and an input box (QDoubleSpinBox)."""
+class UserEditMixin:
+    """Tell edits by the user from values set by the program in a Qt spin box.
+
+    The default range is wide, since Qt's own default (0 to 99) silently
+    changes any value outside of it.
+    """
+
+    DEFAULT_LIMIT = 1_000_000_000
+
+    def _setup_user_edits(self) -> None:
+        self.setRange(-self.DEFAULT_LIMIT, self.DEFAULT_LIMIT)
+        self._edited = False
+        self._out_of_range = None
+        self.lineEdit().textEdited.connect(self._mark_edited)
+
+    def _mark_edited(self) -> None:
+        self._edited = True
+
+    def stepBy(self, steps: int) -> None:
+        """Called by Qt for the arrow buttons, the arrow keys and the mouse wheel."""
+        old = self.value()
+        super().stepBy(steps)
+        if self.value() != old:
+            self._mark_edited()
+
+    def take_edit(self) -> bool:
+        """Return True once after the user changed the value."""
+        edited, self._edited = self._edited, False
+        return edited
+
+    def show_value(self, value) -> None:
+        """Display a value from the instrument."""
+        # Qt raises an exception for integers of more than 32 bits
+        self.setValue(max(self.minimum(), min(value, self.maximum())))
+        outside = not self.minimum() <= value <= self.maximum()
+        if outside and value != self._out_of_range:
+            logger.warning(
+                f"'{getattr(self, 'name', '')}' cannot display {value}, the range is {self.minimum()} to {self.maximum()}"
+            )
+        self._out_of_range = value if outside else None
+
+
+class HCDoubleSpinBox(HCMixin, UserEditMixin, QDoubleSpinBox):
+    """A simple control widget with a label (QLabel) and an input box (QDoubleSpinBox).
+
+    A value changed by the user is sent on Enter or when the widget loses the focus.
+    """
 
     def __init__(
         self,
@@ -393,16 +438,19 @@ class HCDoubleSpinBox(HCMixin, QDoubleSpinBox):
             auto_update=auto_update,
         )
 
+        self._setup_user_edits()
         self.setValue(0)
 
         self.editingFinished.connect(self.value_change)
 
     def value_change(self) -> None:
-        value = self.text()
+        if not self.take_edit():
+            return
+        value = f"{self.value():.{self.decimals()}f}"
         self.app.set_instrument_parameter(self.instrument, self.parameter, value)
 
     def widget_update(self, value) -> None:
-        self.setValue(float(value))
+        self.show_value(float(value))
 
 
 class HCPushButton(HCMixin, QPushButton):
@@ -531,9 +579,27 @@ class HCOnOffButton(HCMixin, QPushButton):
                 self.setText(self.text_unchecked)
 
     def value_change(self) -> None:
-        """Change value to opposite of current value."""
+        """Change value to opposite of current value.
+
+        As long as the value is not known, the button only turns off.
+        """
         value = self.app.get_instrument_parameter(self.instrument, self.parameter)
-        new_value = not (value == "True")
+        if value is None:
+            read, settable, _ = self.app.get_instrument_parameters_and_commands(
+                self.instrument
+            )
+            if self.parameter in settable and self.parameter not in read:
+                # there will never be a readback, use the last value we sent
+                value = self.app.get_instrument_parameter(
+                    self.instrument, self.parameter, return_set_value=True
+                )
+        if value in (None, "None"):
+            logger.warning(
+                f"The state of '{self.instrument}:{self.parameter}' is not known, turning it off"
+            )
+            new_value = False
+        else:
+            new_value = not self.is_true(value)
         self.app.set_instrument_parameter(self.instrument, self.parameter, new_value)
         if self.show_set_text:
             self.set_btn_state(new_value)
@@ -686,7 +752,8 @@ class HCComboBox(HCMixin, QComboBox):
                 value: key for key, value in lookuptable.items()
             }
 
-        self.currentIndexChanged.connect(self.value_change)
+        # only emitted for a choice by the user, not for updates by the program
+        self.activated.connect(self.value_change)
 
     def value_change(self) -> None:
         value = self.currentText()
@@ -728,8 +795,19 @@ class HCComboBox(HCMixin, QComboBox):
                 )
 
 
+class _UnitSpinBox(UserEditMixin, QDoubleSpinBox):
+    """The input box of a HCDoubleSpinComboBox."""
+
+    def __init__(self):
+        super().__init__()
+        self._setup_user_edits()
+
+
 class HCDoubleSpinComboBox(HCMixin):
     """A simple control widget with a label (QLabel) and two input boxes (QSpinBox, QComboBox).
+
+    Choosing another unit only changes how the value is displayed. A value
+    changed by the user is sent on Enter or when the input box loses the focus.
 
     Parameters
     ----------
@@ -758,22 +836,27 @@ class HCDoubleSpinComboBox(HCMixin):
         )
 
         self.units = units
-        self.spin = QDoubleSpinBox()
+        self.spin = _UnitSpinBox()
         self.combo = QComboBox()
+        # last value in the fundamental unit, None as long as it is not known
+        self._value = None
 
         # Set combobox values
         self.combo.addItems(self.units.keys())
 
-        # Connect spinbox and combobox to the function that sets the instrument parameter
         self.spin.editingFinished.connect(self.value_change)
-        self.combo.currentIndexChanged.connect(self.value_change)
+        self.combo.currentIndexChanged.connect(self.show_in_unit)
 
     def value_change(self) -> None:
-        combo_value = self.units[self.combo.currentText()]
-        spin_value = float(self.spin.text())
-        value = spin_value * combo_value
+        if not self.spin.take_edit():
+            return
+        self._value = self.spin.value() * self.units[self.combo.currentText()]
+        self.app.set_instrument_parameter(self.instrument, self.parameter, self._value)
 
-        self.app.set_instrument_parameter(self.instrument, self.parameter, value)
+    def show_in_unit(self) -> None:
+        """Display the last known value in the selected unit."""
+        if self._value is not None:
+            self.spin.show_value(self._value / self.units[self.combo.currentText()])
 
     def widget_update(self, value) -> None:
         # Don't update an HC widget if the focus is on either the combobox or the spinbox
@@ -781,13 +864,16 @@ class HCDoubleSpinComboBox(HCMixin):
             logger.debug(f"'{self.name}' has focus, not updating")
             return
 
-        combo_value = self.units[self.combo.currentText()]
-        value = float(value) / combo_value
-        self.spin.setValue(value)
+        self._value = float(value)
+        self.show_in_unit()
 
 
-class HCSpinBox(HCMixin, QSpinBox):
-    """A simple control widget with a label (QLabel) and an input box (QSpinBox)."""
+class HCSpinBox(HCMixin, UserEditMixin, QSpinBox):
+    """A simple control widget with a label (QLabel) and an input box (QSpinBox).
+
+    A step (arrows or mouse wheel) is sent at once, a typed value on Enter or
+    when the widget loses the focus.
+    """
 
     def __init__(
         self,
@@ -807,14 +893,22 @@ class HCSpinBox(HCMixin, QSpinBox):
             auto_update=auto_update,
         )
 
-        self.valueChanged.connect(self.value_change)
+        self._setup_user_edits()
+        self.editingFinished.connect(self.value_change)
+
+    def stepBy(self, steps: int) -> None:
+        super().stepBy(steps)
+        self.value_change()
 
     def value_change(self) -> None:
+        if not self.take_edit():
+            return
         value = self.value()
         self.app.set_instrument_parameter(self.instrument, self.parameter, value)
 
     def widget_update(self, value) -> None:
-        self.setValue(int(value))
+        # an integer can be reported as, e.g., "5.0" or "1E+3"
+        self.show_value(round(float(value)))
 
 
 class HCHeader(QLabel):

@@ -327,15 +327,20 @@ class DigitalInputChannel(QGroupBox):
                 self.instrument_name, f"CH{self.channel}_DIGITAL"
             )
 
-            # Update label
-            if truth_val:
+            # Update label; the value is a text, e.g. "False"
+            text = str(truth_val).strip().casefold()
+            if text == "none":  # nothing read yet
+                self.measurement_label.setPixmap(self.na_indicator)
+            elif text in ("true", "on", "high", "1", "1.0"):
                 self.measurement_label.setPixmap(self.high_indicator)
-            else:
+            elif text in ("false", "off", "low", "0", "0.0"):
                 self.measurement_label.setPixmap(self.low_indicator)
+            else:
+                self.measurement_label.setPixmap(self.error_indicator)
 
         except Exception:
             logger.debug(
-                f"{self.instrument}: Failed to read digital input from IOModule"
+                f"{self.instrument_name}: Failed to read digital input from IOModule"
             )
             self.measurement_label.setPixmap(self.error_indicator)
 

@@ -230,6 +230,9 @@ class FunctionGenerator(ValidatedControl, QGroupBox):
                     "pre_set_hooks",
                     lambda x: self.set_tracking_hook("CH2_TRACK", x),
                 )
+                self.track2.add_widget_hook(
+                    lambda x: self.set_tracking_hook("CH2_TRACK", x)
+                )
                 self.track1 = HCComboBox(
                     self.app,
                     self.instrument,
@@ -242,6 +245,9 @@ class FunctionGenerator(ValidatedControl, QGroupBox):
                     "CH1_TRACK",
                     "pre_set_hooks",
                     lambda x: self.set_tracking_hook("CH1_TRACK", x),
+                )
+                self.track1.add_widget_hook(
+                    lambda x: self.set_tracking_hook("CH1_TRACK", x)
                 )
 
                 self.widgets[i].append(self.track2)

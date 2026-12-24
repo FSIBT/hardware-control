@@ -167,21 +167,27 @@ class MultiPowerSupply(ValidatedControl, QGroupBox):
 
     def enable_all(self):
         """Enable all channels."""
-        for channel, cw in zip(self.channels, self.channel_widgets):
-            self.app.set_instrument_parameter(
-                self.instrument, f"CH{channel}_ENABLE", "True"
-            )
-            if self.power_button:
-                cw.enabled_but.set_btn_state(True)
+        self._set_all("True")
 
     def disable_all(self):
         """Disable all channels."""
-        for channel, cw in zip(self.channels, self.channel_widgets):
-            self.app.set_instrument_parameter(
-                self.instrument, f"CH{channel}_ENABLE", "False"
-            )
-            if self.power_button:
-                cw.enabled_but.set_btn_state(False)
+        self._set_all("False")
+
+    def _set_all(self, value: str):
+        """Enable or disable all channels, a failing one does not stop the others.
+
+        The buttons change once the new state is read back.
+        """
+        for channel in self.channels:
+            try:
+                self.app.set_instrument_parameter(
+                    self.instrument, f"CH{channel}_ENABLE", value
+                )
+            except Exception:
+                logger.error(
+                    f"{self.instrument}: could not set CH{channel}_ENABLE to {value}",
+                    exc_info=True,
+                )
 
     def default_update_readout(self):
         """Register parameters for automatic updates and set up power calculation hooks."""
@@ -277,14 +283,13 @@ class PowerSupplyChannel(QWidget):
         # Style options
         self.show_VI_limits = show_VI_limits
 
+        self.power_button = False
         if power_button in ["individual", "both"]:
             self.power_button = True
         elif power_button != "none":
             logger.error(
                 f"{self.instrument}: Received the following invalid value for MultiPowerSupply power_button attribute: {power_button}."
             )
-        else:
-            self.power_button = False
 
         # Create readout and update parameters for the channel widget
 

@@ -1,0 +1,261 @@
+"""HC widgets only send a value that the user changed, never one the program displays."""
+
+import os
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import pytest
+from PyQt6.QtCore import Qt
+from PyQt6.QtTest import QTest
+from PyQt6.QtWidgets import QApplication
+
+from hardware_control.gui.controls.IOModule import DigitalInputChannel
+from hardware_control.gui.controls.MultiPowerSupply import MultiPowerSupply
+from hardware_control.gui.widgets import (
+    HCComboBox,
+    HCDoubleSpinBox,
+    HCDoubleSpinComboBox,
+    HCOnOffButton,
+    HCSpinBox,
+)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def qapp():
+    yield QApplication.instance() or QApplication([])
+
+
+class FakeApp:
+    """Records what is sent, and answers with the values in ``read``."""
+
+    def __init__(self, read=None, readable=True):
+        self.read = read or {}
+        self.sent = []
+        self.readable = readable
+        self.fail = set()
+
+    def is_parameter(self, instrument, parameter):
+        return True
+
+    def add_widget(self, *args):
+        pass
+
+    def add_hook(self, *args, **kwargs):
+        pass
+
+    def add_auto_update_instrument_parameter(self, *args):
+        pass
+
+    def get_instrument_parameters_and_commands(self, instrument):
+        return (["P"] if self.readable else [], ["P"], [])
+
+    def get_instrument_parameter(self, instrument, parameter, return_set_value=False):
+        if return_set_value:
+            return self.sent[-1][1] if self.sent else None
+        return self.read.get(parameter)
+
+    def set_instrument_parameter(self, instrument, parameter, value):
+        if parameter in self.fail:
+            raise ValueError(parameter)
+        self.sent.append((parameter, value))
+
+    def show(self, widget, value):
+        self.read["P"] = value
+        widget.hc_update()
+
+
+@pytest.fixture
+def app():
+    return FakeApp()
+
+
+def type_text(spin, text):
+    spin.selectAll()
+    QTest.keyClicks(spin.lineEdit(), text)
+
+
+def enter(spin):
+    QTest.keyClick(spin.lineEdit(), Qt.Key.Key_Return)
+
+
+@pytest.mark.parametrize("cls", [HCSpinBox, HCDoubleSpinBox])
+class TestSpinBoxes:
+    def test_program_never_sends(self, app, cls):
+        w = cls(app, "i", "P", "label")
+        w.setMinimum(1)
+        w.setMaximum(5000)
+        w.setValue(7)
+        app.show(w, "2000")
+        w.editingFinished.emit()  # as on loss of focus
+        assert w.value() == 2000
+        assert app.sent == []
+
+    @pytest.mark.parametrize("value", ["-5", "100", "250000"])
+    def test_values_outside_of_the_qt_default_range(self, app, cls, value):
+        w = cls(app, "i", "P", "label")
+        app.show(w, value)
+        assert w.value() == float(value)
+
+    def test_typed_value_is_sent_once(self, app, cls):
+        w = cls(app, "i", "P", "label")
+        type_text(w, "1234")
+        assert app.sent == []  # not for every key: 1, 12, 123, ...
+        enter(w)
+        w.editingFinished.emit()
+        [(_, value)] = app.sent
+        assert float(value) == 1234
+
+    def test_readback_after_an_edit_is_not_sent(self, app, cls):
+        w = cls(app, "i", "P", "label")
+        type_text(w, "12")
+        enter(w)
+        app.sent.clear()
+        app.show(w, "13")
+        w.editingFinished.emit()
+        assert app.sent == []
+
+    def test_configured_range_is_kept_and_reported(self, app, cls, caplog):
+        w = cls(app, "i", "P", "label")
+        w.setRange(0, 10)
+        app.show(w, "9999999999")
+        app.show(w, "9999999999")
+        assert w.value() == 10
+        assert caplog.text.count("cannot display") == 1
+        w.editingFinished.emit()
+        assert app.sent == []
+
+
+def test_spin_box_step_is_sent_at_once(app):
+    w = HCSpinBox(app, "i", "P", "label")
+    app.show(w, "5")
+    QTest.keyClick(w, Qt.Key.Key_Up)
+    assert app.sent == [("P", 6)]
+    w.setMaximum(6)
+    QTest.keyClick(w, Qt.Key.Key_Up)  # nothing changes at the limit
+    w.editingFinished.emit()
+    assert app.sent == [("P", 6)]
+
+
+def test_spin_box_accepts_float_text(app):
+    w = HCSpinBox(app, "i", "P", "label")
+    app.show(w, "1.0E+3")
+    assert w.value() == 1000
+
+
+def test_double_spin_box_step_is_sent_when_finished(app):
+    w = HCDoubleSpinBox(app, "i", "P", "label")
+    app.show(w, "-0.5")
+    QTest.keyClick(w, Qt.Key.Key_Down)
+    assert app.sent == []
+    enter(w)
+    assert app.sent == [("P", "-1.50")]
+
+
+class TestUnits:
+    @pytest.fixture
+    def w(self, app):
+        w = HCDoubleSpinComboBox(
+            app, "i", "P", "label", units={"s": 1, "ms": 1e-3, "us": 1e-6}
+        )
+        w.spin.setDecimals(3)
+        return w
+
+    def test_unit_change_only_changes_the_display(self, app, w):
+        app.show(w, "0.002")
+        w.combo.setCurrentText("ms")
+        assert w.spin.value() == pytest.approx(2)
+        w.combo.setCurrentText("us")
+        assert w.spin.value() == pytest.approx(2000)
+        w.combo.setCurrentText("s")
+        w.spin.editingFinished.emit()
+        assert app.sent == []
+
+    def test_no_precision_is_lost_by_changing_units(self, app, w):
+        app.show(w, "0.0000123")
+        w.combo.setCurrentText("ms")
+        w.combo.setCurrentText("us")
+        assert w.spin.value() == pytest.approx(12.3)
+
+    def test_edit_is_sent_in_the_fundamental_unit(self, app, w):
+        w.combo.setCurrentText("ms")
+        assert app.sent == []
+        type_text(w.spin, "5")
+        enter(w.spin)
+        w.combo.setCurrentText("us")
+        assert w.spin.value() == pytest.approx(5000)
+        [(_, value)] = app.sent
+        assert value == pytest.approx(5e-3)
+
+
+def test_combo_box_sends_only_a_choice_by_the_user(app):
+    w = HCComboBox(app, "i", "P", "label", items=["A", "B", "C"])
+    app.show(w, "B")
+    w.setCurrentText("C")
+    assert app.sent == []
+    QTest.keyClick(w, Qt.Key.Key_Up)
+    assert app.sent == [("P", "B")]
+
+
+class TestOnOffButton:
+    @pytest.mark.parametrize(
+        "state, sent",
+        [
+            (None, False),
+            ("None", False),
+            ("True", False),
+            ("TRUE", False),
+            ("False", True),
+        ],
+    )
+    def test_click(self, state, sent):
+        app = FakeApp({"P": state})
+        HCOnOffButton(app, "i", "P").click()
+        assert app.sent == [("P", sent)]
+
+    def test_clicks_without_a_readback_yet_never_turn_on(self, app):
+        w = HCOnOffButton(app, "i", "P")
+        w.click()
+        w.click()
+        assert app.sent == [("P", False), ("P", False)]
+
+    def test_set_only_parameter_toggles(self):
+        app = FakeApp(readable=False)
+        w = HCOnOffButton(app, "i", "P")
+        for _ in range(3):
+            w.click()
+        assert [v for _, v in app.sent] == [False, True, False]
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        ("True", "high_indicator"),
+        ("False", "low_indicator"),
+        (True, "high_indicator"),
+        (False, "low_indicator"),
+        ("1", "high_indicator"),
+        ("0", "low_indicator"),
+        (None, "na_indicator"),
+        ("None", "na_indicator"),
+        ("?", "error_indicator"),
+    ],
+)
+def test_digital_input_display(value, expected):
+    app = FakeApp({"CH1/di0_DIGITAL": value})
+    w = DigitalInputChannel(app, "io", "1/di0", "Interlock")
+    w.hc_update()
+    shown = w.measurement_label.pixmap().toImage()
+    assert shown == getattr(w, expected).toImage()
+    for other in {"high", "low", "error", "na"} - {expected.split("_")[0]}:
+        assert shown != getattr(w, f"{other}_indicator").toImage()
+
+
+@pytest.mark.parametrize(
+    "method, value", [("enable_all", "True"), ("disable_all", "False")]
+)
+def test_all_channels_are_switched_even_if_one_fails(app, method, value):
+    w = MultiPowerSupply(app, "psu", [1, 2, 3], enable_power_buttons="both")
+    app.sent.clear()
+    app.fail = {"CH2_ENABLE"}
+    getattr(w, method)()
+    assert app.sent == [("CH1_ENABLE", value), ("CH3_ENABLE", value)]

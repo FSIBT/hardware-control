@@ -23,6 +23,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the current (not tested on hardware)
 - `Spellman_SL`: values outside of 0 to 120 kV and 0 to 2.5 mA are rejected
   instead of changed to the nearest allowed value (not tested on hardware)
+- `HCSpinBox`, `HCDoubleSpinBox`, `HCDoubleSpinComboBox` and `HCComboBox` only
+  send values that the user changed. Calling `setValue` or `setCurrentText`
+  from a program no longer changes the instrument: use
+  `app.set_instrument_parameter`. A value typed into a `HCSpinBox` is sent on
+  Enter or when it loses the focus, no longer for every key
 
 ### Added
 - Remote access modes: off, read-only and full control, with an optional time
@@ -74,6 +79,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Spellman_SL`: reading voltage and current failed; both now also have
   decimals. Error replies are logged, and a lost connection marks the
   instrument as offline (not tested on hardware)
+- `HCSpinBox`, `HCDoubleSpinBox` and `HCDoubleSpinComboBox`: a readback outside
+  of 0 to 99 was changed to fit, and could be sent back to the instrument. The
+  default range is now +/- 1e9. They also no longer send on loss of focus
+  without an edit
+- `HCDoubleSpinComboBox`: choosing another unit changed the value of the
+  instrument, now only the display changes
+- `HCComboBox`: a readback was sent back to the instrument
+- `HCOnOffButton`: a click while the state was not known turned the output on;
+  now it turns it off
+- `MultiPowerSupply`: "Enable All" and "Disable All" stopped after the first
+  channel
+- `IOModule`: digital inputs, e.g. interlocks, that were "False" were shown as
+  high
 
 ## [4.1.2] 2026-11-01
 

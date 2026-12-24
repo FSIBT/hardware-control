@@ -112,6 +112,7 @@ class DelayGenerator(ValidatedControl, QGroupBox):
             "pre_set_hooks",
             self.enable_disable_hook,
         )
+        self.trig_mode.add_widget_hook(self.enable_disable_hook)
 
         self.trig_edge = HCComboBox(
             self.app,
@@ -145,6 +146,7 @@ class DelayGenerator(ValidatedControl, QGroupBox):
             label="Pulses per Burst",
             label_align="right",
         )
+        self.pulse.setMinimum(0)
         self.pulse.setVisible(False)
         self.pulse.label.setVisible(False)
 
@@ -167,6 +169,7 @@ class DelayGenerator(ValidatedControl, QGroupBox):
             label="Trigger Rate",
             label_align="right",
         )
+        self.burst_rate.setMinimum(0)
         self.burst_rate.setVisible(False)
         self.burst_rate.label.setVisible(False)
 
@@ -177,6 +180,7 @@ class DelayGenerator(ValidatedControl, QGroupBox):
             label="Trigger Rate",
             label_align="right",
         )
+        self.internal_rate.setMinimum(0)
 
         widget_col = 0
         self.channel_widgets = []
@@ -342,6 +346,7 @@ class DelayChannelWidget(QWidget):
             when="pre_set_hooks",
             function=self.set_output_level_hook,
         )
+        self.level.add_widget_hook(self.set_output_level_hook)
 
         self.volt = HCLineEdit(
             self.app,
