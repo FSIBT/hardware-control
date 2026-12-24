@@ -402,7 +402,10 @@ def test_admins_demoting_each_other_concurrently_keep_one(server_app, conn):
         for t in threads:
             t.join()
         assert admin_count(conn) == 1, codes
-        assert sorted(codes.values()) == [200, 400]
+        # the loser gets 400 (last admin), or 401/403 if the other change was already
+        # stored when the loser's own login was checked
+        ok, refused = sorted(codes.values())
+        assert ok == 200 and refused in (400, 401, 403), codes
         conn.execute("DELETE FROM credentials WHERE user_id IN (?, ?)", (a, b))
         conn.execute("DELETE FROM users WHERE id IN (?, ?)", (a, b))
         conn.commit()
@@ -429,7 +432,10 @@ def test_admins_deleting_each_other_concurrently_keep_one(server_app, conn):
     for t in threads:
         t.join()
     assert admin_count(conn) == 1
-    assert sorted(codes.values()) == [200, 400]
+    # the loser gets 400 (last admin), or 401/403 if the other change was already
+    # stored when the loser's own login was checked
+    ok, refused = sorted(codes.values())
+    assert ok == 200 and refused in (400, 401, 403), codes
 
 
 # --- tokens ------------------------------------------------------------------

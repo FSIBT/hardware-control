@@ -28,7 +28,7 @@ CI_ENVIRONMENT = bool(os.getenv("CI") or os.getenv("CONTINUOUS_INTEGRATION"))
 SKIP_QT_TESTS = CI_ENVIRONMENT
 
 
-class ZMQZMQTestInstrument(Instrument):
+class ZMQTestInstrument(Instrument):
     """Test instrument for ZMQ integration testing."""
 
     def __init__(self, name, address="dummy://127.0.0.1:1234"):
@@ -42,7 +42,7 @@ def _test_basic_zmq_communication():
     """Test basic App <-> Instrument ZMQ communication."""
     app = App(dummy=True)
     try:
-        instrument = ZMQZMQTestInstrument("TestComm")
+        instrument = ZMQTestInstrument("TestComm")
         app.add_instrument(instrument)
 
         # Give time for ZMQ to set up
