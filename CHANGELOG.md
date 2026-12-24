@@ -92,6 +92,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   channel
 - `IOModule`: digital inputs, e.g. interlocks, that were "False" were shown as
   high
+- `Oscilloscope` could not be created with any driver, since it required
+  `CH<X>_WAVEFORM` to be settable. It works again with `Keysight_4000X`
 
 ## [4.1.2] 2026-11-01
 

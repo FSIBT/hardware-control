@@ -67,7 +67,6 @@ class Oscilloscope(ValidatedControl, QGroupBox):
         "CH1_OFFSET",
         "CH1_COUPLING",
         "CH1_PROBE_ATTEN",
-        "CH1_WAVEFORM",
         "CH1_BW_LIM",
         "CH1_LABEL",
         "CH1_ON-OFF",
@@ -77,7 +76,6 @@ class Oscilloscope(ValidatedControl, QGroupBox):
         "CH2_OFFSET",
         "CH2_COUPLING",
         "CH2_PROBE_ATTEN",
-        "CH2_WAVEFORM",
         "CH2_BW_LIM",
         "CH2_LABEL",
         "CH2_ON-OFF",
@@ -87,7 +85,6 @@ class Oscilloscope(ValidatedControl, QGroupBox):
         "CH3_OFFSET",
         "CH3_COUPLING",
         "CH3_PROBE_ATTEN",
-        "CH3_WAVEFORM",
         "CH3_BW_LIM",
         "CH3_LABEL",
         "CH3_ON-OFF",
@@ -97,12 +94,17 @@ class Oscilloscope(ValidatedControl, QGroupBox):
         "CH4_OFFSET",
         "CH4_COUPLING",
         "CH4_PROBE_ATTEN",
-        "CH4_WAVEFORM",
         "CH4_BW_LIM",
         "CH4_LABEL",
         "CH4_ON-OFF",
         "CH4_INVERT",
         "CH4_IMPEDANCE",
+    ]
+    _required_read_only = [
+        "CH1_WAVEFORM",
+        "CH2_WAVEFORM",
+        "CH3_WAVEFORM",
+        "CH4_WAVEFORM",
     ]
     _required_commands = ["SINGLE_TRIGGER", "RUN", "STOP"]
 

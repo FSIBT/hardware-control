@@ -11,6 +11,7 @@ from PyQt6.QtWidgets import QApplication
 
 from hardware_control.gui.controls.IOModule import DigitalInputChannel
 from hardware_control.gui.controls.MultiPowerSupply import MultiPowerSupply
+from hardware_control.gui.controls.Oscilloscope import Oscilloscope
 from hardware_control.gui.widgets import (
     HCComboBox,
     HCDoubleSpinBox,
@@ -18,6 +19,7 @@ from hardware_control.gui.widgets import (
     HCOnOffButton,
     HCSpinBox,
 )
+from hardware_control.instruments.keysight import Keysight_4000X
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -259,3 +261,12 @@ def test_all_channels_are_switched_even_if_one_fails(app, method, value):
     app.fail = {"CH2_ENABLE"}
     getattr(w, method)()
     assert app.sent == [("CH1_ENABLE", value), ("CH3_ENABLE", value)]
+
+
+def test_oscilloscope_accepts_the_keysight_driver_and_sends_nothing():
+    driver = Keysight_4000X("scope", "None")
+    app = FakeApp()
+    app.instruments = ["scope"]
+    app.get_instrument_parameters_and_commands = lambda _: driver.list_parameters()
+    Oscilloscope(app, "scope", [1, 2, 3, 4], "Scope")
+    assert app.sent == []
