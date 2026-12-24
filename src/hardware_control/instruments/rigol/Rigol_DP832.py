@@ -11,11 +11,19 @@ from functools import partial
 import logging
 
 from ...base import Instrument
+from ...base.hooks import reject_above_limit
 
 logger = logging.getLogger(__name__)
 
 
 class Rigol_DP832(Instrument):
+    """Rigol DP832 triple output power supply instrument class.
+
+    ``CH<X>_V_MAX`` and ``CH<X>_I_MAX`` are limits kept in the driver, not in
+    the power supply: ``CH<X>_V_SET`` and ``CH<X>_I_SET`` above them are
+    rejected. They need to be set again after a restart of the program.
+    """
+
     def __init__(
         self,
         instrument_name: str = "RIGOL_DP832",
@@ -59,6 +67,12 @@ class Rigol_DP832(Instrument):
                 f"CH{channel}_V_SET",
                 read_command=f"SOUR{channel}:VOLT?",
                 set_command=f"SOUR{channel}:VOLT {{}}",
+                pre_hooks=[
+                    reject_above_limit(
+                        partial(self.read_V_max, channel),
+                        f"{instrument_name} CH{channel}_V_SET",
+                    )
+                ],
                 dummy_return="10.0",
             )
             self.add_parameter(
@@ -71,6 +85,12 @@ class Rigol_DP832(Instrument):
                 f"CH{channel}_I_SET",
                 read_command=f"SOUR{channel}:CURR?",
                 set_command=f"SOUR{channel}:CURR {{}}",
+                pre_hooks=[
+                    reject_above_limit(
+                        partial(self.read_I_max, channel),
+                        f"{instrument_name} CH{channel}_I_SET",
+                    )
+                ],
                 dummy_return="15.0",
             )
             self.add_parameter(
@@ -84,9 +104,11 @@ class Rigol_DP832(Instrument):
 
     def set_V_max(self, channel, value):
         self.max_V[channel - 1] = float(value)
+        self.warn_if_above_limit(f"CH{channel}_V_SET", float(value))
 
     def read_I_max(self, channel):
         return self.max_I[channel - 1]
 
     def set_I_max(self, channel, value):
         self.max_I[channel - 1] = float(value)
+        self.warn_if_above_limit(f"CH{channel}_I_SET", float(value))

@@ -236,6 +236,48 @@ def range_validator(min_val: float, max_val: float):
     return validator
 
 
+def reject_above_limit(
+    get_limit: Callable[[], float | None], name: str, allow_negative: bool = True
+):
+    """Reject a value whose magnitude is above a limit, so that it is never sent.
+
+    Unlike :func:`range_validator`, the value is not changed: a value within
+    the limit is passed on as it is; for anything else, including NaN and
+    text that is not a number, an error is logged and None is returned.
+
+    Parameters
+    ----------
+    get_limit
+        Function that returns the present limit, or None for no limit. The
+        sign of the limit is ignored, since it applies to the magnitude.
+    name
+        Name of the setting for the log message.
+    allow_negative
+        If False, negative values are rejected too.
+    """
+
+    def validator(value):
+        limit = get_limit()
+        if limit is None:
+            return value
+        limit = abs(limit)
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            logger.error(f"{name}: rejected '{value}', it is not a number.")
+            return None
+        # written so that NaN is rejected
+        if not abs(number) <= limit:
+            logger.error(f"{name}: rejected {value}, it is above the limit of {limit}.")
+            return None
+        if number < 0 and not allow_negative:
+            logger.error(f"{name}: rejected {value}, it is negative.")
+            return None
+        return value
+
+    return validator
+
+
 class Ramp(QObject):
     """Ramp a setting up and down via a timer.
 

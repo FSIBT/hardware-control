@@ -8,7 +8,7 @@ from functools import partial
 import logging
 
 from ...base import Instrument
-from ...base.hooks import format_float
+from ...base.hooks import format_float, reject_above_limit
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +33,9 @@ class Keysight_36300(Instrument):
             * Output current for channel 'X'.
         * CH<X>_V_PROT (*float*)
             * Level at which overvoltage protection trips for channel 'X'.
+
+    The attributes ``max_V`` and ``max_I`` hold an optional software limit per
+    channel (None: no limit); voltages and currents above it are rejected.
 
     COMMANDS
         * CLEAR
@@ -89,7 +92,12 @@ class Keysight_36300(Instrument):
                 f"CH{channel}_V_SET",
                 read_command=f":SOURCE:VOLT? (@{channel})",
                 set_command=f"SOURCE:VOLT {{}}, (@{channel})",
-                pre_hooks=[partial(self.check_Vmax, channel)],
+                pre_hooks=[
+                    reject_above_limit(
+                        partial(self.get_max_V, channel),
+                        f"{instrument_name} CH{channel}_V_SET",
+                    )
+                ],
                 post_hooks=[format_float()],
                 dummy_return="5",
             )
@@ -98,7 +106,12 @@ class Keysight_36300(Instrument):
                 f"CH{channel}_I_SET",
                 read_command=f":SOURCE:CURR? (@{channel})",
                 set_command=f"SOURCE:CURR {{}}, (@{channel})",
-                pre_hooks=[partial(self.check_Imax, channel)],
+                pre_hooks=[
+                    reject_above_limit(
+                        partial(self.get_max_I, channel),
+                        f"{instrument_name} CH{channel}_I_SET",
+                    )
+                ],
                 post_hooks=[format_float()],
                 dummy_return="6",
             )
@@ -132,18 +145,10 @@ class Keysight_36300(Instrument):
         self.add_command("CLEAR", "*CLS")
         self.add_command("ALLOW_NEG_OUTPUT", "SYST:PERS:MOD E3631A")
 
-    def check_Imax(self, channel, value):
-        """check if a maximum has been set and enforce it"""
+    def get_max_V(self, channel):
+        """Software limit for the voltage of a channel, or None."""
+        return self.max_V[channel - 1]
 
-        Imax = self.max_I[channel - 1]
-        if Imax is not None:
-            return min(value, Imax)
-        return value
-
-    def check_Vmax(self, channel, value):
-        """check if a maximum has been set and enforce it"""
-
-        Imax = self.max_V[channel - 1]
-        if Imax is not None:
-            return min(value, Imax)
-        return value
+    def get_max_I(self, channel):
+        """Software limit for the current of a channel, or None."""
+        return self.max_I[channel - 1]

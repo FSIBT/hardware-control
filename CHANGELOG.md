@@ -12,6 +12,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   error, also for reads, until it is turned on in the App with the new menu
   or status bar indicator, or with `app.set_remote_access()`
 - Requires Python 3.12 or newer (the minimum of the current numpy)
+- Power supplies: a voltage or current above a limit is now rejected with an
+  error in the log, and nothing is sent. The Rigol DP832 stored `CH<X>_V_MAX`
+  and `CH<X>_I_MAX` but ignored them, and on the Keysight 36300 setting a value
+  failed once `max_V` or `max_I` was used. These limits are kept in the
+  program, so set them again after a restart. `hc-query set` still reports
+  success for a rejected value, see the log (not tested on hardware)
 
 ### Added
 - Remote access modes: off, read-only and full control, with an optional time

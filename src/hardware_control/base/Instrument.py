@@ -460,6 +460,23 @@ class Instrument:
             f"When calling 'Instrument.set_value': '{parameter}' not available in instrument '{self.name}'"
         )
 
+    def warn_if_above_limit(self, parameter: str, limit: float) -> None:
+        """Log a warning if the present value of ``parameter`` is above a new limit.
+
+        For drivers that keep a limit in software: a new limit only applies
+        to later sets and does not change the output.
+        """
+        if self._dummy or not self._online:
+            return
+        try:
+            present = float(self.get_value(parameter))
+        except (TypeError, ValueError):
+            return
+        if abs(present) > abs(limit):
+            logger.warning(
+                f"{self.name}: {parameter} is {present}, above the new limit of {limit}. The output is not changed."
+            )
+
     def __setitem__(self, parameter, value) -> None:
         """Allow values to be easily set.
 
