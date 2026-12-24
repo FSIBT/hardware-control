@@ -90,6 +90,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of repeating the last value
 - `ScanWidget`: Continue after Stop goes on with the values that are left; after
   a finished scan it adds the values entered now
+- Removed `ScanProcessControlWidget` from `gui.controls.RGA`, which always failed
+  when it was created. Use `ScanWidget`
 
 ### Fixed
 - Virtual instruments are no longer queried for the `ONLINE` parameter in the
