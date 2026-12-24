@@ -490,7 +490,9 @@ class App(QApplication):
         self.threads.append(zmq_instrument)
         zmq_instrument.start()
 
-    def add_remote_instrument(self, name: str, address: str) -> None:
+    def add_remote_instrument(
+        self, name: str, address: str, timeout: float = 10.0
+    ) -> None:
         """Connect to a instrument driver on, for example, a different computer.
 
         This is relatively straightforward since the ZMQ publishers
@@ -506,6 +508,9 @@ class App(QApplication):
            The remote instrument name
         address
            The ipaddress:port combination where the remote instrument is running
+        timeout
+           Seconds to wait for the remote instrument, which needs to be
+           running already. Without an answer the instrument is not added.
         """
         if name in self._data:
             logger.error(
@@ -513,26 +518,33 @@ class App(QApplication):
             )
             return
 
-        zmq_instrument = ZMQRemoteAdapter(
-            name,
-            address,
-            self.zmq_context,
-            self.zmq_publisher_address,
-        )
+        try:
+            zmq_instrument = ZMQRemoteAdapter(
+                name,
+                address,
+                self.zmq_context,
+                self.zmq_publisher_address,
+                timeout=timeout,
+            )
+        except ConnectionError as e:
+            logger.error(f"Cannot add remote instrument '{name}': {e}")
+            return
+        try:
+            reads, sets, commands = zmq_instrument.list_parameters()
+        except (ConnectionError, ValueError) as e:
+            logger.error(f"Cannot add remote instrument '{name}': {e}")
+            zmq_instrument.req_rep_socket.close()
+            return
 
         subscriber = self.zmq_context.socket(zmq.SUB)
         subscriber.connect(
             f"tcp://{zmq_instrument.instrument_ipaddress}:{zmq_instrument.instrument_port}"
         )
         subscriber.subscribe("")
-        self.zmq_subscribers[zmq_instrument.name] = subscriber
+        self.zmq_subscribers[name] = subscriber
 
-        if zmq_instrument.name not in self._data:
-            self._data[zmq_instrument.name] = {}
-        reads, sets, commands = zmq_instrument.list_parameters()
-        self.register_parameters_and_commands(
-            zmq_instrument.name, reads, sets, commands
-        )
+        self._data[name] = {}
+        self.register_parameters_and_commands(name, reads, sets, commands)
 
         # save somewhere to be able to call close, this works, since
         # we add a .join() method to the ZMQ remote instrument

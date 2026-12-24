@@ -106,6 +106,8 @@ class HardwareControlClient:
                 f"after {self.timeout}ms"
             )
         except zmq.error.ZMQError as e:
+            self.socket.close()
+            self._connect()
             raise RuntimeError(
                 f"ZMQ communication error with App '{self.app_name}': {e}"
             )
