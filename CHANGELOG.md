@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   failed once `max_V` or `max_I` was used. These limits are kept in the
   program, so set them again after a restart. `hc-query set` still reports
   success for a rejected value, see the log (not tested on hardware)
+- `Caen_RSeries`: `CH<X>_I_MAX` is now a limit for `CH<X>_I_SET`. Before,
+  setting it changed the set current of the channel. Use `CH<X>_I_SET` to set
+  the current (not tested on hardware)
 
 ### Added
 - Remote access modes: off, read-only and full control, with an optional time
@@ -64,6 +67,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `hc-mcp` crashed on startup with current versions of `mcp`
 - Remote requests are no longer written to the debug log, since they can
   contain a token
+- `Caen_RSeries`: replies that report an error are logged, and no longer
+  read as a value (not tested on hardware)
 
 ## [4.1.2] 2026-11-01
 

@@ -7,7 +7,10 @@
 
 """
 
+from functools import partial
 import logging
+import re
+
 import numpy as np
 
 
@@ -16,16 +19,31 @@ from ...base.hooks import (
     format_float,
     scaling_converter,
     format_int,
+    reject_above_limit,
 )
 
 logger = logging.getLogger(__name__)
 
 
+# replies to a refused command: wrong command, channel, parameter or value, or
+# a set while the instrument is in local mode
+_ERROR_REPLY = re.compile(r"\b(CMD|CH|PAR|VAL|LOC):ERR")
+
+
 def _parse_instrument_response(value: str) -> str | None:
-    value = value.strip(r"\r")
+    """Return the value in a reply, or None if there is none."""
+    # sockets return the control character as the two characters '\\r'
+    value = value.strip().removesuffix(r"\r")
     if value.endswith("CMD:OK"):
         return None
-    return value[value.find("VAL:") + 4 :]
+    if _ERROR_REPLY.search(value):
+        logger.error(f"CAEN: read refused, the reply was '{value}'")
+        return None
+    _, found, result = value.partition("VAL:")
+    if not found:
+        logger.error(f"CAEN: no value in the reply '{value}'")
+        return None
+    return result
 
 
 def _create_parse_status(bitmask):
@@ -50,7 +68,10 @@ class Caen_RSeries(Instrument):
         * CH<X>_V_MAX (*float*)
             * Maximum voltage for channel 'X'.
         * CH<X>_I_MAX (*float*)
-            * Maximum current for channel 'X'.
+            * Maximum current for channel 'X' in A. This limit is kept in the
+              driver: a higher CH<X>_I_SET is rejected. It does not change the
+              set current, and needs to be set again after a restart of the
+              program.
         * CH<X>_V_OUT (*float*)
             * Current voltage of channel 'X'.
         * CH<X>_I_OUT (*float*)
@@ -75,6 +96,9 @@ class Caen_RSeries(Instrument):
         super().__init__(
             instrument_name=instrument_name, connection_addr=connection_addr
         )
+
+        # software limits for the current in A, for the channels that have one
+        self.max_I = {}
 
         self.status = {
             "ON_OFF": 1,
@@ -118,15 +142,8 @@ class Caen_RSeries(Instrument):
 
             self.add_parameter(
                 f"CH{channel}_I_MAX",
-                read_command=f"$BD:00,CMD:MON,CH:{channel},PAR:ISET",
-                set_command=f"$BD:00,CMD:SET,CH:{channel},PAR:ISET,VAL:{{}}",
-                pre_hooks=[
-                    scaling_converter(1e6),
-                ],
-                post_hooks=[
-                    _parse_instrument_response,
-                    scaling_converter(1e-6),
-                ],
+                read_command=partial(self.max_I.get, channel),
+                set_command=partial(self._set_I_max, channel),
                 dummy_return="25.0",
             )
 
@@ -184,6 +201,10 @@ class Caen_RSeries(Instrument):
                 read_command=f"$BD:00,CMD:MON,CH:{channel},PAR:ISET",
                 set_command=f"$BD:00,CMD:SET,CH:{channel},PAR:ISET,VAL:{{}}",
                 pre_hooks=[
+                    reject_above_limit(
+                        partial(self.max_I.get, channel),
+                        f"{instrument_name} CH{channel}_I_SET",
+                    ),
                     scaling_converter(1e6),
                 ],
                 post_hooks=[
@@ -226,6 +247,10 @@ class Caen_RSeries(Instrument):
         value = bool(np.random.randint(10))
         return "True" if value != 1 else "False"
 
+    def _set_I_max(self, channel, value):
+        self.max_I[channel] = float(value)
+        self.warn_if_above_limit(f"CH{channel}_I_SET", float(value))
+
     def _set_ramp_up_down(self, channel):
         """Set both up and down ramp values.
 
@@ -261,4 +286,6 @@ class Caen_RSeries(Instrument):
 
     def write(self, command: str):
         """The write commands on the CAEN always send back a '#CMD:OK' that needs to be read back."""
-        self.query(command)
+        reply = self.query(command)
+        if reply is not None and _ERROR_REPLY.search(reply):
+            logger.error(f"{self.name}: '{command}' refused, the reply was '{reply}'")
