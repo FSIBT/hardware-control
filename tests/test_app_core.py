@@ -121,6 +121,17 @@ def test_app_online_and_settings(app, tmp_path, caplog):
     time.sleep(0.2)
     assert len(driver.calls) == 2
 
+    # saved settings can be loaded again
+    saved_file = tmp_path / "saved.json"
+    app.set_instrument_parameter("PSU", "B", 7)
+    app.save_settings(saved_file)
+    assert json.loads(saved_file.read_text()) == {"PSU": {"A": 1, "B": 7, "C": 3}}
+    assert handle(app, lambda: ("B", "7") in driver.calls)
+    driver.calls.clear()
+    app.load_settings_hook("PSU", saved_file)("True")
+    assert handle(app, lambda: len(driver.calls) == 3)
+    assert sorted(driver.calls) == [("A", "1"), ("B", "7"), ("C", "3")]
+
     # an instrument that hangs must not keep the App from closing
     hang = threading.Event()
     stuck = Driver("STUCK")

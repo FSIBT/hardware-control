@@ -545,6 +545,7 @@ class App(QApplication):
 
         self._data[name] = {}
         self.register_parameters_and_commands(name, reads, sets, commands)
+        self._data[name]["IGNORE"] = False
 
         # save somewhere to be able to call close, this works, since
         # we add a .join() method to the ZMQ remote instrument
@@ -1590,9 +1591,11 @@ class App(QApplication):
         for instrument in self.instruments:
             app_settings[instrument] = {}
             for parameter in self._data[instrument]:
-                if "set_value" not in self._data[instrument][parameter]:
-                    continue  # skip commands and internal keys (e.g. __capabilities__)
-                value = self._data[instrument][parameter]["set_value"]
+                entry = self._data[instrument][parameter]
+                # skip commands and internal keys (IGNORE and __capabilities__)
+                if not isinstance(entry, dict) or "set_value" not in entry:
+                    continue
+                value = entry["set_value"]
                 if value is not None:
                     app_settings[instrument][parameter] = value
 
@@ -1611,7 +1614,8 @@ class App(QApplication):
             the values are the new settings values. Parameters in the dictionary that
             do not exist in the instrument's settings dictionary are ignored. If the
             file does not specify a parameter held by the instrument's settings dictionary
-            then that parameter is unchanged.
+            then that parameter is unchanged. A file written by save_settings,
+            with such a dictionary for every instrument, can also be used.
 
             Parameters
             ----------
@@ -1637,6 +1641,9 @@ class App(QApplication):
                     f"{instrument} not found in app. Settings for {instrument} were not set."
                 )
                 return value
+            # a file from save_settings has the settings of all instruments
+            if isinstance(all_settings.get(instrument), dict):
+                all_settings = all_settings[instrument]
             for parameter in all_settings:
                 if parameter not in self._data[instrument]:
                     logger.warning(

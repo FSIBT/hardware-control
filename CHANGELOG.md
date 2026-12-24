@@ -129,6 +129,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A socket that the instrument closed is a lost connection. Before, reading from
   it never ended
 - `HardwareControlClient` can be used again after a communication error
+- "Save Instrument States" and `App.save_settings` failed with a `TypeError`. The
+  saved file can now also be used for `add_load_settings_hook`
 
 ## [4.1.2] 2026-11-01
 
