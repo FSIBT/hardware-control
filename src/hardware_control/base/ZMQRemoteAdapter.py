@@ -99,7 +99,8 @@ class ZMQSingleInstrument:
             # subscribe to remote app
             self.zmq_subscriber = self.zmq_context.socket(zmq.SUB)
             self.zmq_subscriber.connect(self.app_publisher)
-            self.zmq_subscriber.subscribe(self.name)
+            # ZMQ matches prefixes: without the space "PSU" also gets messages for "PSU2"
+            self.zmq_subscriber.subscribe(f"{self.name} ")
             self.zmq_topic_length = len(self.name) + 1
 
             # let app know where to subscribe to

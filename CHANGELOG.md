@@ -94,6 +94,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   high
 - `Oscilloscope` could not be created with any driver, since it required
   `CH<X>_WAVEFORM` to be settable. It works again with `Keysight_4000X`
+- An instrument no longer receives messages for another instrument whose name
+  starts with its own name. With `PSU` and `PSU2`, setting a voltage on `PSU2`
+  also set it on `PSU`, and with `PSU` and `PSU_B` the thread of `PSU` stopped
 
 ## [4.1.2] 2026-11-01
 

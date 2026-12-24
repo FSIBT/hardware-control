@@ -46,7 +46,8 @@ class ZMQAdapter(threading.Thread):
         # subscribe to main app
         self.zmq_subscriber = context.socket(zmq.SUB)
         self.zmq_subscriber.connect(publisher)
-        self.zmq_subscriber.subscribe(instrument.name)
+        # ZMQ matches prefixes: without the space "PSU" also gets messages for "PSU2"
+        self.zmq_subscriber.subscribe(f"{instrument.name} ")
         # +1 for extra whitespace after topic name
         self.zmq_topic_length = len(instrument.name) + 1
 
