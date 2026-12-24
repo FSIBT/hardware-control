@@ -155,6 +155,13 @@ Set Parameters
    # Specify App
    hc-query set PSU1.VOLTAGE=42.5 --app BeamLineControl
 
+.. note::
+
+   ``success`` means that the value was sent to the instrument driver. The
+   driver can still reject it, for example a voltage above a limit such as
+   ``CH1_V_MAX``. This is only reported in the log of the App, so read the
+   parameter back to check it.
+
 Output Formats
 ^^^^^^^^^^^^^^
 
