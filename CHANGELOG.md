@@ -201,6 +201,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   setting a curve was sent without the comma from the manual, `CH<X>_ON-OFF` is
   now "True" or "False" and turning a channel on selects its curve again, and
   `CH<X>_READ_TEMP` can no longer be set (not tested on hardware)
+- `Keysight_33500B`: `CH<X>_FREQUENCY` was read with a wrong exponent and is now in
+  MHz like the set value, `CH<X>_OFFSET` returned the amplitude,
+  `CH<X>_IMPEDANCE` returns "50-OHM" or "Hi-Z", and `CH<X>_VOLTS_DIV` can be used
+  (not tested on hardware)
 
 ## [4.1.2] 2026-11-01
 

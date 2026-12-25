@@ -12,11 +12,18 @@ from ...base.hooks import (
     max_len_converter,
     expected_input_validator,
     scaling_converter,
-    substring_hook,
     uppercase,
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _parse_load(value):
+    """Return the load as it is set; the instrument sends 9.9E+37 for high Z."""
+    load = float(value)
+    if load > 1e9:
+        return "Hi-Z"
+    return "50-OHM" if load == 50 else f"{load:g}"
 
 
 class Keysight_33500B(Instrument):
@@ -45,8 +52,8 @@ class Keysight_33500B(Instrument):
             * The voltage per division for channel 'X'.
         * CH<X>_OFFSET (*float*)
             * The voltage offset for channel 'X'.
-        * CH<X>_IMPEDANCE (*50*, *1e6*)
-            * The imedance for channel 'X'.
+        * CH<X>_IMPEDANCE (*50-OHM*, *Hi-Z*)
+            * The impedance of the load for channel 'X'.
         * CH<X>_LABEL (*str*)
             * Label for channel 'X'.
         * CH<X>_PROBE_ATTEN (*float*)
@@ -56,12 +63,12 @@ class Keysight_33500B(Instrument):
         * CH<X>_INVERT (*bool*)
             * Enables or disables inversion of the waveform from channel 'X'.
         * CH<X>_FREQUENCY (*float*)
-            * Output frequency of the waveform from channel 'X'.
+            * Output frequency in MHz of the waveform from channel 'X'.
         * CH<X>_BW_LIM (*float*)
             * Bandwidth limit of noise function for channel 'X'.
         * CH<X>_WAVEFORM (*SINE*, *SQUARE*, *TRIANGLE*, *RAMP*, *PULSE*, *PRBS*, *NOISE*, *ARBITRARY*, *DC*)
             * Shape of the modulating waveform for channel 'X'.
-        * CH<X>_POLARITY (*bool*)
+        * CH<X>_POLARITY (*NORM*, *INV*)
             * Enables or disables inversion of waveform relative to the offset voltage of channel 'X'.
         * CH<X>_TRIGGER_DELAY (*float*)
             * Time (in seconds) from assertion of trigger to occurrence of trigger event for channel 'X'.
@@ -132,12 +139,11 @@ class Keysight_33500B(Instrument):
         for ch in range(1, number_of_channels + 1):
             self.add_parameter(
                 f"CH{ch}_VOLTS_DIV",
-                read_command="f:CHAN{ch}:SCAL?",
+                read_command=f":CHAN{ch}:SCAL?",
                 set_command=f":CHAN{ch}:SCAL {{}}",
                 pre_hooks=[format_float(".6E")],
                 dummy_return="1",
             )
-            self.add_lookup(f"CH{ch}_VOLTS_DIV", {"POSITIVE": "1", "NEGATIVE": "0"})
             self.add_parameter(
                 f"CH{ch}_LABEL",
                 read_command=f"CHAN{ch}:LAB?",
@@ -239,7 +245,7 @@ class Keysight_33500B(Instrument):
                 read_command=f"SOUR{ch}:FREQ?",
                 set_command=f"SOUR{ch}:FREQ {{}}",
                 pre_hooks=[scaling_converter(1e6), format_float(".6E")],
-                post_hooks=[substring_hook(0, -1)],
+                post_hooks=[lambda value: f"{float(value) * 1e-6:.12g}"],
                 dummy_return="20",
             )
 
@@ -278,6 +284,7 @@ class Keysight_33500B(Instrument):
                 read_command=f"OUTP{ch}:LOAD?",
                 set_command=f"OUTP{ch}:LOAD {{}}",
                 pre_hooks=[lambda value: "50" if value == "50-OHM" else "INF"],
+                post_hooks=[_parse_load],
                 dummy_return="50-OHM",
             )
 
@@ -294,7 +301,7 @@ class Keysight_33500B(Instrument):
                 f"CH{ch}_POLARITY",
                 read_command=f"OUTP{ch}:POL?",
                 set_command=f":OUTP{ch}:POL {{}}",
-                dummy_return="1",
+                dummy_return="NORM",
             )
 
             self.add_parameter(
@@ -315,7 +322,7 @@ class Keysight_33500B(Instrument):
 
             self.add_parameter(
                 f"CH{ch}_OFFSET",
-                read_command=f"SOUR{ch}:VOLT?",
+                read_command=f"SOUR{ch}:VOLT:OFFS?",
                 set_command=f"SOUR{ch}:VOLT:OFFS {{}}",
                 pre_hooks=[format_float(".6E")],
                 dummy_return="0",
