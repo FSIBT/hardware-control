@@ -59,6 +59,7 @@ from .alarm_manager import AlarmManager
 from .config import default_app_name, history_config, safe_filename
 from .error_handling import handle_file_operation
 from .remote_access import AccessMode, RemoteAccess
+from .restore import OUTPUT_SWITCH, Setting, SettingsRestore
 from .storage.target import History, Writer
 
 logger = logging.getLogger(__name__)
@@ -67,10 +68,6 @@ try:
     VERSION = version("hardware-control")
 except PackageNotFoundError:
     VERSION = "unknown"
-
-
-# parameters that turn an output on or off, e.g. CH1_ENABLE
-OUTPUT_SWITCH = re.compile(r"(^|_)(ENABLE|ACTIVE|RUN|ON|ON_OFF)$")
 
 
 # seconds until a value or command without an answer is reported
@@ -98,6 +95,8 @@ class Request:
     result: Result
     on_result: Callable[[Result], Any] | None
     deadline: float
+    # only for values, to restore them after a crash
+    setting: Setting | None = None
 
 
 def log_exception(kind, value, traceback) -> None:
@@ -272,6 +271,8 @@ class App(QApplication):
         self.history = History(
             f"{program}-dummy" if dummy else program, **history_config(program)
         )
+        # saves what was set, to restore it after a crash
+        self.settings_restore = SettingsRestore(self, program)
 
         # keep track of virtual instruments (no hardware connection)
         self.virtual_instruments = set()
@@ -970,9 +971,12 @@ class App(QApplication):
         if request is None:
             logger.debug(f"Answer {number} came too late: {status} {message}")
             return
-        self._report(
-            replace(request.result, status=status, message=message), request.on_result
-        )
+        result = replace(request.result, status=status, message=message)
+        if result.done and request.setting is not None:
+            self.settings_restore.record(
+                result.instrument, result.name, request.setting
+            )
+        self._report(result, request.on_result)
 
     def _check_answers(self) -> None:
         """Report requests that got no answer in time."""
@@ -1024,12 +1028,14 @@ class App(QApplication):
             self._handling_value = False
 
         if parameter != "ONLINE":
+            self.settings_restore.value_read(name, parameter)
             return
         self._tell_widgets("update_state", name)
         for function in list((self._on_online if value else self._on_offline)[name]):
             self._call_user_function(function, name, "ONLINE")
         if value:
             self._load_settings_files(name)
+            self.settings_restore.instrument_online(name)
 
     def _store_value(self, name: str, parameter: str, value: Any) -> None:
         """Store a value: call the hooks, alarms, widgets, and functions of the user."""
@@ -1542,6 +1548,7 @@ class App(QApplication):
     ) -> None:
         """Run the pre_set_hooks and send the value to the instrument thread."""
         logger.debug(f"app: updating value '{value}' for '{instrument}-{parameter}'")
+        given = value
 
         def finish(status: Status, message: str) -> None:
             self._report(
@@ -1607,7 +1614,14 @@ class App(QApplication):
             finish(Status.FAILED, f"cannot send it: {e}")
             return
         self._data[instrument][parameter]["set_value"] = value
-        self._expect_answer(number, instrument, parameter, value, on_result)
+        self._expect_answer(
+            number,
+            instrument,
+            parameter,
+            value,
+            on_result,
+            Setting(given, value, hooks=not skip_hooks),
+        )
 
     def _expect_answer(
         self,
@@ -1616,11 +1630,13 @@ class App(QApplication):
         name: str,
         value: Any,
         on_result: Callable[[Result], Any] | None,
+        setting: Setting | None = None,
     ) -> None:
         self._requests[number] = Request(
             Result(instrument, name, value, Status.NO_ANSWER),
             on_result,
             time.monotonic() + ANSWER_TIMEOUT,
+            setting,
         )
 
     @ensure_parameter_and_instrument_exists
@@ -2465,6 +2481,7 @@ class App(QApplication):
         self.writer.wait()
         for dataset in self.data_sets.values():
             dataset.close()
+        self.settings_restore.close()
         self.writer.close()
         self.history.close()
 

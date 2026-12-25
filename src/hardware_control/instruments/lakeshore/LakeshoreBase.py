@@ -56,6 +56,7 @@ class LakeshoreBase(Instrument):
                 set_command=f"INCRV {channel},{{}}",
                 dummy_return=1,
                 type=int,
+                restore=True,
             )
 
             self.add_parameter(
@@ -74,6 +75,7 @@ class LakeshoreBase(Instrument):
                 post_hooks=[lambda value: int(value) != 0],
                 dummy_return="True",
                 type=bool,
+                restore=True,
             )
 
     def set_on_off(self, channel, value):

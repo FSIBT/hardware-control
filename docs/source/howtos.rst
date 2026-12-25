@@ -13,6 +13,7 @@ How To
    data_browser
    plots_and_alarms.md
    pictures_and_traces.md
+   after_a_crash.md
    remote_instruments
    remote_access
    web_monitor

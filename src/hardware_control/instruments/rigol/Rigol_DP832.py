@@ -48,6 +48,7 @@ class Rigol_DP832(Instrument):
                 dummy_return="20.0",
                 type=float,
                 unit="V",
+                restore=True,
             )
 
             self.add_parameter(
@@ -57,6 +58,7 @@ class Rigol_DP832(Instrument):
                 dummy_return="25.0",
                 type=float,
                 unit="A",
+                restore=True,
             )
 
             self.add_parameter(
@@ -81,6 +83,7 @@ class Rigol_DP832(Instrument):
                 dummy_return="10.0",
                 type=float,
                 unit="V",
+                restore=True,
             )
             self.add_parameter(
                 f"CH{channel}_V_OUT",
@@ -103,6 +106,7 @@ class Rigol_DP832(Instrument):
                 dummy_return="15.0",
                 type=float,
                 unit="A",
+                restore=True,
             )
             self.add_parameter(
                 f"CH{channel}_I_OUT",

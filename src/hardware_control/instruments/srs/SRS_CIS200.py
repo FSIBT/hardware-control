@@ -79,6 +79,7 @@ class SRS_CIS200(Instrument):
             dummy_return="50",
             type=float,
             unit="V",
+            restore=True,
         )
         self.add_parameter(
             "ELECTRON_ENERGY",
@@ -87,6 +88,7 @@ class SRS_CIS200(Instrument):
             dummy_return="70",
             type=float,
             unit="eV",
+            restore=True,
         )
         self.add_parameter(
             "ION_ENERGY",
@@ -94,6 +96,7 @@ class SRS_CIS200(Instrument):
             set_command="IE{}",
             dummy_return="8eV",
             type=str,
+            restore=True,
         )
         self.add_lookup(
             "ION_ENERGY",
@@ -121,6 +124,7 @@ class SRS_CIS200(Instrument):
             dummy_return="1",
             type=float,
             unit="amu",
+            restore=True,
         )
         self.add_parameter(
             "FINAL_MASS",
@@ -129,6 +133,7 @@ class SRS_CIS200(Instrument):
             dummy_return="51",
             type=float,
             unit="amu",
+            restore=True,
         )
         self.add_parameter(
             "SCAN_RATE",
@@ -136,6 +141,7 @@ class SRS_CIS200(Instrument):
             set_command="NF{}",
             dummy_return="7",
             type=int,
+            restore=True,
         )  # Noise floor too
         self.add_parameter(
             "SCAN_STEPS",
@@ -143,18 +149,21 @@ class SRS_CIS200(Instrument):
             set_command="SA{}",
             dummy_return="10",
             type=int,
+            restore=True,
         )  # followed by the steps/amu
         self.add_parameter(
             "ANALOG_SCANS",
             set_command="SC{}",
             dummy_return="1",
             type=int,
+            restore=True,
         )  # followed by the scan times
         self.add_parameter(
             "HISTOGRAM_SCANS",
             set_command="HS{}",
             dummy_return="1",
             type=int,
+            restore=True,
         )  # followed by the Scan times
         self.add_parameter(
             "SINGLE_MEASUREMENT",

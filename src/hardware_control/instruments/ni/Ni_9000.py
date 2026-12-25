@@ -110,6 +110,7 @@ class Ni_9000(Instrument):
             dummy_return="20.",
             type=float,
             unit="V",
+            restore=True,
         )
 
         self.add_parameter(
@@ -119,6 +120,7 @@ class Ni_9000(Instrument):
             dummy_return="0.",
             type=float,
             unit="V",
+            restore=True,
         )
 
         self.add_parameter(
@@ -128,6 +130,7 @@ class Ni_9000(Instrument):
             dummy_return="DEFAULT",
             type=str,
             choices=self.term_config_modes,
+            restore=True,
         )
 
         self.channel_term_configs[channel_string] = "DEFAULT"

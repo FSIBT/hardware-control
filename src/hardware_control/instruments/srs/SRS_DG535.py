@@ -105,6 +105,7 @@ class SRS_DG535(Instrument):
             set_command="TS {}",
             dummy_return="POS",
             type=str,
+            restore=True,
         )
         self.add_lookup("TRIGGER_EDGE", {"POS": "1", "NEG": "0"})
 
@@ -115,6 +116,7 @@ class SRS_DG535(Instrument):
             dummy_return="1.0",
             type=float,
             unit="V",
+            restore=True,
         )
 
         self.add_parameter(
@@ -123,6 +125,7 @@ class SRS_DG535(Instrument):
             set_command="BP {}",
             dummy_return="2",
             type=int,
+            restore=True,
         )
 
         self.add_parameter(
@@ -132,6 +135,7 @@ class SRS_DG535(Instrument):
             dummy_return="3.0",
             type=float,
             unit="Hz",
+            restore=True,
         )
 
         self.add_parameter(
@@ -141,6 +145,7 @@ class SRS_DG535(Instrument):
             dummy_return="4.0",
             type=float,
             unit="Hz",
+            restore=True,
         )
 
         self.add_parameter(
@@ -149,6 +154,7 @@ class SRS_DG535(Instrument):
             set_command="BC {}",
             dummy_return="500",
             type=int,
+            restore=True,
         )
 
         for inst_ch_name, channel in SRS_DG535._CHANNEL_NAMES.items():
@@ -160,6 +166,7 @@ class SRS_DG535(Instrument):
                 set_command=f"OM {channel},{{}}",
                 dummy_return="VAR",
                 type=str,
+                restore=True,
             )
             self.add_lookup(
                 f"CH{inst_ch_name}_OUTPUT_MODE",
@@ -177,6 +184,7 @@ class SRS_DG535(Instrument):
                 dummy_return="0.2",
                 type=float,
                 unit="V",
+                restore=True,
             )
             self.add_parameter(
                 f"CH{inst_ch_name}_OUTPUT_AMPLITUDE",
@@ -187,6 +195,7 @@ class SRS_DG535(Instrument):
                 unit="V",
                 minimum=0.1,
                 maximum=4,
+                restore=True,
             )
             self.add_parameter(
                 f"CH{inst_ch_name}_TRIGGER_IMPEDANCE",
@@ -194,6 +203,7 @@ class SRS_DG535(Instrument):
                 set_command=f"TZ {channel},{{}}",
                 dummy_return="50-OHMS",
                 type=str,
+                restore=True,
             )
             self.add_lookup(
                 f"CH{inst_ch_name}_TRIGGER_IMPEDANCE", {"50-OHMS": "0", "HI-Z": "1"}
@@ -210,6 +220,7 @@ class SRS_DG535(Instrument):
                 dummy_return="0.5",
                 type=float,
                 unit="s",
+                restore=True,
             )
 
             self.add_parameter(
@@ -223,6 +234,7 @@ class SRS_DG535(Instrument):
                 dummy_return="T0",
                 type=str,
                 choices=self._REFERENCES,
+                restore=True,
             )
 
     def on_connect(self):

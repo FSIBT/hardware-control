@@ -1,6 +1,7 @@
 """The configuration file of a program that uses hardware-control."""
 
 from collections.abc import Callable
+import os
 from pathlib import Path
 import re
 import sys
@@ -130,3 +131,83 @@ def logging_config(app_name: str) -> dict:
         if type(result["backups"]) is not int or result["backups"] < 1:
             raise error("backups must be an integer of at least 1")
     return result
+
+
+def restore_config(app_name: str) -> dict:
+    """Read and check the section 'restore' of the configuration file.
+
+    Returns
+    -------
+    dict
+        Only the values that are in the file: mode ("off", "ask", or "always"), and
+        max_age_hours
+
+    Raises
+    ------
+    ConfigError
+        If the file has a mistake
+    """
+    result, error = _read_section(app_name, "restore", {"mode", "max_age_hours"})
+    if result.get("mode", "off") not in ("off", "ask", "always"):
+        raise error('mode must be "off", "ask", or "always"')
+    age = result.get("max_age_hours", 24)
+    if type(age) not in (int, float) or not 0 < age:
+        raise error("max_age_hours must be a number larger than 0")
+    return result
+
+
+def save_restore_mode(app_name: str, mode: str) -> None:
+    """Change the mode in the section 'restore', and leave the rest of the file as it is.
+
+    Raises
+    ------
+    ConfigError
+        If the file has a mistake, or if we cannot change only this line
+    """
+    old = load_config(app_name)
+    filename = config_file(app_name)
+    new_line = f'mode = "{mode}"'
+    try:
+        lines = filename.read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        lines = []
+
+    is_section = [re.match(r"\s*\[\s*restore\s*\]\s*(#.*)?$", line) for line in lines]
+    if any(is_section):
+        start = next(i for i, match in enumerate(is_section) if match) + 1
+        for i in range(start, len(lines)):
+            if lines[i].lstrip().startswith("["):
+                lines.insert(start, new_line)
+                break
+            if re.match(r"\s*mode\s*=", lines[i]):
+                lines[i] = new_line
+                break
+        else:
+            lines.insert(start, new_line)
+    else:
+        lines += [*([""] if lines else []), "[restore]", new_line]
+    text = "\n".join(lines) + "\n"
+
+    expected = {**old, "restore": {**old.get("restore", {}), "mode": str(mode)}}
+    try:
+        is_right = tomllib.loads(text) == expected
+    except tomllib.TOMLDecodeError:
+        is_right = False
+    if not is_right:
+        raise ConfigError(
+            f"Cannot change {filename}. Please write {new_line} in the section "
+            "[restore] by hand"
+        )
+    write_file(filename, text)
+
+
+def write_file(filename: Path, text: str) -> None:
+    """Replace a file, so that there is always a complete one, also after a crash."""
+    filename = filename.resolve()  # a link stays a link
+    filename.parent.mkdir(parents=True, exist_ok=True)
+    temporary = filename.with_name(filename.name + ".tmp")
+    with open(temporary, "w", encoding="utf-8") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    temporary.replace(filename)

@@ -25,6 +25,7 @@ def qapp():
 @pytest.fixture
 def app(qapp, tmp_path):
     fake = MagicMock()
+    fake.settings_restore.mode = "off"
     fake.remote_access = RemoteAccess("gui", tmp_path)
     fake.set_remote_access = fake.remote_access.configure
     return fake

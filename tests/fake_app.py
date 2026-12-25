@@ -3,6 +3,7 @@
 import inspect
 import itertools
 import threading
+from unittest.mock import Mock
 
 from hardware_control.base.alarm_manager import AlarmManager
 from hardware_control.base.App import App
@@ -48,6 +49,7 @@ class FakeApp:
         self._remote_instruments = {}
         self._online_states = {"PSU": True}
         self._create_user_settings()
+        self.settings_restore = Mock()
         self.alarm_manager = AlarmManager(self)
         self.virtual_instruments = set()
         self.request_updates = set()

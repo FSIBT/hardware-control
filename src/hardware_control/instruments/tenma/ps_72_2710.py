@@ -61,6 +61,7 @@ class TENMA_72_2710(Instrument):
             dummy_return="1",
             type=float,
             unit="V",
+            restore=True,
         )
         self.add_parameter(
             "CH1_I_OUT",
@@ -76,6 +77,7 @@ class TENMA_72_2710(Instrument):
             dummy_return="1",
             type=float,
             unit="A",
+            restore=True,
         )
         self.add_parameter(
             "CH1_STATUS",

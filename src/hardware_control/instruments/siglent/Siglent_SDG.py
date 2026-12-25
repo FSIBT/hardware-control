@@ -75,6 +75,7 @@ class Siglent_SDG(Instrument):
                 post_hooks=[splitter([1])],
                 dummy_return="Square",
                 type=str,
+                restore=True,
             )
             self.add_lookup(
                 f"CH{ch}_WAVEFORM",
@@ -99,6 +100,7 @@ class Siglent_SDG(Instrument):
                 dummy_return="100",
                 type=float,
                 unit="Hz",
+                restore=True,
             )
 
             self.add_parameter(
@@ -110,6 +112,7 @@ class Siglent_SDG(Instrument):
                 dummy_return="2",
                 type=float,
                 unit="V",
+                restore=True,
             )
 
             self.add_parameter(
@@ -121,6 +124,7 @@ class Siglent_SDG(Instrument):
                 dummy_return="0",
                 type=float,
                 unit="V",
+                restore=True,
             )
 
             self.add_parameter(
@@ -130,6 +134,7 @@ class Siglent_SDG(Instrument):
                 post_hooks=[splitter([2])],
                 dummy_return="Hi-Z",
                 type=str,
+                restore=True,
             )
             self.add_lookup(
                 f"CH{ch}_IMPEDANCE",

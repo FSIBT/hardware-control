@@ -107,6 +107,7 @@ class Keysight_36300(Instrument):
                 dummy_return="5",
                 type=float,
                 unit="V",
+                restore=True,
             )
 
             self.add_parameter(
@@ -122,6 +123,7 @@ class Keysight_36300(Instrument):
                 dummy_return="6",
                 type=float,
                 unit="A",
+                restore=True,
             )
 
             self.add_parameter(
@@ -147,6 +149,7 @@ class Keysight_36300(Instrument):
                 dummy_return="6",
                 type=float,
                 unit="V",
+                restore=True,
             )
 
             self.add_parameter(
@@ -156,6 +159,7 @@ class Keysight_36300(Instrument):
                 pre_hooks=[lambda value: "ON" if value else "OFF"],
                 dummy_return="False",
                 type=bool,
+                restore=True,
             )
 
         self.add_command("CLEAR", "*CLS")

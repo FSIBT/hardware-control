@@ -12,6 +12,7 @@ from PyQt6.QtGui import QAction, QCursor
 
 from .App import App
 from .remote_access_gui import RemoteAccessIndicator, RemoteAccessPopup
+from .restore_gui import RestoreMenu
 from .save_dialog import save_datasets
 
 logger = logging.getLogger(__name__)
@@ -119,6 +120,11 @@ class HCMainWindow(QMainWindow):
             self.close_act = QAction("Exit", self)
             self.close_act.setShortcut("Ctrl+Q")
         self.file_menu.addAction(self.close_act)
+
+        # Settings menu
+        self.settings_menu = self.bar.addMenu("Settings")
+        self.restore_menu = RestoreMenu(self.app, self)
+        self.settings_menu.addMenu(self.restore_menu)
 
         # Remote access menu
         self.remote_menu = self.bar.addMenu("Remote Access")

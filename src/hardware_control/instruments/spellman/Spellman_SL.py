@@ -127,6 +127,7 @@ class Spellman_SL(Instrument):
             ],
             type=float,
             unit="mA",
+            restore=True,
         )
 
         self.add_parameter(

@@ -80,6 +80,7 @@ class Rigol_DS1000Z(Instrument):
             pre_hooks=[format_float(".6E")],
             type=float,
             unit="s",
+            restore=True,
         )
 
         self.add_parameter(
@@ -90,6 +91,7 @@ class Rigol_DS1000Z(Instrument):
             pre_hooks=[format_float(".6E")],
             type=float,
             unit="s",
+            restore=True,
         )
         self.add_parameter(
             "LABELS_ENABLED",
@@ -98,6 +100,7 @@ class Rigol_DS1000Z(Instrument):
             dummy_return="1",
             pre_hooks=[format_bool],
             type=bool,
+            restore=True,
         )
         self.add_parameter(
             "TRIGGER_LEVEL",
@@ -107,6 +110,7 @@ class Rigol_DS1000Z(Instrument):
             pre_hooks=[format_float(".6E")],
             type=float,
             unit="V",
+            restore=True,
         )
 
         self.add_parameter(
@@ -115,6 +119,7 @@ class Rigol_DS1000Z(Instrument):
             set_command="TRIG:COUP {}",
             dummy_return="DC",
             type=str,
+            restore=True,
         )
         self.add_lookup(
             "TRIGGER_COUPLING",
@@ -127,6 +132,7 @@ class Rigol_DS1000Z(Instrument):
             set_command="TRIG:EDGE:SLOP {}",
             dummy_return="NEG",
             type=str,
+            restore=True,
         )
         self.add_lookup("TRIGGER_EDGE", {"NEG": "NEG", "POS": "POS", "BOTH": "RFAL"})
         self.add_parameter(
@@ -137,6 +143,7 @@ class Rigol_DS1000Z(Instrument):
             dummy_return="1",
             type=int,
             choices=(1, 2, 3, 4),
+            restore=True,
         )
 
         self.add_parameter(
@@ -146,6 +153,7 @@ class Rigol_DS1000Z(Instrument):
             dummy_return="1",
             pre_hooks=[format_bool],
             type=bool,
+            restore=True,
         )
 
         for channel in range(self.number_channels):
@@ -159,6 +167,7 @@ class Rigol_DS1000Z(Instrument):
                 pre_hooks=[format_float(".6E")],
                 type=float,
                 unit="V",
+                restore=True,
             )
             self.add_parameter(
                 f"CH{ch}_ON-OFF",
@@ -166,6 +175,7 @@ class Rigol_DS1000Z(Instrument):
                 set_command=f"CHAN{ch}:DISP {{}}",
                 dummy_return="True",
                 type=bool,
+                restore=True,
             )
             self.add_lookup(f"CH{ch}_ON-OFF", {"True": "1", "False": "0"})
             self.add_parameter(
@@ -176,6 +186,7 @@ class Rigol_DS1000Z(Instrument):
                 pre_hooks=[format_float(".6E")],
                 type=float,
                 unit="V",
+                restore=True,
             )
             self.add_parameter(
                 f"CH{ch}_BW_LIM",
@@ -183,6 +194,7 @@ class Rigol_DS1000Z(Instrument):
                 set_command=f"CHAN{ch}:BWL {{}}",
                 dummy_return="True",
                 type=bool,
+                restore=True,
             )
             self.add_lookup(f"CH{ch}_BW_LIM", {"True": "20M", "False": "OFF"})
 
@@ -202,6 +214,7 @@ class Rigol_DS1000Z(Instrument):
                 dummy_return=f"Channel_{ch}",
                 pre_hooks=[max_len_converter(32)],
                 type=str,
+                restore=True,
             )
 
             self.add_parameter(
@@ -211,6 +224,7 @@ class Rigol_DS1000Z(Instrument):
                 dummy_return="True",
                 pre_hooks=[format_bool],
                 type=bool,
+                restore=True,
             )
 
             self.add_parameter(
@@ -220,6 +234,7 @@ class Rigol_DS1000Z(Instrument):
                 dummy_return="1",
                 pre_hooks=[format_float(".6E")],
                 type=float,
+                restore=True,
             )
 
             self.add_parameter(
@@ -229,6 +244,7 @@ class Rigol_DS1000Z(Instrument):
                 dummy_return="DC",
                 type=str,
                 choices=("AC", "DC", "GND"),
+                restore=True,
             )
 
             self.add_parameter(

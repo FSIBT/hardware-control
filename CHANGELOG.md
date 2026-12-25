@@ -70,6 +70,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `App.zmq_publisher_address` is gone
 
 ### Added
+- Settings can be restored after a crash of the program, see the menu "Settings". This is off
+  by default. The program can ask first, or always do it. Outputs are never turned on.
+  Drivers mark what can be restored with `add_parameter(..., restore=True)`
 - `ImageWidget` shows live pictures, and the driver `Camera` works with webcams, network
   cameras, and video files (`pip install "hardware-control[camera]"`)
 - `save_every(folder, seconds)` saves pictures or traces of a stream, `save_image()` a single

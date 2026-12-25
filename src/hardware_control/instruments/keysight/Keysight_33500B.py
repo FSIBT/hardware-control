@@ -108,6 +108,7 @@ class Keysight_33500B(Instrument):
             set_command="CHAN:DISP {}",
             dummy_return="True",
             type=bool,
+            restore=True,
         )
         self.add_lookup("DISPLAY", {"True": "1", "False": "0"})
 
@@ -119,6 +120,7 @@ class Keysight_33500B(Instrument):
             dummy_return="1",
             type=float,
             unit="s",
+            restore=True,
         )
 
         self.add_parameter(
@@ -129,6 +131,7 @@ class Keysight_33500B(Instrument):
             dummy_return="0",
             type=float,
             unit="s",
+            restore=True,
         )
 
         self.add_parameter(
@@ -137,6 +140,7 @@ class Keysight_33500B(Instrument):
             set_command="DISP:LAB {}",
             dummy_return="True",
             type=bool,
+            restore=True,
         )
         self.add_lookup("LABELS_ENABLED", {"True": "1", "False": "0"})
 
@@ -149,6 +153,7 @@ class Keysight_33500B(Instrument):
                 dummy_return="1",
                 type=float,
                 unit="V",
+                restore=True,
             )
             self.add_parameter(
                 f"CH{ch}_LABEL",
@@ -157,6 +162,7 @@ class Keysight_33500B(Instrument):
                 pre_hooks=[max_len_converter(32)],
                 dummy_return="NA",
                 type=str,
+                restore=True,
             )
             self.add_parameter(
                 f"CH{ch}_INVERT",
@@ -164,6 +170,7 @@ class Keysight_33500B(Instrument):
                 set_command=f"CHAN{ch}:INV {{}}",
                 dummy_return="False",
                 type=bool,
+                restore=True,
             )
             self.add_lookup(f"CH{ch}_INVERT", {"True": "1", "False": "0"})
 
@@ -174,6 +181,7 @@ class Keysight_33500B(Instrument):
                 pre_hooks=[format_float(".6E")],
                 dummy_return="1",
                 type=float,
+                restore=True,
             )
 
             self.add_parameter(
@@ -183,6 +191,7 @@ class Keysight_33500B(Instrument):
                 dummy_return="DC",
                 type=str,
                 choices=("AC", "DC"),
+                restore=True,
             )
 
             self.add_parameter(
@@ -191,6 +200,7 @@ class Keysight_33500B(Instrument):
                 set_command=f"TRIG{ch}:SOUR {{}}",
                 dummy_return="EXT",
                 type=str,
+                restore=True,
             )
             self.add_lookup(
                 f"CH{ch}_TRIGGER_CHANNEL",
@@ -205,6 +215,7 @@ class Keysight_33500B(Instrument):
                 dummy_return="10",
                 type=float,
                 unit="V",
+                restore=True,
             )
 
             self.add_parameter(
@@ -214,6 +225,7 @@ class Keysight_33500B(Instrument):
                 dummy_return="DC",
                 type=str,
                 choices=("AC", "DC", "LFReject"),
+                restore=True,
             )
 
             self.add_parameter(
@@ -223,6 +235,7 @@ class Keysight_33500B(Instrument):
                 dummy_return="POS",
                 type=str,
                 choices=("NEG", "POS"),
+                restore=True,
             )
 
             self.add_parameter(
@@ -231,6 +244,7 @@ class Keysight_33500B(Instrument):
                 set_command=f"SOUR{ch}:BURS:STAT {{}}",
                 dummy_return="0",
                 type=bool,
+                restore=True,
             )
             self.add_lookup(f"CH{ch}_ENABLE_BURST", {"True": "1", "False": "0"})
 
@@ -241,6 +255,7 @@ class Keysight_33500B(Instrument):
                 dummy_return="TRIG",
                 type=str,
                 choices=("TRIG", "GAT"),
+                restore=True,
             )
 
             self.add_parameter(
@@ -249,6 +264,7 @@ class Keysight_33500B(Instrument):
                 set_command=f"SOUR{ch}:BURS:NCYC {{}}",
                 dummy_return="1",
                 type=float,
+                restore=True,
             )
 
             self.add_parameter(
@@ -258,6 +274,7 @@ class Keysight_33500B(Instrument):
                 dummy_return="10",
                 type=float,
                 unit="s",
+                restore=True,
             )
 
             self.add_parameter(
@@ -269,6 +286,7 @@ class Keysight_33500B(Instrument):
                 dummy_return="20",
                 type=float,
                 unit="MHz",
+                restore=True,
             )
 
             self.add_parameter(
@@ -277,6 +295,7 @@ class Keysight_33500B(Instrument):
                 set_command=f"CHAN{ch}:BWL {{}}",
                 dummy_return="False",
                 type=bool,
+                restore=True,
             )
             self.add_lookup(f"CH{ch}_BW_LIM", {"True": "1", "False": "0"})
 
@@ -286,6 +305,7 @@ class Keysight_33500B(Instrument):
                 set_command=f":SOUR{ch}:FUNC {{}}",
                 dummy_return="DC",
                 type=str,
+                restore=True,
             )
             self.add_lookup(
                 f"CH{ch}_WAVEFORM",
@@ -311,6 +331,7 @@ class Keysight_33500B(Instrument):
                 dummy_return="50-OHM",
                 type=str,
                 choices=("50-OHM", "Hi-Z"),
+                restore=True,
             )
 
             self.add_parameter(
@@ -329,6 +350,7 @@ class Keysight_33500B(Instrument):
                 dummy_return="NORM",
                 type=str,
                 choices=("NORM", "INV"),
+                restore=True,
             )
 
             self.add_parameter(
@@ -339,6 +361,7 @@ class Keysight_33500B(Instrument):
                 dummy_return="0",
                 type=float,
                 unit="s",
+                restore=True,
             )
 
             self.add_parameter(
@@ -349,6 +372,7 @@ class Keysight_33500B(Instrument):
                 dummy_return="10",
                 type=float,
                 unit="V",
+                restore=True,
             )
 
             self.add_parameter(
@@ -359,6 +383,7 @@ class Keysight_33500B(Instrument):
                 dummy_return="0",
                 type=float,
                 unit="V",
+                restore=True,
             )
 
             self.add_parameter(

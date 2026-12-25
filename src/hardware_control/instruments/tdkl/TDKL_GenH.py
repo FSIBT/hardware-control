@@ -55,6 +55,7 @@ class TDKL_GenH(Instrument):
             dummy_return="10.0",
             type=float,
             unit="V",
+            restore=True,
         )
         # Current on instrument front panel when "prev" is pressed
         self.add_parameter(
@@ -64,6 +65,7 @@ class TDKL_GenH(Instrument):
             dummy_return="15.0",
             type=float,
             unit="A",
+            restore=True,
         )
         # Voltage on instrument front panel
         self.add_parameter(

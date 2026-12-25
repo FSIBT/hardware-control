@@ -137,6 +137,7 @@ class Caen_RSeries(Instrument):
                 dummy_return="20.0",
                 type=float,
                 unit="V",
+                restore=True,
             )
 
             self.add_parameter(
@@ -146,6 +147,7 @@ class Caen_RSeries(Instrument):
                 dummy_return="25.0",
                 type=float,
                 unit="A",
+                restore=True,
             )
 
             self.add_parameter(
@@ -156,6 +158,7 @@ class Caen_RSeries(Instrument):
                 dummy_return="13.0",
                 type=float,
                 unit="V/s",
+                restore=True,
             )
 
             self.add_parameter(
@@ -166,6 +169,7 @@ class Caen_RSeries(Instrument):
                 dummy_return="13.0",
                 type=float,
                 unit="V/s",
+                restore=True,
             )
 
             self.add_parameter(
@@ -176,6 +180,7 @@ class Caen_RSeries(Instrument):
                 dummy_return="13.0",
                 type=float,
                 unit="V/s",
+                restore=True,
             )
 
             self.add_parameter(
@@ -209,6 +214,7 @@ class Caen_RSeries(Instrument):
                 dummy_return="10.0",
                 type=float,
                 unit="V",
+                restore=True,
             )
 
             self.add_parameter(
@@ -229,6 +235,7 @@ class Caen_RSeries(Instrument):
                 dummy_return="15.0",
                 type=float,
                 unit="A",
+                restore=True,
             )
 
             self.add_parameter(
@@ -241,6 +248,7 @@ class Caen_RSeries(Instrument):
                 dummy_return="KILL",
                 type=str,
                 choices=("KILL", "RAMP"),
+                restore=True,
             )
 
             self.add_parameter(

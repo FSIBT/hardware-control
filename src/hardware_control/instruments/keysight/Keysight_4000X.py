@@ -98,6 +98,7 @@ class Keysight_4000X(Instrument):
             unit="s",
             minimum=1e-9,
             maximum=50,
+            restore=True,
         )
 
         self.add_parameter(
@@ -108,6 +109,7 @@ class Keysight_4000X(Instrument):
             dummy_return="6e-3",
             type=float,
             unit="s",
+            restore=True,
         )
 
         self.add_parameter(
@@ -117,6 +119,7 @@ class Keysight_4000X(Instrument):
             pre_hooks=[format_int],
             dummy_return="2",
             type=int,
+            restore=True,
         )
 
         self.add_parameter(
@@ -125,6 +128,7 @@ class Keysight_4000X(Instrument):
             set_command="DISP:LAB {}",
             dummy_return="False",
             type=bool,
+            restore=True,
         )
         self.add_lookup("LABELS_ENABLED", {"True": "1", "False": "0"})
 
@@ -136,6 +140,7 @@ class Keysight_4000X(Instrument):
             dummy_return="8.",
             type=float,
             unit="V",
+            restore=True,
         )
 
         self.add_parameter(
@@ -144,6 +149,7 @@ class Keysight_4000X(Instrument):
             set_command="TRIG:COUP {}",
             dummy_return="DC",
             type=str,
+            restore=True,
         )
         self.add_lookup("TRIGGER_COUPLING", {"AC": "AC", "DC": "DC", "LFReject": "LFR"})
 
@@ -153,6 +159,7 @@ class Keysight_4000X(Instrument):
             set_command="TRIG:EDGE:SLOP {}",
             dummy_return="POS",
             type=str,
+            restore=True,
         )
         self.add_lookup(
             "TRIGGER_EDGE", {"BOTH": "EITH", "NEG": "NEG", "POS": "POS", "ALT": "ALT"}
@@ -167,6 +174,7 @@ class Keysight_4000X(Instrument):
             dummy_return="1",
             type=int,
             choices=self.chan_nums,
+            restore=True,
         )
 
         for channel in self.chan_nums:
@@ -178,6 +186,7 @@ class Keysight_4000X(Instrument):
                 dummy_return="0.05",
                 type=float,
                 unit="V",
+                restore=True,
             )
 
             self.add_parameter(
@@ -188,6 +197,7 @@ class Keysight_4000X(Instrument):
                 dummy_return="1.",
                 type=float,
                 unit="V",
+                restore=True,
             )
 
             self.add_parameter(
@@ -197,6 +207,7 @@ class Keysight_4000X(Instrument):
                 pre_hooks=[max_len_converter(32)],
                 dummy_return="2.",
                 type=str,
+                restore=True,
             )
 
             self.add_parameter(
@@ -206,6 +217,7 @@ class Keysight_4000X(Instrument):
                 dummy_return="DC",
                 type=str,
                 choices=("AC", "DC"),
+                restore=True,
             )
 
             self.add_parameter(
@@ -214,6 +226,7 @@ class Keysight_4000X(Instrument):
                 set_command=f"CHAN{channel}:IMP {{}}",
                 dummy_return="1e6",
                 type=str,
+                restore=True,
             )
             self.add_lookup(f"CH{channel}_IMPEDANCE", {"50": "FIFT", "1e6": "ONEM"})
 
@@ -224,6 +237,7 @@ class Keysight_4000X(Instrument):
                 pre_hooks=[format_float(".6E")],
                 dummy_return="1",
                 type=float,
+                restore=True,
             )
 
             self.add_parameter(
@@ -240,6 +254,7 @@ class Keysight_4000X(Instrument):
                 set_command=f"CHAN{channel}:DISP {{}}",
                 dummy_return="True",
                 type=bool,
+                restore=True,
             )
             self.add_lookup(f"CH{channel}_ON-OFF", {"True": "1", "False": "0"})
 
@@ -249,6 +264,7 @@ class Keysight_4000X(Instrument):
                 set_command=f"CHAN{channel}:BWL {{}}",
                 dummy_return="True",
                 type=bool,
+                restore=True,
             )
             self.add_lookup(f"CH{channel}_BW_LIM", {"True": "1", "False": "0"})
 
@@ -258,6 +274,7 @@ class Keysight_4000X(Instrument):
                 set_command=f"CHAN{channel}:INV {{}}",
                 dummy_return="True",
                 type=bool,
+                restore=True,
             )
             self.add_lookup(f"CH{channel}_INVERT", {"True": "1", "False": "0"})
 

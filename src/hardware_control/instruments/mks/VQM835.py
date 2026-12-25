@@ -76,6 +76,7 @@ class VQM835(Instrument):
             dummy_return="1.0",
             type=float,
             unit="V",
+            restore=True,
         )
 
         self.add_parameter(
@@ -85,6 +86,7 @@ class VQM835(Instrument):
             dummy_return="1.0",
             type=float,
             unit="V",
+            restore=True,
         )
 
         self.add_parameter(
@@ -94,6 +96,7 @@ class VQM835(Instrument):
             dummy_return="1.0",
             type=float,
             unit="V",
+            restore=True,
         )
 
         ## Setting up the Detectors
@@ -112,6 +115,7 @@ class VQM835(Instrument):
             set_command="INST MSP\rCONF:AMU {}",
             dummy_return="1,100",
             type=str,
+            restore=True,
         )
 
         self.add_parameter(

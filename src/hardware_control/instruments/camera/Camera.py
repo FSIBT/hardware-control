@@ -105,6 +105,7 @@ class Camera(Instrument):
                 set_command=self._setter(name),
                 dummy_return=0.0,
                 type=float,
+                restore=True,
             )
         self.add_stream("IMAGE", self.read_image, dummy_return=self._dummy_image)
 

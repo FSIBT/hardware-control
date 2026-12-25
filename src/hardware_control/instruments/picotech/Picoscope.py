@@ -112,6 +112,7 @@ class Picoscope(Instrument):
             dummy_return="5e-3",
             type=float,
             unit="s",
+            restore=True,
         )
         self.add_parameter(
             "TIME_OFFSET",
@@ -120,6 +121,7 @@ class Picoscope(Instrument):
             dummy_return="6e-3",
             type=float,
             unit="s",
+            restore=True,
         )
 
         self.add_parameter(
@@ -129,6 +131,7 @@ class Picoscope(Instrument):
             dummy_return=1.0,
             type=float,
             unit="V",
+            restore=True,
         )
         self.add_parameter(
             "TRIGGER_CHANNEL",
@@ -136,6 +139,7 @@ class Picoscope(Instrument):
             set_command=self.create_set_trigger_func("channel"),
             dummy_return=0,
             type=int,
+            restore=True,
         )
         self.add_parameter(
             "TRIGGER_EDGE",
@@ -143,6 +147,7 @@ class Picoscope(Instrument):
             set_command=self.create_set_trigger_func("edge"),
             dummy_return="Rising",
             type=str,
+            restore=True,
         )
 
         for channel in self.channels:
@@ -159,6 +164,7 @@ class Picoscope(Instrument):
                 dummy_return=2.0,
                 type=float,
                 unit="V",
+                restore=True,
             )
             self.add_parameter(
                 f"CH{channel}_OFFSET",
@@ -167,6 +173,7 @@ class Picoscope(Instrument):
                 dummy_return=0.0,
                 type=float,
                 unit="V",
+                restore=True,
             )
             self.add_parameter(
                 f"CH{channel}_COUPLING",
@@ -175,6 +182,7 @@ class Picoscope(Instrument):
                 dummy_return="DC",
                 type=str,
                 choices=("AC", "DC"),
+                restore=True,
             )
             self.add_parameter(
                 f"CH{channel}_PROBE_ATTEN",
@@ -184,6 +192,7 @@ class Picoscope(Instrument):
                 set_command=self.create_set_channel_func(channel, "probe_atten"),
                 dummy_return=1.0,
                 type=float,
+                restore=True,
             )
             self.add_parameter(
                 f"CH{channel}_WAVEFORM",

@@ -53,6 +53,7 @@ class TPI(Instrument):
             unit="kHz",
             minimum=35_000,
             maximum=4_400_000,
+            restore=True,
         )
         self.add_parameter(
             "OUTPUT_LEVEL",
@@ -61,6 +62,7 @@ class TPI(Instrument):
             dummy_return=0,
             type=int,
             unit="dBm",
+            restore=True,
         )
 
         self.add_parameter(

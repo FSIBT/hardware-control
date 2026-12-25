@@ -110,6 +110,7 @@ class SRS_DG645(Instrument):
             dummy_return="1.0",
             type=float,
             unit="V",
+            restore=True,
         )
 
         self.add_parameter(
@@ -119,6 +120,7 @@ class SRS_DG645(Instrument):
             dummy_return="3.0",
             type=float,
             unit="Hz",
+            restore=True,
         )
 
         self.add_parameter(
@@ -127,6 +129,7 @@ class SRS_DG645(Instrument):
             set_command="BURC {}",
             dummy_return="500",
             type=int,
+            restore=True,
         )
 
         self.add_parameter(
@@ -136,6 +139,7 @@ class SRS_DG645(Instrument):
             dummy_return="500.0",
             type=float,
             unit="s",
+            restore=True,
         )
 
         self.add_parameter(
@@ -145,6 +149,7 @@ class SRS_DG645(Instrument):
             dummy_return="500.0",
             type=float,
             unit="s",
+            restore=True,
         )
 
         for inst_ch_name, channel in self._CHANNEL_NAMES_B.items():
@@ -157,6 +162,7 @@ class SRS_DG645(Instrument):
                 dummy_return="0.2",
                 type=float,
                 unit="V",
+                restore=True,
             )
             self.add_parameter(
                 f"CH{inst_ch_name}_OUTPUT_AMPLITUDE",
@@ -167,6 +173,7 @@ class SRS_DG645(Instrument):
                 unit="V",
                 minimum=0.1,
                 maximum=4,
+                restore=True,
             )
             self.add_parameter(
                 f"CH{inst_ch_name}_OUTPUT_POLARITY",
@@ -175,6 +182,7 @@ class SRS_DG645(Instrument):
                 dummy_return="1",
                 type=int,
                 choices=(0, 1),
+                restore=True,
             )
 
         for inst_ch_name, channel in self._CHANNEL_NAMES_C.items():
@@ -189,6 +197,7 @@ class SRS_DG645(Instrument):
                 ],
                 dummy_return="T0",
                 type=str,
+                restore=True,
             )
 
     def on_connect(self):
