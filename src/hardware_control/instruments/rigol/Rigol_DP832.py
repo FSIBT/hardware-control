@@ -95,7 +95,7 @@ class Rigol_DP832(Instrument):
             )
             self.add_parameter(
                 f"CH{channel}_I_OUT",
-                read_command=f"MESS:CURR? CH{channel}",
+                read_command=f"MEAS:CURR? CH{channel}",
                 dummy_return="15.0",
             )
 

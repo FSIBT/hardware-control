@@ -219,6 +219,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `TPI`: damaged replies were printed and still used as a value. Now the
   instrument is marked as offline and connects again. Replies to another command
   are logged, and dummy mode works for sets (not tested on hardware)
+- `Rigol_DP832`: reading `CH<X>_I_OUT` sent a misspelled command (not tested on hardware)
 
 ## [4.1.2] 2026-11-01
 
