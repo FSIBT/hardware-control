@@ -122,6 +122,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   server config limit the size of one request, which gets a 413 if it is larger.
   The plots and `HCWebServer` then ask for less at a time. The CSV download is
   sent while it is read, and no longer has a limit
+- Web monitor: a push blocks other publishers for a shorter time. What to store is
+  worked out first, and a large push is stored in several steps. Times that are
+  close together no longer leave a short gap if they arrive after newer ones
 
 ### Fixed
 - Virtual instruments are no longer queried for the `ONLINE` parameter in the

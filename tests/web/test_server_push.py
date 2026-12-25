@@ -1,8 +1,11 @@
+import math
+
 import pytest
 
 pytest.importorskip("flask")
 
 from hc_web import db  # noqa: E402
+from hc_web.query import gaps  # noqa: E402
 from hc_web.tokens import create_token  # noqa: E402
 
 
@@ -674,3 +677,111 @@ def test_repeated_state_value_adds_no_row_while_covered(
         assert r.status_code == 200
     rows = conn.execute("SELECT t, v FROM points ORDER BY t").fetchall()
     assert [tuple(r) for r in rows] == [(10.0, "1"), (40.0, "0")]
+
+
+# --- large pushes, stored in several transactions ------------------------------
+
+
+def large_push(client, token, **overrides):
+    return push(
+        client,
+        token,
+        channels=[{"name": "s", "kind": "state"}, {"name": "h", "kind": "sampled"}],
+        points=[
+            {"channel": name, "t": 900.0 + i, "v": v}
+            for i in range(10)
+            for name, v in (("s", str(i // 3)), ("h", i))
+        ],
+        ticks=[900.0 + i for i in range(10)],
+        events=[{"t": 905.0, "alarm": "HV", "action": "triggered"}],
+        **overrides,
+    )
+
+
+def stored(conn):
+    points = conn.execute(
+        "SELECT c.name, p.t, p.v FROM points p JOIN channels c ON c.id = p.channel_id "
+        "ORDER BY 1, 2"
+    )
+    return [tuple(r) for r in points], [
+        (r["start"], r["end"]) for r in conn.execute("SELECT * FROM coverage")
+    ]
+
+
+@pytest.mark.parametrize("chunk", [1, 7, 14, 5000])
+def test_a_push_is_stored_the_same_in_chunks(
+    client, conn, clock, write_token, monkeypatch, chunk
+):
+    monkeypatch.setattr("hc_web.ingest.CHUNK_SIZE", chunk)
+    assert large_push(client, write_token).status_code == 200
+    points, coverage = stored(conn)
+    assert points == [("h", 900.0 + i, float(i)) for i in range(10)] + [
+        ("s", 900.0, "0"),
+        ("s", 903.0, "1"),
+        ("s", 906.0, "2"),
+        ("s", 909.0, "3"),
+    ]
+    assert coverage == [(900.0, 909.0)]
+    assert count(conn, "events") == 1
+
+
+def test_a_push_that_failed_half_way_can_be_sent_again(
+    client, conn, clock, write_token, monkeypatch
+):
+    from hc_web import ingest
+
+    monkeypatch.setattr(ingest, "CHUNK_SIZE", 4)
+    store = ingest._store_points
+    calls = []
+
+    def fail_on_the_third(conn_, *args):
+        calls.append(1)
+        if len(calls) == 3:
+            raise RuntimeError("disk full")
+        store(conn_, *args)
+
+    monkeypatch.setattr(ingest, "_store_points", fail_on_the_third)
+    with pytest.raises(RuntimeError):
+        large_push(client, write_token)
+    points, coverage = stored(conn)
+    assert len(points) == 8
+    assert coverage == []  # not known yet, since points are missing
+    assert count(conn, "events") == 0
+
+    assert large_push(client, write_token).status_code == 200
+    points, coverage = stored(conn)
+    assert len(points) == 14
+    assert coverage == [(900.0, 909.0)]
+
+
+def test_others_can_write_between_the_chunks(
+    client, conn, clock, write_token, monkeypatch
+):
+    from hc_web import ingest
+
+    monkeypatch.setattr(ingest, "CHUNK_SIZE", 5)
+    claim = ingest._claim_run
+    conn.execute("PRAGMA busy_timeout = 0")
+    written = []
+
+    def claim_after_another_write(conn_, *args):
+        conn_.rollback()  # as if this chunk had not started yet
+        with conn:
+            conn.execute("INSERT INTO warnings (t, message) VALUES (1, 'other')")
+        written.append(1)
+        conn_.execute("BEGIN IMMEDIATE")
+        claim(conn_, *args)
+
+    monkeypatch.setattr(ingest, "_claim_run", claim_after_another_write)
+    assert large_push(client, write_token).status_code == 200
+    assert len(written) == 3
+    assert len(stored(conn)[0]) == 14
+
+
+def test_ticks_close_together_leave_no_gap_to_later_coverage(
+    client, conn, clock, write_token
+):
+    # the later stretch arrives first, as after a restart of the publisher
+    assert push(client, write_token, ticks=[975.0, 1000.0]).status_code == 200
+    assert push(client, write_token, ticks=[962.0, 980.0]).status_code == 200
+    assert gaps(conn, 1, 962.0, 1000.0, math.inf) == []

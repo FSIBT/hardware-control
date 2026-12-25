@@ -87,11 +87,6 @@ def gaps(
     return result
 
 
-def covered(conn: sqlite3.Connection, experiment_id: int, t0: float, t1: float):
-    """True if coverage spans ``[t0, t1]`` without a gap."""
-    return not gaps(conn, experiment_id, t0, t1, math.inf)
-
-
 def find_channels(
     conn: sqlite3.Connection, channels: list[str]
 ) -> list[tuple[str, sqlite3.Row]]:

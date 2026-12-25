@@ -1,9 +1,10 @@
 """Ingest of pushed data: validation, run conflicts, points, coverage, events."""
 
+import bisect
 import math
 import sqlite3
 
-from .query import DEFAULT_INTERVAL, OFFLINE_FACTOR, covered, is_live
+from .query import DEFAULT_INTERVAL, OFFLINE_FACTOR, is_live
 from .tokens import TokenInfo, valid_name
 
 KINDS = ("sampled", "state")
@@ -13,6 +14,7 @@ SKEW_THRESHOLD = 5.0
 MAX_INTERVAL = 86400  # seconds; a day is already a very slow publisher
 MIN_FUTURE_LIMIT = 60.0  # seconds a time may be ahead of the server's clock
 WARNING_INTERVAL = 3600.0
+CHUNK_SIZE = 5000  # points stored in one transaction
 
 
 class PushError(Exception):
@@ -186,22 +188,68 @@ def _warn(conn, experiment_id, now, message, once_per: float | None = None) -> N
     )
 
 
-def _store_ticks(conn, experiment_id, run, ticks, interval) -> None:
-    timeout = OFFLINE_FACTOR * interval
+def _segments(ticks, timeout: float) -> list[tuple[float, float]]:
+    """Sorted ticks as ``(first, last)`` of each stretch without a gap."""
+    segments: list[list[float]] = []
     for t in ticks:
-        row = conn.execute(
-            "SELECT id, end FROM coverage WHERE experiment_id = ? AND run = ? "
-            "AND start <= ? ORDER BY end DESC LIMIT 1",
-            (experiment_id, run, t),
-        ).fetchone()
-        if row is None or t - row["end"] > timeout:
+        if segments and t - segments[-1][1] <= timeout:
+            segments[-1][1] = t
+        else:
+            segments.append([t, t])
+    return [(a, b) for a, b in segments]
+
+
+def _joins(conn, experiment_id, run, start: float, timeout: float):
+    """The stored coverage that a segment starting at ``start`` continues."""
+    row = conn.execute(
+        "SELECT id, start, end FROM coverage WHERE experiment_id = ? AND run = ? "
+        "AND start <= ? ORDER BY end DESC LIMIT 1",
+        (experiment_id, run, start),
+    ).fetchone()
+    return None if row is None or start - row["end"] > timeout else row
+
+
+def _store_ticks(conn, experiment_id, run, segments, timeout) -> None:
+    for start, end in segments:
+        row = _joins(conn, experiment_id, run, start, timeout)
+        if row is None:
             conn.execute(
                 "INSERT INTO coverage (experiment_id, run, start, end) "
                 "VALUES (?, ?, ?, ?)",
-                (experiment_id, run, t, t),
+                (experiment_id, run, start, end),
             )
-        elif t > row["end"]:
-            conn.execute("UPDATE coverage SET end = ? WHERE id = ?", (t, row["id"]))
+        elif end > row["end"]:
+            conn.execute("UPDATE coverage SET end = ? WHERE id = ?", (end, row["id"]))
+
+
+class _Coverage:
+    """The stored coverage of an experiment together with that of a push."""
+
+    def __init__(self, conn, experiment_id, run, segments, timeout, since, until):
+        spans = [
+            (r["start"], r["end"])
+            for r in conn.execute(
+                "SELECT start, end FROM coverage WHERE experiment_id = ? "
+                "AND end >= ? AND start <= ?",
+                (experiment_id, since, until),
+            )
+        ]
+        for start, end in segments:
+            row = _joins(conn, experiment_id, run, start, timeout)
+            spans.append((start if row is None else row["start"], end))
+        self._starts: list[float] = []
+        self._ends: list[float] = []
+        for start, end in sorted(spans):
+            if self._ends and start <= self._ends[-1]:
+                self._ends[-1] = max(self._ends[-1], end)
+            else:
+                self._starts.append(start)
+                self._ends.append(end)
+
+    def spans(self, t0: float, t1: float) -> bool:
+        """True if there is no gap from ``t0`` to ``t1``."""
+        i = bisect.bisect_right(self._starts, t0) - 1
+        return i >= 0 and self._ends[i] >= t1
 
 
 def _channel_kinds(conn, experiment_id, declared) -> dict:
@@ -253,45 +301,73 @@ def _normalize_points(points, kinds) -> list:
     return out
 
 
-def _store_points(conn, experiment_id, points, kinds) -> None:
-    ids = {}
-    for name, t, v in sorted(points, key=lambda p: p[1]):
-        if name not in ids:
-            ids[name] = conn.execute(
-                "SELECT id FROM channels WHERE experiment_id = ? AND name = ?",
-                (experiment_id, name),
-            ).fetchone()["id"]
-        channel_id = ids[name]
-        if kinds.get(name) == "state":
-            prev = conn.execute(
-                "SELECT t, v FROM points WHERE channel_id = ? AND t < ? "
-                "ORDER BY t DESC LIMIT 1",
-                (channel_id, t),
-            ).fetchone()
-            if (
-                prev is not None
-                and prev["v"] == v
-                and covered(conn, experiment_id, prev["t"], t)
-            ):
-                continue  # unchanged, with no gap in between
-        conn.execute(
-            "INSERT OR IGNORE INTO points (channel_id, t, v) VALUES (?, ?, ?)",
-            (channel_id, t, v),
+def _changes(conn, channel_id: int, points: list, coverage: _Coverage) -> list:
+    """The points of a state channel to store, from ``(t, v)`` sorted by time.
+
+    A value is stored if it differs from the one before it, or if there was a
+    gap in between.
+    """
+    stored = conn.execute(
+        "SELECT t, v FROM points WHERE channel_id = :id AND t <= :last AND t >= "
+        "COALESCE((SELECT MAX(t) FROM points WHERE channel_id = :id AND t < :first),"
+        " :first) ORDER BY t",
+        {"id": channel_id, "first": points[0][0], "last": points[-1][0]},
+    ).fetchall()
+    result = []
+    previous = None
+    i = 0
+    for t, v in points:
+        while i < len(stored) and stored[i]["t"] <= t:
+            if previous is None or stored[i]["t"] > previous[0]:
+                previous = (stored[i]["t"], stored[i]["v"])
+            i += 1
+        if previous is not None:
+            if previous[0] == t:
+                continue  # there is a value for this time already
+            if previous[1] == v and coverage.spans(previous[0], t):
+                continue
+        previous = (t, v)
+        result.append((t, v))
+    return result
+
+
+def _new_points(conn, experiment_id, p, points, kinds, segments, timeout) -> list:
+    """The points to store as ``(channel name, t, v)``. Only reads."""
+    by_channel: dict[str, list] = {}
+    for name, t, v in sorted(points, key=lambda point: point[1]):
+        by_channel.setdefault(name, []).append((t, v))
+    states = [name for name in by_channel if kinds.get(name) == "state"]
+    if states:
+        ids = {
+            r["name"]: r["id"]
+            for r in conn.execute(
+                "SELECT id, name FROM channels WHERE experiment_id = ?",
+                (experiment_id,),
+            )
+        }
+        # The coverage has to start at the oldest value that is compared.
+        since = until = by_channel[states[0]][0][0]
+        for name in states:
+            first, last = by_channel[name][0][0], by_channel[name][-1][0]
+            before = conn.execute(
+                "SELECT MAX(t) FROM points WHERE channel_id = ? AND t < ?",
+                (ids.get(name), first),
+            ).fetchone()[0]
+            since = min(since, first if before is None else before)
+            until = max(until, last)
+        coverage = _Coverage(
+            conn, experiment_id, p["run"], segments, timeout, since, until
         )
+        for name in states:
+            by_channel[name] = _changes(conn, ids.get(name), by_channel[name], coverage)
+    return [(name, t, v) for name, values in by_channel.items() for t, v in values]
 
 
-def _apply(conn, token: TokenInfo, p: dict, now: float) -> None:
-    experiment_id = token.experiment_id
-    run = p["run"]
-    exp = conn.execute(
+def _claim_run(conn, experiment_id: int, run: str, now: float) -> None:
+    """Make ``run`` the current one. 409 if another run is live."""
+    current = conn.execute(
         "SELECT current_run FROM experiments WHERE id = ?", (experiment_id,)
-    ).fetchone()
-
-    kinds = _channel_kinds(conn, experiment_id, p["channels"])
-    points = _normalize_points(p["points"], kinds)
-
-    # Run conflict: only one live run per experiment.
-    current = exp["current_run"]
+    ).fetchone()["current_run"]
     if current is not None and current != run and is_live(conn, experiment_id, now):
         _warn(
             conn,
@@ -307,6 +383,34 @@ def _apply(conn, token: TokenInfo, p: dict, now: float) -> None:
         (run, now, experiment_id),
     )
 
+
+def _store_channels(conn, experiment_id, declared, names) -> None:
+    for ch in declared:
+        conn.execute(
+            "INSERT INTO channels (experiment_id, name, kind, unit, label) "
+            "VALUES (?, ?, ?, ?, ?) ON CONFLICT (experiment_id, name) DO UPDATE SET "
+            "kind = excluded.kind, unit = excluded.unit, label = excluded.label",
+            (experiment_id, ch["name"], ch["kind"], ch["unit"], ch["label"]),
+        )
+    for name in names - {ch["name"] for ch in declared}:
+        conn.execute(  # undeclared: created as sampled, kept if it exists
+            "INSERT OR IGNORE INTO channels (experiment_id, name, kind) "
+            "VALUES (?, ?, 'sampled')",
+            (experiment_id, name),
+        )
+
+
+def _store_points(conn, experiment_id, points) -> None:
+    conn.executemany(
+        "INSERT OR IGNORE INTO points (channel_id, t, v) SELECT id, ?, ? "
+        "FROM channels WHERE experiment_id = ? AND name = ?",
+        [(t, v, experiment_id, name) for name, t, v in points],
+    )
+
+
+def _finish(conn, experiment_id, p, segments, timeout, now) -> None:
+    """Store everything of a push but its points."""
+    run = p["run"]
     # A constant message, so the once-per-hour dedupe holds while the skew
     # jitters; the current offset lives in clock_offset (NULL when in sync).
     skew = now - p["sent_at"]
@@ -320,41 +424,16 @@ def _apply(conn, token: TokenInfo, p: dict, now: float) -> None:
             once_per=WARNING_INTERVAL,
         )
     conn.execute(
-        "UPDATE experiments SET clock_offset = ? WHERE id = ?",
-        (skew if skewed else None, experiment_id),
+        "UPDATE experiments SET clock_offset = ?, interval = ? WHERE id = ?",
+        (skew if skewed else None, p["interval"], experiment_id),
     )
+    _store_ticks(conn, experiment_id, run, segments, timeout)
 
-    conn.execute(
-        "UPDATE experiments SET interval = ? WHERE id = ?",
-        (p["interval"], experiment_id),
+    conn.executemany(
+        "INSERT OR IGNORE INTO events (experiment_id, t, alarm, action, message) "
+        "VALUES (?, ?, ?, ?, ?)",
+        [(experiment_id, *event) for event in p["events"]],
     )
-    for ch in p["channels"]:
-        conn.execute(
-            "INSERT INTO channels (experiment_id, name, kind, unit, label) "
-            "VALUES (?, ?, ?, ?, ?) ON CONFLICT (experiment_id, name) DO UPDATE SET "
-            "kind = excluded.kind, unit = excluded.unit, label = excluded.label",
-            (experiment_id, ch["name"], ch["kind"], ch["unit"], ch["label"]),
-        )
-    for name in {name for name, _t, _v in points} - set(
-        ch["name"] for ch in p["channels"]
-    ):
-        conn.execute(  # undeclared: created as sampled, kept if it exists
-            "INSERT OR IGNORE INTO channels (experiment_id, name, kind) "
-            "VALUES (?, ?, 'sampled')",
-            (experiment_id, name),
-        )
-        kinds.setdefault(name, "sampled")
-
-    # Ticks go first: the state rule needs to know where the gaps are.
-    _store_ticks(conn, experiment_id, run, p["ticks"], p["interval"])
-    _store_points(conn, experiment_id, points, kinds)
-
-    for t, alarm, action, message in p["events"]:
-        conn.execute(
-            "INSERT OR IGNORE INTO events (experiment_id, t, alarm, action, message) "
-            "VALUES (?, ?, ?, ?, ?)",
-            (experiment_id, t, alarm, action, message),
-        )
 
     conn.execute("DELETE FROM latched WHERE experiment_id = ?", (experiment_id,))
     conn.executemany(
@@ -375,7 +454,13 @@ def ingest_push(
     now: float,
     max_rows: int | None = None,
 ) -> None:
-    """Store a push in one transaction. Raises ``PushError`` (400, 403, 409, 413).
+    """Store a push. Raises ``PushError`` (400, 403, 409, 413).
+
+    What to store is worked out before the write lock is taken. A push of more
+    than ``CHUNK_SIZE`` points is stored in several transactions, so that other
+    publishers can write in between. The time it covers comes last: nobody sees
+    a time as known whose points are still missing. If it fails in between, the
+    same push can simply be sent again.
 
     ``max_rows`` limits the points, ticks and events together.
     """
@@ -390,11 +475,26 @@ def ingest_push(
         raise PushError(
             413, f"{rows} points, ticks and events; at most {max_rows} are accepted"
         )
-    # Take the write lock up front, so the run-conflict check cannot race.
-    conn.execute("BEGIN IMMEDIATE")
-    try:
-        _apply(conn, token, parsed, now)
-        conn.commit()
-    except BaseException:
-        conn.rollback()
-        raise
+    experiment_id = token.experiment_id
+    kinds = _channel_kinds(conn, experiment_id, parsed["channels"])
+    points = _normalize_points(parsed["points"], kinds)
+    names = {name for name, _t, _v in points}
+    timeout = OFFLINE_FACTOR * parsed["interval"]
+    segments = _segments(parsed["ticks"], timeout)
+    points = _new_points(conn, experiment_id, parsed, points, kinds, segments, timeout)
+
+    chunks = range(0, max(len(points), 1), CHUNK_SIZE)
+    for start in chunks:
+        # Take the write lock up front, so the run-conflict check cannot race.
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            _claim_run(conn, experiment_id, parsed["run"], now)
+            if start == 0:
+                _store_channels(conn, experiment_id, parsed["channels"], names)
+            _store_points(conn, experiment_id, points[start : start + CHUNK_SIZE])
+            if start == chunks[-1]:
+                _finish(conn, experiment_id, parsed, segments, timeout, now)
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
