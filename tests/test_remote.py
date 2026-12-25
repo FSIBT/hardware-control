@@ -13,6 +13,7 @@ from hardware_control.base.hooks import call_hooks, call_hooks_traced, Ramp
 from hardware_control.base.Instrument import Instrument
 from hardware_control.base.remote_access import RemoteAccess
 from hardware_control.base.ZMQRemoteAdapter import ZMQSingleInstrument
+from hardware_control.cli import hc_query
 from hardware_control.remote import formatters, HardwareControlClient
 
 
@@ -344,3 +345,44 @@ def test_formatters_show_errors_of_later_entries():
     }
     for name in ["format_markdown", "format_csv", "format_sheets", "format_compact"]:
         assert "bad" in getattr(formatters, name)(data)
+
+
+@pytest.mark.parametrize(
+    "command, response, expected",
+    [
+        ("get_parameters", {"status": "success", "data": [{"value": 1}]}, 0),
+        ("get_parameters", {"status": "success", "data": [{"error": "no"}]}, 1),
+        ("set_parameters", {"status": "success", "data": [{"status": "success"}]}, 0),
+        (
+            "set_parameters",
+            {"status": "success", "data": [{"status": "success"}, {"status": "error"}]},
+            1,
+        ),
+        ("set_parameters", {"status": "error", "error": "off"}, 1),
+    ],
+)
+def test_query_config_exit_code(
+    monkeypatch, tmp_path, capsys, command, response, expected
+):
+    class FakeClient:
+        def __init__(self, **kwargs):
+            pass
+
+        def get_parameters(self, entries):
+            return response
+
+        set_parameters = get_parameters
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(hc_query, "HardwareControlClient", FakeClient)
+    monkeypatch.setattr(
+        hc_query,
+        "discover_app",
+        lambda *a: {"ipc_address": "", "pid": 1, "app_name": "test"},
+    )
+    filename = tmp_path / "config.json"
+    filename.write_text(json.dumps({"command": command}))
+    args = {"<file>": filename, "--app": None, "--pid": None, "--format": "json"}
+    assert hc_query.cmd_config(args) == expected

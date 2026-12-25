@@ -530,7 +530,8 @@ Each entry in a ``set_parameters`` response has a ``status``:
   or read-only parameter, an offline instrument, a value that contains
   whitespace, or a pre-set hook that rejected the value.
 
-``hc-query`` exits with 1 if any entry has the status ``error``.
+``hc-query`` exits with 1 if any entry has the status ``error``, also with
+``hc-query config``.
 
 Dependencies
 ------------

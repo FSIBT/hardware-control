@@ -186,6 +186,17 @@ def cmd_info(args: dict) -> int:
         return 1
 
 
+def exit_code(response: dict) -> int:
+    """Return 1 if a request, or any of its entries, failed, otherwise 0."""
+    if response.get("status") == "error":
+        return 1
+    # an entry has a status when setting and only an error when reading
+    for item in response.get("data") or []:
+        if "error" in item or item.get("status") == "error":
+            return 1
+    return 0
+
+
 def cmd_get(args: dict) -> int:
     """Query parameter values.
 
@@ -219,16 +230,7 @@ def cmd_get(args: dict) -> int:
         output = format_output(response, args["--format"])
         print(output)
 
-        # Check for errors in response
-        if response.get("status") == "error":
-            return 1
-
-        # Check if any individual queries had errors
-        for item in response.get("data", []):
-            if "error" in item:
-                return 1
-
-        return 0
+        return exit_code(response)
 
     except ValueError as e:
         print(f"Error: {e}", file=sys.stderr)
@@ -274,16 +276,7 @@ def cmd_set(args: dict) -> int:
         output = format_output(response, args["--format"])
         print(output)
 
-        # Check for errors in response
-        if response.get("status") == "error":
-            return 1
-
-        # Check if any individual updates had errors
-        for item in response.get("data", []):
-            if item.get("status") == "error":
-                return 1
-
-        return 0
+        return exit_code(response)
 
     except ValueError as e:
         print(f"Error: {e}", file=sys.stderr)
@@ -340,11 +333,7 @@ def cmd_config(args: dict) -> int:
         output = format_output(response, args["--format"])
         print(output)
 
-        # Check for errors
-        if response.get("status") == "error":
-            return 1
-
-        return 0
+        return exit_code(response)
 
     except FileNotFoundError:
         print(f"Error: Config file not found: {args['<file>']}", file=sys.stderr)
