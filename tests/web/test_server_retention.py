@@ -268,7 +268,7 @@ def test_push_survives_cleanup_failure(client, conn, caplog, monkeypatch):
             headers={"Authorization": f"Bearer {token}"},
         )
     assert r.status_code == 200
-    assert r.get_json() == {"ok": True}
+    assert r.get_json()["ok"] is True
     assert any("disk on fire" in (rec.exc_text or "") for rec in caplog.records)
     assert conn.execute("SELECT COUNT(*) FROM points").fetchone()[0] == 1
 

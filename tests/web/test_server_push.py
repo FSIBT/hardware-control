@@ -61,7 +61,7 @@ def test_push_stores_points_and_coverage(client, conn, clock, write_token):
     clock.now = 10.0
     r = push(client, write_token, sent_at=10.0, ticks=[0.0, 10.0])
     assert r.status_code == 200
-    assert r.get_json() == {"ok": True}
+    assert r.get_json() == {"ok": True, "now": 10.0}
     clock.now = 20.0
     r = push(
         client,
@@ -603,6 +603,7 @@ def test_future_dated_push_is_rejected_and_not_heard(
     r = push(client, write_token, **overrides)
     assert r.status_code == 400
     assert "ahead" in r.get_json()["error"]
+    assert r.get_json()["retry"] is True  # the rows can be sent again later
     assert "clock" in r.get_json()["error"]
     assert count(conn, "points") == 0 and count(conn, "events") == 0
     assert conn.execute("SELECT last_heard FROM experiments").fetchone()[0] == 1000.0

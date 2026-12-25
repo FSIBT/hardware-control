@@ -103,8 +103,11 @@ def push():
             get_db(), token, body, now, current_app.config["HC"].max_push_points
         )
     except PushError as e:
-        return _error(e.status, e.message)
-    return jsonify({"ok": True})
+        body = {"error": e.message}
+        if e.retry:
+            body["retry"] = True
+        return jsonify(body), e.status
+    return jsonify({"ok": True, "now": now})
 
 
 def _data_params() -> tuple[list[str], float, float | None]:

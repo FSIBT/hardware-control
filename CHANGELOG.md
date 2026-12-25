@@ -125,6 +125,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Web monitor: a push blocks other publishers for a shorter time. What to store is
   worked out first, and a large push is stored in several steps. Times that are
   close together no longer leave a short gap if they arrive after newer ones
+- Web publisher: rows are only dropped if the server can never accept them. If the
+  clock of the publishing computer is wrong, the rows are kept and sent once it is
+  right again. A batch that is too large is split. Rows with a time in the future,
+  recorded while the clock was wrong, no longer block the others
 
 ### Fixed
 - Virtual instruments are no longer queried for the `ONLINE` parameter in the

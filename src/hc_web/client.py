@@ -54,11 +54,16 @@ __all__ = ["WebClient", "WebClientConflict", "WebClientError"]
 
 
 class WebClientError(Exception):
-    """A request failed. ``status`` is the HTTP status, None without an answer."""
+    """A request failed. ``status`` is the HTTP status, None without an answer.
 
-    def __init__(self, message: str, status: int | None = None):
+    ``retry`` is True if the server says that the same push can be accepted
+    later, e.g. once the clock of this computer is right.
+    """
+
+    def __init__(self, message: str, status: int | None = None, retry: bool = False):
         super().__init__(message)
         self.status = status
+        self.retry = retry
 
 
 class WebClientConflict(WebClientError):
@@ -182,9 +187,9 @@ class WebClient:
                     status = response.status
         except urllib.error.HTTPError as e:
             with e:
-                message = self._error_message(e)
+                message, retry = self._error_message(e)
             cls = WebClientConflict if e.code == 409 else WebClientError
-            raise cls(f"HTTP {e.code}: {message}", e.code) from None
+            raise cls(f"HTTP {e.code}: {message}", e.code, retry) from None
         except urllib.error.URLError as e:
             if isinstance(e.reason, ssl.SSLCertVerificationError):
                 raise WebClientError(
@@ -207,16 +212,20 @@ class WebClient:
         return result
 
     @staticmethod
-    def _error_message(error: urllib.error.HTTPError) -> str:
-        """The server's ``{"error": ...}`` text, else the HTTP reason."""
+    def _error_message(error: urllib.error.HTTPError) -> tuple[str, bool]:
+        """The ``error`` text of the server, else the HTTP reason, and ``retry``."""
         try:
-            message = json.loads(error.read()).get("error")
+            answer = json.loads(error.read())
+            message, retry = answer.get("error"), answer.get("retry") is True
         except (OSError, ValueError, AttributeError, http.client.HTTPException):
-            message = None
-        return str(message) if message else str(error.reason)
+            message, retry = None, False
+        return str(message) if message else str(error.reason), retry
 
     def push(self, body: dict) -> dict:
-        """POST a push body (a write token). Returns ``{"ok": true}``."""
+        """POST a push body (a write token).
+
+        Returns ``{"ok": true, "now": <the time of the server>}``.
+        """
         return self._request("/api/v1/push", body)
 
     def data(

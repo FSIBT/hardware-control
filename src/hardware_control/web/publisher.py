@@ -32,6 +32,9 @@ KINDS = ("sampled", "state")
 MAX_BACKOFF = 300.0
 BATCH_SIZE = 500
 PRUNE_INTERVAL = 3600.0
+# Seconds a time may be ahead of the server's clock, or one interval if that is
+# longer. The server rejects a push with a later time.
+FUTURE_LIMIT = 60.0
 MAX_PENDING = 10000  # items the worker keeps in memory if the backlog fails
 _STOP = object()  # queue marker: the worker should finish
 _UNKNOWN_STATES = ("None", "nan")
@@ -162,7 +165,7 @@ class _Worker:
                 break
             now = time.monotonic()
             if self._store_pending() and now >= self.next_attempt:
-                ok, count = self._guard(self.backlog.count)
+                ok, count = self._guard(self.backlog.count, self._latest_time())
                 if ok and count > 0:
                     self._flush()
                 elif ok:
@@ -249,28 +252,56 @@ class _Worker:
             "shutdown": shutdown,
         }
 
+    def _latest_time(self) -> float:
+        """Rows with a later time wait: the clock was, or is now, wrong."""
+        return time.time() + max(FUTURE_LIMIT, self.interval)
+
+    def _drop_wrong_times(self, answer: dict) -> None:
+        """Drop rows from the future, judged by the clock of the server.
+
+        They were recorded while the clock of this computer was ahead. Without
+        this they would be sent, with the wrong time, once that time comes.
+        """
+        now = answer.get("now")
+        if not isinstance(now, int | float):
+            return
+        ok, rows = self._guard(
+            self.backlog.drop_after, now + max(FUTURE_LIMIT, self.interval)
+        )
+        if ok and rows:
+            logger.warning(
+                f"dropped {rows} rows with a time in the future, recorded while "
+                "the clock of this computer was wrong"
+            )
+
     def _flush(self) -> None:
         """Push the backlog batch by batch; on a failure back off.
 
-        A batch the server rejects with 400 will never be accepted, so it is
-        dropped and the next one is tried. Any other failure keeps the rows.
+        A batch is only dropped if the server will never accept it: a 400,
+        unless the server says that it can be accepted later, or a 413 for a
+        single row. More rows are sent in smaller batches after a 413. Any
+        other failure keeps the rows.
         """
         backlog = self.backlog
         pushed = False
         rejected = None
+        size = BATCH_SIZE
         while not self.stopping.is_set():
-            ok, batch = self._guard(backlog.take, BATCH_SIZE)
+            ok, batch = self._guard(backlog.take, size, self._latest_time())
             if not ok:
                 return
-            if not (batch.points or batch.ticks or batch.events):
+            rows = len(batch.points) + len(batch.ticks) + len(batch.events)
+            if rows == 0:
                 break
             try:
-                self.client.push(self._body(batch, shutdown=False))
+                answer = self.client.push(self._body(batch, shutdown=False))
             except WebClientError as e:
-                if e.status != 400:
+                if e.status == 413 and rows > 1:
+                    size = rows // 2
+                    continue
+                if e.status not in (400, 413) or e.retry:
                     self._failed(e)
                     return
-                rows = len(batch.points) + len(batch.ticks) + len(batch.events)
                 logger.warning(f"web server rejected {rows} rows, dropped them: {e}")
                 rejected = str(e)
             except Exception as e:  # not a request error: keep rows, back off
@@ -279,6 +310,7 @@ class _Worker:
                 return
             else:
                 pushed = True
+                self._drop_wrong_times(answer)
             if not self._guard(backlog.remove, batch)[0]:
                 return
         if pushed or rejected is not None:
@@ -310,18 +342,23 @@ class _Worker:
         """
         backlog = self.backlog
         timeout = self.client.timeout
+        size = BATCH_SIZE
         try:
             while True:
                 remaining = self.deadline - time.monotonic()
                 if remaining <= 0:
                     return
                 self.client.timeout = min(timeout, remaining)
-                batch = backlog.take(BATCH_SIZE)
+                until = self._latest_time()
+                batch = backlog.take(size, until)
                 rows = len(batch.points) + len(batch.ticks) + len(batch.events)
-                last = backlog.count() <= rows
+                last = backlog.count(until) <= rows
                 try:
                     self.client.push(self._body(batch, shutdown=last))
                 except WebClientError as e:
+                    if e.status == 413 and rows > 1:
+                        size = rows // 2
+                        continue
                     logger.warning(f"final web push failed: {e}")
                     return
                 backlog.remove(batch)

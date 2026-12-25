@@ -25,7 +25,7 @@ def test_client_push_and_data(live_server):
     url, write_token, read_token = live_server
     now = time.time()
     writer = WebClient(url + "/", write_token)  # trailing slash is stripped
-    assert writer.push(
+    answer = writer.push(
         {
             "run": "A",
             "interval": 10.0,
@@ -40,7 +40,9 @@ def test_client_push_and_data(live_server):
             ],
             "ticks": [now - 5, now],
         }
-    ) == {"ok": True}
+    )
+    assert answer["ok"] is True
+    assert answer["now"] == pytest.approx(time.time(), abs=10)
 
     reader = WebClient(url, read_token)
     result = reader.data(["B/temp", "B/ng_on"], since=now - 60)
@@ -73,9 +75,8 @@ def test_client_send_minimal(live_server):
     url, write_token, read_token = live_server
     t = time.time()
     client = WebClient(url, write_token)
-    assert client.send([("temp", t, 21.5), ("temp", t + 1, 22), ("hum", t, None)]) == {
-        "ok": True
-    }
+    answer = client.send([("temp", t, 21.5), ("temp", t + 1, 22), ("hum", t, None)])
+    assert answer["ok"] is True
     result = WebClient(url, read_token).data(["B/temp", "B/hum"], since=t - 1)
     assert result["channels"]["B/temp"]["kind"] == "sampled"
     assert result["channels"]["B/temp"]["points"] == [[t, 21.5], [t + 1, 22.0]]
@@ -461,3 +462,26 @@ def test_backlog_prune_boundary(tmp_path):
         assert b.prune(now=1000.5) == 3
     finally:
         b.close()
+
+
+def test_client_error_says_if_a_push_can_be_repeated(live_server):
+    url, write_token, _ = live_server
+    client = WebClient(url, write_token)
+    with pytest.raises(WebClientError, match="clock") as info:
+        client.send([("temp", time.time() + 3600, 1.0)])
+    assert info.value.status == 400 and info.value.retry is True
+    with pytest.raises(WebClientError) as info:
+        client.send([("bad name\n", time.time(), 1.0)])
+    assert info.value.status == 400 and info.value.retry is False
+
+
+def test_backlog_leaves_out_later_rows(backlog):
+    points = [{"channel": "a", "t": t, "v": 1.0} for t in (1.0, 2.0, 3.0)]
+    event = {"t": 3.0, "alarm": "x", "action": "triggered", "message": ""}
+    backlog.add(points, [2.0, 3.0], [event])
+    batch = backlog.take(until=2.0)
+    assert [p["t"] for p in batch.points] == [1.0, 2.0]
+    assert batch.ticks == [2.0] and batch.events == []
+    assert backlog.count(2.0) == 3 and backlog.count() == 6
+    assert backlog.drop_after(2.0) == 3
+    assert backlog.count() == 3

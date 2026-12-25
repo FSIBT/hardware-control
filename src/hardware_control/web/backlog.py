@@ -85,15 +85,18 @@ class Backlog:
                 [(e["t"], _dumps(e)) for e in events],
             )
 
-    def take(self, limit: int = 500) -> Batch:
-        """The oldest ``limit`` rows of all three tables together, by ``t``."""
+    def take(self, limit: int = 500, until: float = math.inf) -> Batch:
+        """The oldest ``limit`` rows of all three tables together, by ``t``.
+
+        Rows with a time after ``until`` are left out.
+        """
         rows = self._conn.execute(
             "SELECT kind, id, t, data FROM ("
             " SELECT 0 AS kind, id, t, data FROM points"
             " UNION ALL SELECT 1, id, t, NULL FROM ticks"
             " UNION ALL SELECT 2, id, t, data FROM events"
-            ") ORDER BY t, kind, id LIMIT ?",
-            (limit,),
+            ") WHERE t <= ? ORDER BY t, kind, id LIMIT ?",
+            (until, limit),
         ).fetchall()
         batch = Batch()
         for kind, row_id, t, data in rows:
@@ -119,11 +122,22 @@ class Backlog:
                     f"DELETE FROM {table} WHERE id = ?", [(i,) for i in ids]
                 )
 
-    def count(self) -> int:
+    def count(self, until: float = math.inf) -> int:
+        """How many rows are waiting, without those with a time after ``until``."""
         return sum(
-            self._conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            self._conn.execute(
+                f"SELECT COUNT(*) FROM {table} WHERE t <= ?", (until,)
+            ).fetchone()[0]
             for table in TABLES
         )
+
+    def drop_after(self, t: float) -> int:
+        """Delete the rows with a time after ``t``; returns how many."""
+        with self._conn:
+            return sum(
+                self._conn.execute(f"DELETE FROM {table} WHERE t > ?", (t,)).rowcount
+                for table in TABLES
+            )
 
     def prune(self, now: float) -> int:
         """Delete rows older than ``max_age``; returns how many."""

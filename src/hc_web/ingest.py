@@ -18,11 +18,15 @@ CHUNK_SIZE = 5000  # points stored in one transaction
 
 
 class PushError(Exception):
-    """A rejected push. ``status`` is the HTTP status code."""
+    """A rejected push. ``status`` is the HTTP status code.
 
-    def __init__(self, status: int, message: str):
+    ``retry`` tells the client that the same push can be accepted later.
+    """
+
+    def __init__(self, status: int, message: str, retry: bool = False):
         super().__init__(message)
         self.status = status
+        self.retry = retry
         self.message = message
 
 
@@ -67,10 +71,12 @@ def _check_not_future(now: float, limit: float, groups: list) -> None:
     for what, times in groups:
         ahead = max((t - now for t in times), default=0.0)
         if ahead > limit:
-            raise _bad(
+            raise PushError(
+                400,
                 f"{what} is {ahead:.0f} s ahead of the server's clock (at most "
                 f"{limit:.0f} s are accepted); check the clock of the sending "
-                "computer"
+                "computer",
+                retry=True,
             )
 
 

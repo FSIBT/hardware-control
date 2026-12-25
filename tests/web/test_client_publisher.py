@@ -575,6 +575,147 @@ def test_rejected_400_batch_is_dropped(
     assert wait_until(lambda: pub.status[0] == "connected")
 
 
+def add_points(pub, times, value=1.0):
+    backlog = Backlog(pub.backlog)
+    backlog.add([{"channel": "psu_V", "t": t, "v": value} for t in times], [], [])
+    backlog.close()
+
+
+def test_rows_are_kept_while_the_server_rejects_the_clock(
+    app, live_server, make_publisher, monkeypatch
+):
+    url, write_token, _ = live_server
+    pub = make_publisher(url, write_token, interval=0.1)
+    pub.publish("psu", "V")
+    app.values = {("psu", "V"): 1.0}
+    original = pub.client.push
+    ahead = [3600.0]
+
+    def push(body):  # as if the clock of this computer were ahead
+        return original({**body, "sent_at": body["sent_at"] + ahead[0]})
+
+    monkeypatch.setattr(pub.client, "push", push)
+    start_manual(pub)
+    tick(pub)
+    assert wait_until(lambda: pub.status[0] == "error")
+    assert "clock" in pub.status[2]
+    assert len(backlog_rows(pub.backlog)[0]) == 1
+    ahead[0] = 0.0
+    tick(pub)
+    assert wait_until(lambda: pub.status[0] == "connected" and pub.status[1] == 0)
+    web = reader(live_server)
+    assert len(web.data(["B/psu_V"], 0)["channels"]["B/psu_V"]["points"]) == 2
+
+
+def test_rows_from_the_future_do_not_block_the_others(
+    app, live_server, make_publisher, caplog
+):
+    url, write_token, _ = live_server
+    pub = make_publisher(url, write_token)
+    pub.publish("psu", "V")
+    app.values = {("psu", "V"): 2.0}
+    add_points(pub, [time.time() + 3600, time.time() + 7200])
+    with caplog.at_level(logging.WARNING, logger=publisher_module.__name__):
+        start_manual(pub)
+        tick(pub)
+        assert wait_until(lambda: pub.status[0] == "connected" and pub.status[1] == 0)
+    assert backlog_rows(pub.backlog) == ([], [], [])
+    assert last_values(reader(live_server)) == {"psu_V": 2.0}
+    assert any("dropped 2 rows" in r.getMessage() for r in caplog.records)
+
+
+def test_rows_from_the_future_are_kept_without_the_time_of_the_server(
+    app, live_server, make_publisher, monkeypatch
+):
+    """This computer may have started with an old date: do not trust its clock."""
+    url, write_token, _ = live_server
+    pub = make_publisher(url, write_token)
+    pub.publish("psu", "V")
+    app.values = {("psu", "V"): 2.0}
+    add_points(pub, [time.time() + 3600])
+    original = pub.client.push
+
+    def push(body):
+        original(body)
+        return {"ok": True}
+
+    monkeypatch.setattr(pub.client, "push", push)
+    start_manual(pub)
+    tick(pub)
+    assert wait_until(lambda: pub.status[0] == "connected")
+    pub.stop()
+    assert len(backlog_rows(pub.backlog)[0]) == 1
+
+
+def too_large(limit, seen):
+    """A push that answers 413 for more than ``limit`` points."""
+
+    def push(body):
+        rows = [p["t"] for p in body["points"]]
+        if len(rows) > limit:
+            raise WebClientError("HTTP 413: too large", 413)
+        seen.extend(rows)
+        return {"ok": True, "now": time.time()}
+
+    return push
+
+
+def test_a_batch_that_is_too_large_is_split(app, make_publisher, monkeypatch):
+    pub = make_publisher("http://localhost:1", "1.x")
+    pub.publish("psu", "V")
+    app.values = {("psu", "V"): 2.0}
+    start = time.time() - 100
+    times = [start + i for i in range(20)]
+    add_points(pub, times)
+    seen = []
+    monkeypatch.setattr(pub.client, "push", too_large(3, seen))
+    start_manual(pub)
+    tick(pub)
+    assert wait_until(lambda: pub.status[0] == "connected" and pub.status[1] == 0)
+    assert seen[:20] == times and len(seen) == 21
+
+
+def test_final_push_splits_a_batch_that_is_too_large(app, make_publisher, monkeypatch):
+    pub = make_publisher("http://localhost:1", "1.x")
+    pub.publish("psu", "V")
+    app.values = {("psu", "V"): 2.0}
+    times = [time.time() - 100 + i for i in range(20)]
+    add_points(pub, times)
+    seen = []
+    monkeypatch.setattr(pub.client, "push", too_large(3, seen))
+    start_manual(pub)
+    pub.stop()
+    assert wait_until(lambda: backlog_rows(pub.backlog) == ([], [], []))
+    assert seen[:20] == times
+
+
+def test_only_a_single_row_that_is_too_large_is_dropped(
+    app, make_publisher, monkeypatch, caplog
+):
+    pub = make_publisher("http://localhost:1", "1.x")
+    pub.publish("psu", "V")
+    app.values = {("psu", "V"): 2.0}
+    start = time.time() - 100
+    add_points(pub, [start, start + 2])
+    add_points(pub, [start + 1], value="x" * 100)
+    seen = []
+
+    def push(body):
+        if any(p["v"] == "x" * 100 for p in body["points"]):
+            raise WebClientError("HTTP 413: too large", 413)
+        seen.extend(p["t"] for p in body["points"])
+        return {"ok": True, "now": time.time()}
+
+    monkeypatch.setattr(pub.client, "push", push)
+    with caplog.at_level(logging.WARNING, logger=publisher_module.__name__):
+        start_manual(pub)
+        tick(pub)
+        assert wait_until(lambda: len(seen) == 3)
+        assert wait_until(lambda: pub.status[0] == "error" and pub.status[1] == 0)
+    assert seen[:2] == [start, start + 2]
+    assert any("rejected 1 rows" in r.getMessage() for r in caplog.records)
+
+
 def test_unauthorized_keeps_backlog(app, live_server, make_publisher):
     url, _write_token, _ = live_server
     pub = make_publisher(url, "not-a-token", interval=60)
