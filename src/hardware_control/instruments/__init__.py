@@ -41,6 +41,7 @@ if sys.version_info >= (3, 15):
     from .rigol import Rigol_DS1000Z
     from .siglent import Siglent_SDG
     from .srs import SRS_DG535
+    from .srs import SRS_DG645
     from .srs import SRS_CIS200
     from .tdkl import TDKL_GenH
     from .lakeshore import Lakeshore_224

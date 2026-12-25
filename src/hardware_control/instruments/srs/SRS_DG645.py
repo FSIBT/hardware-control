@@ -1,6 +1,5 @@
 """
-.. image:: /images/DG535.jpg
-  :height: 200
+Stanford Research Systems DG645 delay generator.
 
 """
 
@@ -15,46 +14,37 @@ logger = logging.getLogger(__name__)
 class SRS_DG645(Instrument):
     """Stanford Research Systems DG645 instrument class.
 
-    The instrument uses GPIB (tested with a NI-GPIB-usb adapter) and
-    is controlled using the pyvisa library. The `DelayGenerator` control
-    implements most of the device's features.
+    Manual: https://www.thinksrs.com/downloads/pdfs/manuals/DG645m.pdf
 
     PARAMETERS
-        * TRIGGER_MODE (*INTERNAL*, *EXTERNAL*, *SINGLE*, *BURST*)
-            * Trigger mode.
-        * TRIGGER_EDGE (*POS*, *NEG*)
-            * Trigger edge – either falling (POS) or rising (NEG).
+        * TRIGGER_SOURCE (*INTERNAL*, *EXTERNAL_RISING*, *EXTERNAL_FALLING*, *SINGLE_EXTERNAL_RISING*, *SINGLE_EXTERNAL_FALLING*, *SINGLE*, *LINE*)
+            * Trigger source.
         * TRIGGER_LEVEL (*float*)
-            * External trigger voltage.
-        * TRIGGER_PERIOD (*int*)
-            * Period (in milliseconds) of one trigger in a burst (between 2 and 37266).
-        * INTERNAL_TRIGGER_RATE (*int*)
-            * Trigger frequency (in Hz) while in internal trigger mode. Only available in Internal mode.
-        * BURST_TRIGGER_RATE (*int*)
-            * Trigger frequency (in Hz) while in burst trigger mode. Only available in Burst mode.
-        * PULSES_PER_BURST (*int*)
-            * Number of pulses in a burst (between 2 and 32766).
-        * CH<X>_OUTPUT_MODE (*TTL*, *NIM*, *ECL*, *VAR*)
-            * Channel 'X' output mode (transistor-transistor logic, nuclear instrument modules, emitter-coupled logic, or variable)
-        * CH<X>_OUTPUT_OFFSET (*float*)
-            * Voltage output offset of channel 'X'. Only available in variable output mode.
-        * CH<X>_OUTPUT_AMPLITUDE (*float*)
-            * Voltage output amplitude of channel 'X'. Only available in variable output mode.
-        * CH<X>_DELAY (*float*)
-            * Delay time (in seconds) of channel 'X' with respect to another channel (see 'CH<X>_RELATIVE_TO').
-        * CH<X>_RELATIVE_TO (*'T0'*, *'A'*, *'B'*, *'C'*, *'D'*)
-            * Channel with respect to which the delay on channel 'X' is applied (see 'CH<X>_DELAY').
-        * CH<X>_TRIGGER_IMPEDANCE (*50-OHMS*, *HI-Z*)
-            * Trigger input impedance of channel 'X'.
+            * Level for external triggers in V.
+        * INTERNAL_TRIGGER_RATE (*float*)
+            * Rate of the internal trigger in Hz.
+        * BURST_COUNT (*int*)
+            * Number of pulses in a burst.
+        * BURST_DELAY (*float*)
+            * Delay of the burst in s.
+        * BURST_PERIOD (*float*)
+            * Time between the pulses of a burst in s.
+        * CH<X>_OUTPUT_OFFSET, CH<X>_OUTPUT_AMPLITUDE (*float*)
+            * Level of output 'X' (AB, CD, EF or GH) in V.
+        * CH<X>_OUTPUT_POLARITY (*0*, *1*)
+            * Polarity of output 'X': 1 is positive.
+        * CH<X>_RELATIVE
+            * Channel that the delay of 'X' (T0, T1 or A to H) refers to. To set
+              it, give the number of that channel and the delay in s, e.g. "0,1e-6".
 
     COMMANDS
         * SINGLE_TRIGGER
-            * Set the instrument to trigger once.
+            * Set the trigger source to single shot, which triggers once.
     """
 
     _CHANNEL_NAMES_B = {
         "T0": "0",
-        "AB": "2",
+        "AB": "1",
         "CD": "2",
         "EF": "3",
         "GH": "4",
@@ -91,24 +81,26 @@ class SRS_DG645(Instrument):
         self.startup_delay = 3.0
         self._termination = "\r\n"
 
-        self.check_connection_commands = ["*IDN?", "TSRC 5"]
+        self.check_connection_commands = ["*IDN?"]
 
         self.add_command("SINGLE_TRIGGER", "TSRC 5")
         self.add_parameter(
             "TRIGGER_SOURCE",
             read_command="TSRC?",
             set_command="TSRC {}",
-            dummy_return="BURST",
+            dummy_return="INTERNAL",
         )
         trigger_source = {
             "INTERNAL": "0",
             "EXTERNAL_RISING": "1",
             "EXTERNAL_FALLING": "2",
+            "SINGLE_EXTERNAL_RISING": "3",
+            "SINGLE_EXTERNAL_FALLING": "4",
             "SINGLE": "5",
             "LINE": "6",
         }
 
-        self.add_lookup("TRIGGER_SOUCE", {**trigger_source})
+        self.add_lookup("TRIGGER_SOURCE", trigger_source)
 
         self.add_parameter(
             "TRIGGER_LEVEL",
@@ -119,7 +111,7 @@ class SRS_DG645(Instrument):
 
         self.add_parameter(
             "INTERNAL_TRIGGER_RATE",
-            read_command="TRAT? 0",
+            read_command="TRAT?",
             set_command="TRAT {}",
             dummy_return="3.0",
         )
@@ -149,13 +141,6 @@ class SRS_DG645(Instrument):
             if inst_ch_name in ["T0", "T1"]:
                 continue
             self.add_parameter(
-                f"CH{inst_ch_name}_OUTPUT_MODE",
-                read_command=f"OM {channel}",
-                set_command=f"OM {channel},{{}}",
-                dummy_return="VAR",
-            )
-
-            self.add_parameter(
                 f"CH{inst_ch_name}_OUTPUT_OFFSET",
                 read_command=f"LOFF? {channel}",
                 set_command=f"LOFF {channel},{{}}",
@@ -172,15 +157,11 @@ class SRS_DG645(Instrument):
                 f"CH{inst_ch_name}_OUTPUT_POLARITY",
                 read_command=f"LPOL? {channel}",
                 set_command=f"LPOL {channel},{{}}",
-                dummy_return="0.2",
+                dummy_return="1",
             )
 
         for inst_ch_name, channel in self._CHANNEL_NAMES_C.items():
-            # DELAY and RELATIVE_TO parameters both return values of the format
-            # {'relative channel'},{'delay time'}. A post-hook is added to both
-            # parameters in order to only read out the delay time for the DELAY
-            # parameter and the relative channel for the RELATIVE_TO parameter
-
+            # the reply is 'relative channel','delay'; only return the channel
             self.add_parameter(
                 f"CH{inst_ch_name}_RELATIVE",
                 read_command=f"DLAY? {channel}",
@@ -192,10 +173,9 @@ class SRS_DG645(Instrument):
                 dummy_return="T0",
             )
 
-    def try_connect(self):
-        """Need to clear the buffer every time we start the instrument."""
-        super().try_connect()
-        self.device.write("*CLS")
+    def on_connect(self):
+        """Clear the status every time we connect to the instrument."""
+        self.write("*CLS")
 
     def numeric_to_alpha(self, value):
         inverse_CHANNEL_NAMES = {b: a for a, b in self._CHANNEL_NAMES_C.items()}

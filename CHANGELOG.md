@@ -186,6 +186,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `KeysightPowerSupply`: `channels` such as `[1, 3]` show these channels instead
   of the first two, and a `persona` other than "3631A" shows a button for each
   channel (not tested on hardware)
+- `SRS_DG645`: the driver could never connect, and its connection check would have
+  triggered the DG645 each time. AB and CD used the same output, and
+  `TRIGGER_SOURCE` now takes names such as "INTERNAL". The driver is now part of
+  `hardware_control.instruments`. Removed `CH<X>_OUTPUT_MODE`, which the DG645
+  does not have (not tested on hardware)
 
 ## [4.1.2] 2026-11-01
 
