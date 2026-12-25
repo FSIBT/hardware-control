@@ -11,6 +11,7 @@ How To
    virtual_instruments.md
    remote_access
    web_monitor
+   migration_guide_5_0.md
    migration_guide_4_2.md
    migration_guide.md
 

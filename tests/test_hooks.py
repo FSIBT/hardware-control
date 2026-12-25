@@ -1,5 +1,7 @@
 """Test internal hooks"""
 
+import pytest
+
 import hardware_control as hc
 
 
@@ -50,7 +52,10 @@ class TestSimpleHooks:
 
         assert func("True") == "1"
         assert func("False") == "0"
-        assert func("garbage") == "0"
+        assert func(True) == "1"
+        assert func("OFF") == "0"
+        with pytest.raises(ValueError):
+            func("garbage")
 
     def test_format_float(self):
         func = hc.hooks.format_float(".1E")
@@ -62,8 +67,9 @@ class TestSimpleHooks:
     def test_format_int(self):
         func = hc.hooks.format_int
 
-        assert func("1.0") == "1"
-        assert func("1.7") == "1"
+        assert func("1.0") == 1
+        assert func("1.7") == 1
+        assert isinstance(func(1.7), int)
 
     def test_last_n_values_converter(self):
         func = hc.hooks.last_n_values_converter(3)
@@ -77,8 +83,8 @@ class TestSimpleHooks:
     def test_make_negative(self):
         func = hc.hooks.make_negative
 
-        assert func("1") == "-1.0"
-        assert func("-1") == "1.0"
+        assert func("1") == -1.0
+        assert func(-1) == 1.0
 
     def test_max_len(self):
         func = hc.hooks.max_len_converter(5)
@@ -94,8 +100,8 @@ class TestSimpleHooks:
     def test_scaling_converter(self):
         func = hc.hooks.scaling_converter(2)
 
-        assert func("1") == "2.0"
-        assert func("1.5") == "3.0"
+        assert func("1") == 2.0
+        assert func(1.5) == 3.0
 
     def test_substring_hook(self):
         func = hc.hooks.substring_hook(2, 5)
@@ -262,7 +268,7 @@ class TestHookCombinations:
 
         result = hc.hooks.call_hooks([hook1, hook2], "10")
         # 10 + 5 = 15, then 15 * 2 = 30
-        assert result == "30.0"
+        assert result == 30.0
 
     def test_hook_chain_with_formatter(self):
         """Test hook chain ending with formatter."""
@@ -356,7 +362,7 @@ class TestHookCombinations:
 
         result = hc.hooks.call_hooks([hook1, hook2], "5")
         # 5 -> -5.0, then -5.0 * 2 = -10.0
-        assert result == "-10.0"
+        assert result == -10.0
 
     def test_empty_hook_list(self):
         """Test that empty hook list returns value unchanged."""
@@ -398,8 +404,8 @@ class TestHookCombinations:
         hook2 = hc.hooks.format_int
 
         result = hc.hooks.call_hooks([hook1, hook2], "10.2")
-        # 10.2 + 5.7 = 15.9, format_int -> "15"
-        assert result == "15"
+        # 10.2 + 5.7 = 15.9, format_int -> 15
+        assert result == 15
 
 
 def test_ramp_waits_for_the_first_value():

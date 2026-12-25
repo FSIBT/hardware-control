@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking changes
+- The hooks `make_negative` and `scaling_converter` return a float and
+  `format_int` an int, instead of text
+- `format_bool` raises an error for a value that is neither on nor off. Before,
+  everything except the text "True" switched off, also "ON"
+
+### Added
+- `Instrument.add_parameter()` has the new options `type`, `unit`, `minimum`,
+  `maximum`, `choices`, and `restore`. Values are converted to the type, and a
+  value that is not allowed is rejected with an error in the log before
+  anything is sent to the instrument
+- `add_lookup()` of a parameter with the type `str` also sets its choices
+- The hooks `format_bool`, `create_converter`, and `expected_input_validator`
+  accept text and other types, e.g. both `True` and "True"
+
 ## [4.2.0] 2026-12-25
 
 ### Breaking changes

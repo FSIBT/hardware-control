@@ -232,6 +232,11 @@ class TPI(Instrument):
 
     def set_value(self, parameter: str, value) -> None:
         if parameter in self.set_commands:
+            try:
+                value = self.descriptions[parameter].check(value)
+            except ValueError as e:
+                logger.error(f"{self.name}: {parameter} was not set: {e}")
+                return
             if parameter in self.pre_hooks:
                 hooks = self.pre_hooks[parameter]
                 value = call_hooks(hooks, value)

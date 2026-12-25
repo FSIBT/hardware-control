@@ -1,4 +1,5 @@
 from collections.abc import Callable, Iterable
+from dataclasses import replace
 from functools import wraps
 import json
 import logging
@@ -12,6 +13,7 @@ from pyvisa.constants import StopBits
 from pymodbus.client import ModbusTcpClient as ModbusClient
 
 from .hooks import create_converter, call_hooks
+from .parameter import Parameter
 from .error_handling import (
     handle_connection_error,
     handle_communication_error,
@@ -156,6 +158,11 @@ class Instrument:
 
         self.dummy_returns = {}
 
+        # type, unit, limits, and choices of all parameters
+        self.descriptions: dict[str, Parameter] = {}
+        # parameters with a value of the wrong type, to log this only once
+        self._wrong_type = set()
+
         self.pre_hooks = {}
         self.post_hooks = {}
 
@@ -229,6 +236,12 @@ class Instrument:
         pre_hooks: list | None = None,
         post_hooks: list | None = None,
         dummy_return: Any | None = None,
+        type: Any = None,  # noqa: A002
+        unit: str = "",
+        minimum: float | None = None,
+        maximum: float | None = None,
+        choices: Iterable | None = None,
+        restore: bool = False,
     ) -> None:
         """Add a new parameter to the instrument.
 
@@ -251,6 +264,21 @@ class Instrument:
         dummy_return
            A value or a user-defined function that will be returned in dummy mode.
            These can easily be overwritten in an app in order to be customized.
+        type
+           The type of the value: float, int, bool, str, dict, or numpy.ndarray.
+           A value that was read is converted to it after the post hooks. A
+           value to set is converted before the pre hooks. Without a type the
+           value is passed on as it is.
+        unit
+           The unit of the value, e.g. "V"
+        minimum, maximum
+           The smallest and the largest value that can be set, in the unit of
+           this driver. Other values are rejected with an error in the log.
+        choices
+           The values that can be set, others are rejected
+        restore
+           If the App can set the last value again after a crash of the
+           program. Don't use this for parameters that turn something on.
         """
         if parameter in ["ONLINE", "IGNORE"]:
             logger.error(
@@ -277,6 +305,13 @@ class Instrument:
                 )
                 return
             self.read_commands[parameter] = read_command
+
+        try:
+            description = Parameter(type, unit, minimum, maximum, choices, restore)
+        except ValueError as e:
+            logger.error(f"Parameter '{parameter}' in instrument {self.name}: {e}")
+            description = Parameter()
+        self.descriptions[parameter] = description
 
         if set_command is not None:
             if parameter in self.set_commands:
@@ -353,6 +388,13 @@ class Instrument:
         inverse_lookuptable = {b: a for a, b in lookuptable.items()}
         self.add_post_hook(parameter, create_converter(inverse_lookuptable))
 
+        # the lookup table knows what can be set
+        description = self.descriptions.get(parameter)
+        if description and description.type is str and not description.choices:
+            self.descriptions[parameter] = replace(
+                description, choices=tuple(lookuptable)
+            )
+
     def list_parameters(self) -> tuple[list[str], list[str], list[str]]:
         """List all instrument commands, parameter read_commands, and parameter set_commands.
 
@@ -404,6 +446,24 @@ class Instrument:
                 hooks = self.post_hooks[parameter]
                 value = call_hooks(hooks, value)
 
+        return self._convert(parameter, value)
+
+    def _convert(self, parameter: str, value: Any) -> Any:
+        """Convert a value to the type of the parameter.
+
+        If this is not possible the value is None, which means unknown. This is
+        logged once, until there is a correct value again.
+        """
+        if value is None or parameter not in self.descriptions:
+            return value
+        try:
+            value = self.descriptions[parameter].convert(value)
+        except (ValueError, TypeError) as e:
+            if parameter not in self._wrong_type:
+                logger.error(f"{self.name}: wrong value for {parameter}: {e}")
+                self._wrong_type.add(parameter)
+            return None
+        self._wrong_type.discard(parameter)
         return value
 
     def __getitem__(self, parameter: str):
@@ -447,8 +507,17 @@ class Instrument:
         )
 
     def set_value(self, parameter: str, value) -> None:
-        """Call all of an instrument parameter's pre-hooks, then set the value of the parameter."""
+        """Set a parameter.
+
+        The value is converted to the type of the parameter and compared with
+        its limits and choices. Then all pre-hooks of the parameter are called.
+        """
         if parameter in self.set_commands:
+            try:
+                value = self.descriptions[parameter].check(value)
+            except ValueError as e:
+                logger.error(f"{self.name}: {parameter} was not set: {e}")
+                return
             if parameter in self.pre_hooks:
                 hooks = self.pre_hooks[parameter]
                 value = call_hooks(hooks, value)

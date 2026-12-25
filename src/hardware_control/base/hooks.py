@@ -22,14 +22,17 @@ Example
 from collections.abc import Callable
 import logging
 import math
+from typing import Any
 
 import numpy as np
 from PyQt6.QtCore import QObject, QTimer
 
+from .parameter import to_bool, to_int
+
 logger = logging.getLogger(__name__)
 
 
-def call_hooks(hooks_list: list[Callable], value: str) -> str | None:
+def call_hooks(hooks_list: list[Callable], value: Any) -> Any:
     """Call a list of functions and return the final value.
 
     See :func:`call_hooks_traced` for details.
@@ -38,8 +41,8 @@ def call_hooks(hooks_list: list[Callable], value: str) -> str | None:
 
 
 def call_hooks_traced(
-    hooks_list: list[Callable], value: str
-) -> tuple[str | None, Callable | None]:
+    hooks_list: list[Callable], value: Any
+) -> tuple[Any, Callable | None]:
     """Call a list of functions and report which one stopped the value.
 
     If any of the functions returns None, the final value will be
@@ -68,7 +71,8 @@ def call_hooks_traced(
     The final value and the hook that returned None. Both are None if
     the value was already None, and the hook is None if all hooks passed.
     """
-    if value is None or value == "None":
+    # an array cannot be compared with a text
+    if value is None or (isinstance(value, str) and value == "None"):
         return None, None
 
     for hook in hooks_list:
@@ -98,21 +102,32 @@ def add_offset(offset):
 def create_converter(lookuptable: dict) -> Callable:
     """Replaces the parameter value with one stored in a dictionary.
 
-    The dictionary consists of "old value":"new value" pairs.
+    The dictionary consists of "old value":"new value" pairs. The type of the
+    old value does not matter: True and "True" are the same, and so are 5 and "5".
     """
+    by_text = {str(old): new for old, new in lookuptable.items()}
 
-    def converter(value: str):
-        if value not in lookuptable:
+    def converter(value: Any):
+        text = str(value)
+        if isinstance(value, float) and value.is_integer() and text not in by_text:
+            text = str(int(value))
+        if text not in by_text:
             logger.error(f"Value '{value}' not in lookuptable '{lookuptable}'")
             return None
-        return lookuptable[value]
+        return by_text[text]
 
     return converter
 
 
-def format_bool(value: str) -> str:
-    """Convert True/False string to 1/0."""
-    return str(int(value == "True"))
+def format_bool(value: Any) -> str:
+    """Convert True/False to 1/0; also accepts texts such as "True" and "ON".
+
+    Raises
+    ------
+    ValueError
+        If it is not clear what the value means
+    """
+    return str(int(to_bool(value)))
 
 
 def format_float(format_type=".17", as_string=True):
@@ -127,9 +142,12 @@ def format_float(format_type=".17", as_string=True):
     return converter
 
 
-def format_int(value: str) -> str:
-    """Convert value to int."""
-    return f"{int(float(value))}"
+def format_int(value: Any) -> int:
+    """Convert value to int; digits after the decimal point are cut off."""
+    try:
+        return to_int(value)
+    except ValueError:
+        return int(float(value))
 
 
 def last_n_values_converter(num_of_values: int) -> Callable:
@@ -145,9 +163,9 @@ def last_n_values_converter(num_of_values: int) -> Callable:
     return converter
 
 
-def make_negative(value: str) -> str:
+def make_negative(value: Any) -> float:
     """Convert to float and multiple by -1."""
-    return f"{-1 * float(value)}"
+    return -1 * float(value)
 
 
 def max_len_converter(max_length: int) -> Callable:
@@ -165,7 +183,7 @@ def scaling_converter(scale_val):
     """Convert `value` to float and scale by `scale_val`."""
 
     def converter(value):
-        return str(float(value) * scale_val)
+        return float(value) * scale_val
 
     return converter
 
@@ -208,15 +226,20 @@ def splitter(idx_lst: list, delimiter: str = ","):
 
 # Validators
 def expected_input_validator(types: list, default_val=None):
-    """Ensures `value` is in a specified list, returns a default if this is not the case."""
+    """Ensures `value` is in a specified list, returns a default if this is not the case.
+
+    The type does not matter: 5 is accepted if the list has "5".
+    """
+    texts = [str(entry) for entry in types]
 
     def validator(value):
-        if (value not in types) and (default_val is not None):
+        is_expected = str(value) in texts
+        if not is_expected and default_val is not None:
             logger.info(
                 f"Unfamiliar with input '{value}'. Using '{default_val}' instead."
             )
             return default_val
-        if value not in types:
+        if not is_expected:
             logger.error(f"Input value of '{value}' is invalid.")
             return
         return value
