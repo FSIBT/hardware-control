@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.2.0] 2026-12-25
+
 ### Breaking changes
 - Remote access is now off by default. `hc-query` and other clients get an
   error, also for reads, until it is turned on in the App with the new menu
