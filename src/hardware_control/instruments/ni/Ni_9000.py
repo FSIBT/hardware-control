@@ -45,8 +45,9 @@ class Ni_9000(Instrument):
             * Maximum analog voltage for channel 'X'.
         * CH<X>_V_MIN (*float*)
             * Minimum analog voltage for channel 'X'.
-        * CH<X>_TERMINAL_CONFIG (*DIFF*, *NRSE*, *RSE*)
+        * CH<X>_TERMINAL_CONFIG (*DEFAULT*, *DIFF*, *NRSE*, *RSE*)
             * Method of determining electrical potential differences for channel 'X'.
+              DEFAULT is the default of the module.
         * CH<X>_ANALOG (*float*)
             * Analog input/output value for channel 'X'.
         * CH<X>_DIGITAL (*bool*)
@@ -80,6 +81,7 @@ class Ni_9000(Instrument):
 
         # Dictionaries for storing parameter values for each channel
         self.term_config_modes = {
+            "DEFAULT": TerminalConfiguration.DEFAULT,
             "DIFF": TerminalConfiguration.DIFF,
             "NRSE": TerminalConfiguration.NRSE,
             "RSE": TerminalConfiguration.RSE,
@@ -119,10 +121,10 @@ class Ni_9000(Instrument):
             f"CH{channel_string}_TERMINAL_CONFIG",
             read_command=self._read_term_config(channel_string),
             set_command=self._set_term_config(channel_string),
-            dummy_return="DIFF",
+            dummy_return="DEFAULT",
         )
 
-        self.channel_term_configs[channel_string] = "DIFF"
+        self.channel_term_configs[channel_string] = "DEFAULT"
 
         if signal_type == "a":
             if channel[0] == "i":
@@ -179,10 +181,10 @@ class Ni_9000(Instrument):
         self.V_mins[channel_string] = float(value)
 
     def _read_V_max(self, channel_string):
-        return self.V_maxs[channel_string]
+        return self.V_maxs.get(channel_string, 10.0)
 
     def _read_V_min(self, channel_string):
-        return self.V_mins[channel_string]
+        return self.V_mins.get(channel_string, -10.0)
 
     def _read_term_config(self, channel_string):
         def _read_term_config_value():
@@ -192,6 +194,12 @@ class Ni_9000(Instrument):
 
     def _set_term_config(self, channel_string):
         def _set_term_config_value(value):
+            if value not in self.term_config_modes:
+                logger.error(
+                    f"{self.name}: unknown terminal configuration '{value}', "
+                    f"use one of {list(self.term_config_modes)}."
+                )
+                return
             self.channel_term_configs[channel_string] = value
 
         return _set_term_config_value
@@ -220,9 +228,10 @@ class Ni_9000(Instrument):
             return True
 
     def _analog_write(self, channel_string, value):
+        value = float(value)
         with nidaqmx.Task() as task:
-            channel_min = self.V_mins.get(channel_string, -10)
-            channel_max = self.V_maxes.get(channel_string, 10)
+            channel_min = self._read_V_min(channel_string)
+            channel_max = self._read_V_max(channel_string)
 
             task.ao_channels.add_ao_voltage_chan(
                 f"{self.connection_addr}{channel_string}",
@@ -236,47 +245,41 @@ class Ni_9000(Instrument):
 
     def _analog_read(self, channel_string):
         with nidaqmx.Task() as task:
-            if channel_string in self.term_config_modes:
-                config_mode = self.term_config_modes[
+            task.ai_channels.add_ai_voltage_chan(
+                f"{self.connection_addr}{channel_string}",
+                terminal_config=self.term_config_modes[
                     self.channel_term_configs[channel_string]
-                ]
-                task.ai_channels.add_ai_voltage_chan(
-                    physical_channel=f"{self.connection_addr}{channel_string}",
-                    terminal_config=config_mode,
-                )
-            else:
-                task.ai_channels.add_ai_voltage_chan(
-                    f"{self.connection_addr}{channel_string}"
-                )
+                ],
+            )
             value = str(task.read())
 
         return value
 
     def _digital_write(self, channel_string, value):
+        text = str(value).strip().casefold()
+        if text not in ("true", "1", "false", "0"):
+            logger.error(f"{self.name}: '{value}' is not a digital value.")
+            return
         with nidaqmx.Task() as task:
-            task.ao_channels.add_do_chan(f"{self.connection_addr}{channel_string}")
-            task.write(value)
+            task.do_channels.add_do_chan(f"{self.connection_addr}{channel_string}")
+            task.write(text in ("true", "1"))
             time.sleep(0.010)
             task.is_task_done()
 
     def _digital_read(self, channel_string):
         with nidaqmx.Task() as task:
-            task.ai_channels.add_di_chan(f"{self.connection_addr}{channel_string}")
+            task.di_channels.add_di_chan(f"{self.connection_addr}{channel_string}")
             value = str(task.read())
 
         return value
 
     def _display_configuration(self):
-        logger.info(f"--------- Configuration for {self.ID} ---------")
-        logger.info("Terminal Configurations:")
-        for key in self.term_config_modes:
-            val = self.term_config_modes[key]
-            logger.info(f"\t{key}:{val}")
-        logger.info("Minima:")
-        for key in self.term_mins:
-            val = self.term_mins[key]
-            logger.info(f"\t{key}:{val}")
-        logger.info("Maxima:")
-        for key in self.term_maxes:
-            val = self.term_maxes[key]
-            logger.info(f"\t{key}:{val}")
+        logger.info(f"--------- Configuration for {self.name} ---------")
+        for title, values in [
+            ("Terminal Configurations", self.channel_term_configs),
+            ("Minima", self.V_mins),
+            ("Maxima", self.V_maxs),
+        ]:
+            logger.info(f"{title}:")
+            for key, val in values.items():
+                logger.info(f"\t{key}:{val}")

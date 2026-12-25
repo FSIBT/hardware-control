@@ -193,6 +193,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   does not have (not tested on hardware)
 - `SRS_CIS200`: reading the initial and final mass and the scan rate sent an empty
   command. Settings without a query can now only be set (not tested on hardware)
+- `Ni_9000`: analog outputs, digital inputs and outputs, and
+  `DISPLAY_CONFIGURATION` failed with an exception, and `CH<X>_TERMINAL_CONFIG` was
+  ignored. Its default is now "DEFAULT", the setting of the module, which was in
+  effect before (not tested on hardware)
 
 ## [4.1.2] 2026-11-01
 
