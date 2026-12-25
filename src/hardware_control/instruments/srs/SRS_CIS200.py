@@ -145,15 +145,13 @@ class SRS_CIS200(Instrument):
             set_command="SC{}",
             dummy_return="1",
             type=int,
-            restore=True,
-        )  # followed by the scan times
+        )  # followed by the scan times, this starts the scans
         self.add_parameter(
             "HISTOGRAM_SCANS",
             set_command="HS{}",
             dummy_return="1",
             type=int,
-            restore=True,
-        )  # followed by the Scan times
+        )  # followed by the Scan times, this starts the scans
         self.add_parameter(
             "SINGLE_MEASUREMENT",
             set_command="MR{}",

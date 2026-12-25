@@ -425,3 +425,14 @@ class TestState:
 )
 def test_format_value(value, unit, prefix, text):
     assert format_value(value, unit, prefix) == text
+
+
+@all_widgets
+def test_a_value_that_is_not_known_anymore(app, name):
+    widget = ALL[name](app)
+    show(app, 1)
+    assert shown(widget).lower() != "unknown"
+    show(app, None)
+    assert shown(widget).lower() in ("unknown", "")
+    show(app, 1)
+    assert shown(widget).lower() not in ("unknown", "")

@@ -2,6 +2,8 @@
 
 import pytest
 
+from hardware_control.base.result import Status
+from hardware_control.base.zmq_helper import run_request
 from hardware_control.instruments.spellman import Spellman_SL
 
 from fake_device import FakeSocket, online
@@ -30,7 +32,8 @@ def test_spellman_limits(spellman, param, bad, good, expected):
 @pytest.mark.parametrize("reply", [b"\x02,1,\x03", b"\x02,2,\x03", b"\x0210,1,\x03"])
 def test_spellman_error_reply_to_a_set_is_logged(spellman, caplog, reply):
     spellman.device.default = reply
-    spellman["CH0_V_SET"] = "10"
+    result = run_request(spellman, spellman.set_value, "CH0_V_SET", 10)
+    assert result[0] is Status.FAILED
     assert "hv" in caplog.text
 
 

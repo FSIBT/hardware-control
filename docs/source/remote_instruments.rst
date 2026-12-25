@@ -41,7 +41,7 @@ The two programs can be started in any order and restarted at any time:
 
 Only one App can use the instrument. If a second one connects, the first one shows the
 instrument as offline and logs the reason. It gets the instrument back when the second
-one is closed, if the remote program uses ``keep_running=True``.
+one is closed or crashed, if the remote program uses ``keep_running=True``.
 
 Use a Token
 -----------

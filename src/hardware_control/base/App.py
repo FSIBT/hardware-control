@@ -4,6 +4,7 @@ from collections import defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from functools import wraps
+import inspect
 import itertools
 import json
 import logging
@@ -130,6 +131,22 @@ def settings_order(settings: dict) -> list[str]:
     return sorted(settings, key=rank)
 
 
+def report_unknown(f: Callable, args: tuple, kwargs: dict, message: str) -> None:
+    """Log that something does not exist, or tell the function in ``on_result``."""
+    try:
+        given = inspect.signature(f).bind_partial(*args, **kwargs).arguments
+    except TypeError:
+        given = {}
+    on_result = given.get("on_result")
+    if on_result is None:
+        logger.error(message)
+        return
+    name = given.get("parameter", given.get("command", ""))
+    value = given.get("value", list(given.get("args", ())))
+    result = Result(given["instrument"], name, value, Status.REJECTED, message)
+    given["self"]._report(result, on_result)
+
+
 def ensure_instrument_exists(f):
     """Error check to make sure that an instrument exists in the app.
 
@@ -143,9 +160,8 @@ def ensure_instrument_exists(f):
         instrument = args[1]
 
         if instrument not in self._data:
-            logger.error(
-                f"Cannot find instrument '{instrument}' in {f.__name__} in app"
-            )
+            message = f"Cannot find instrument '{instrument}' in {f.__name__} in app"
+            report_unknown(f, args, kwargs, message)
             return
 
         return f(*args, **kwargs)
@@ -168,15 +184,16 @@ def ensure_parameter_and_instrument_exists(f):
         parameter = args[2]
 
         if instrument not in self._data:
-            logger.error(
-                f"Cannot find instrument '{instrument}'  in {f.__name__} in app"
-            )
+            message = f"Cannot find instrument '{instrument}'  in {f.__name__} in app"
+            report_unknown(f, args, kwargs, message)
             return
 
         if not self.is_parameter(instrument, parameter):
-            logger.error(
-                f"Cannot find parameter/command '{parameter}' for instrument '{instrument}' in {f.__name__} in app"
+            message = (
+                f"Cannot find parameter/command '{parameter}' for instrument"
+                f" '{instrument}' in {f.__name__} in app"
             )
+            report_unknown(f, args, kwargs, message)
             return
 
         return f(*args, **kwargs)
@@ -887,20 +904,21 @@ class App(QApplication):
                 continue
 
             logger.debug("App got %s from '%s'", message, name)
-            if not isinstance(message, FromInstrument):
-                remote.handle(message)
-                continue
+            try:
+                self._handle_message(name, message)
+            except Exception:
+                # the other messages, also of other instruments, still count
+                logger.exception(f"'{name}': error while handling {message!r:.200}")
 
-            if isinstance(message, Answer):
-                self._handle_answer(message.number, message.status, message.message)
-                continue
-
-            parameter = message.parameter
-            if parameter not in self._data[name]:
-                logger.error(f"{parameter} not available for instrument {name}")
-                continue
-
-            self._handle_value(name, parameter, message.value)
+    def _handle_message(self, name: str, message: Message) -> None:
+        if not isinstance(message, FromInstrument):
+            self._remote_instruments[name].handle(message)
+        elif isinstance(message, Answer):
+            self._handle_answer(message.number, message.status, message.message)
+        elif message.parameter not in self._data[name]:
+            logger.error(f"{message.parameter} not available for instrument {name}")
+        else:
+            self._handle_value(name, message.parameter, message.value)
 
     def _check_remote_streams(self) -> None:
         """Get new data of the streams of other programs, and ask for more."""
@@ -1095,20 +1113,33 @@ class App(QApplication):
     def _store_value(self, name: str, parameter: str, value: Any) -> None:
         """Store a value: call the hooks, alarms, widgets, and functions of the user."""
         entry = self._data[name][parameter]
-        value = call_hooks(entry["post_read_hooks"], value)
-        if value is None:
-            return
+        if value is not None:  # None: the instrument sent something that is not a value
+            try:
+                value = call_hooks(entry["post_read_hooks"], value)
+            except Exception:
+                logger.exception(f"Error in a post_read hook of '{name}-{parameter}'")
+                return
+            if value is None:
+                return
         old = entry["read_value"]
         entry["read_value"] = value
 
         self.alarm_manager.process_update(name, parameter, value)
         for widget in self._existing_widgets(entry):
-            widget.hc_update()
+            self._call_widget(widget.hc_update, name, parameter)
 
         functions = self._on_change.get((name, parameter))
         if functions and is_change(old, value):
             for function in list(functions):
                 self._call_user_function(function, name, parameter, value)
+
+    @staticmethod
+    def _call_widget(function: Callable, instrument: str, parameter: str) -> None:
+        """Call a method of a widget. An error in it must not stop anything else."""
+        try:
+            function()
+        except Exception:
+            logger.exception(f"Error in a widget for '{instrument}-{parameter}'")
 
     @staticmethod
     def _call_user_function(
@@ -1189,8 +1220,9 @@ class App(QApplication):
         parameter
            The name of the parameter
         function
-           A function that takes the value. It runs in the GUI thread, so it must not
-           take long. An error in it is logged.
+           A function that takes the value. It is None if the instrument now sends
+           something that is not a value, e.g. an error message. The function runs in the
+           GUI thread, so it must not take long. An error in it is logged.
         auto_update
            Read the parameter every second, see
            :meth:`add_auto_update_instrument_parameter`
@@ -1199,7 +1231,11 @@ class App(QApplication):
         --------
         .. code-block:: python
 
-            app.on_change("gauge", "PRESSURE", lambda p: button.setEnabled(p < 1e-5))
+            def pressure_changed(p):
+                button.setEnabled(p is not None and p < 1e-5)
+
+
+            app.on_change("gauge", "PRESSURE", pressure_changed)
         """
         if "read_value" not in self._data[instrument][parameter]:
             logger.error(
@@ -1294,7 +1330,7 @@ class App(QApplication):
             for widget in self._existing_widgets(entry):
                 function = getattr(widget, method, None)
                 if callable(function):
-                    function()
+                    self._call_widget(function, instrument, name)
 
     def _show_alarm(self, alarm: Alarm) -> None:
         self._tell_widgets("update_state", alarm.instrument, alarm.parameter)
@@ -1567,7 +1603,7 @@ class App(QApplication):
         on_result
            A function that is called once with the :class:`~.base.result.Result`, for
            example that the value was rejected. Without it, a value that was not set
-           is logged as an error.
+           is logged as an error. It is no longer called after the App was closed.
         """
         self._send_set_request(
             instrument, parameter, value, priority, skip_hooks, on_result
@@ -1769,7 +1805,8 @@ class App(QApplication):
            The arguments, for a command that has some
         on_result
            A function that is called once with the :class:`~.base.result.Result`.
-           Without it, a command that was not called is logged as an error.
+           Without it, a command that was not called is logged as an error. It is no
+           longer called after the App was closed.
         """
         self._send_command_request(instrument, command, priority, args, on_result)
 
@@ -2109,11 +2146,38 @@ class App(QApplication):
                 )
             try:
                 self.zmq_ipc.send_multipart(
-                    [*client, json.dumps(response, default=to_json).encode()]
+                    [*client, self._reply_text(response).encode()]
                 )
             except zmq.ZMQError as e:
                 logger.warning(f"Cannot reply to a remote request: {e}")
         self._waiting_replies = still_waiting
+
+    @staticmethod
+    def _reply_text(response: dict) -> str:
+        """Return a response as JSON, with an error for what JSON does not know."""
+
+        def problem(content: Any) -> str | None:
+            try:
+                json.dumps(content, default=to_json)
+            except (TypeError, ValueError, RecursionError) as e:
+                return f"cannot send the value: {e}"
+            return None
+
+        if problem(response) is not None and isinstance(response.get("data"), list):
+            entries = [
+                entry
+                if (error := problem(entry)) is None
+                else {
+                    "instrument": str(entry.get("instrument")),
+                    "parameter": str(entry.get("parameter")),
+                    "error": error,
+                }
+                for entry in response["data"]
+            ]
+            response = {**response, "data": entries}
+        if (error := problem(response)) is not None:
+            response = {"status": "error", "message": error}
+        return json.dumps(response, default=to_json)
 
     @staticmethod
     def _waiting_entries(response: dict) -> list[dict]:

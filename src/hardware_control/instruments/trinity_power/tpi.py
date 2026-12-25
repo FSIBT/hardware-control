@@ -14,6 +14,7 @@ import numpy as np
 
 from ...base import Instrument, StopBits
 from ...base.hooks import call_hooks
+from ...base.result import Status
 
 logger = logging.getLogger(__name__)
 
@@ -227,7 +228,7 @@ class TPI(Instrument):
         """A reply starts with the two bytes of the command."""
         if reply[:2] == command[:2]:
             return True
-        logger.error(f"{self.name}: unexpected reply {reply} to {command}")
+        self.report_problem(f"unexpected reply {reply} to {command}")
         return False
 
     def query_serial(self, command, delay):
@@ -259,11 +260,18 @@ class TPI(Instrument):
             try:
                 value = self.descriptions[parameter].check(value)
             except ValueError as e:
-                logger.error(f"{self.name}: {parameter} was not set: {e}")
+                self.report_problem(
+                    f"{parameter} was not set: {e}", status=Status.REJECTED
+                )
                 return
             if parameter in self.pre_hooks:
-                hooks = self.pre_hooks[parameter]
-                value = call_hooks(hooks, value)
+                converted = call_hooks(self.pre_hooks[parameter], value)
+                if converted is None:
+                    self.report_problem(
+                        f"{parameter} was not set: the driver does not allow {value}",
+                        status=Status.REJECTED,
+                    )
+                value = converted
             if value is None:
                 return
 
@@ -271,6 +279,7 @@ class TPI(Instrument):
             msg = self.set_commands[parameter].command + value.tobytes()
             self._send(msg)
             return
-        logger.error(
-            f"When calling 'Instrument.set_value': '{parameter}' not available in instrument '{self.name}'"
+        self.report_problem(
+            f"When calling 'Instrument.set_value': '{parameter}' not available in instrument '{self.name}'",
+            status=Status.REJECTED,
         )

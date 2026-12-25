@@ -212,3 +212,24 @@ def test_memory_is_only_shared_if_wanted(sockets, copy_arrays):
     assert result[0] == (0 if copy_arrays else 1)
     with pytest.raises(ValueError):
         result[0] = 2
+
+
+@pytest.mark.parametrize("dtype", ["O", "(", "f8,O", "x" * 1000, "V8", "f8" + "," * 9])
+def test_strange_types_of_arrays(dtype):
+    info = msgspec.msgpack.encode((dtype, (1,), 0, 1))
+    content = msgspec.msgpack.encode(
+        {
+            "type": "value",
+            "parameter": "P",
+            "value": msgspec.msgpack.Ext(messages.EXT_ARRAY, info),
+        }
+    )
+    with pytest.raises(MessageError):
+        decode([bytes([messages.VERSION]), content, b"12345678"])
+
+
+def test_very_deep_message():
+    start = msgspec.msgpack.encode({"type": "value", "parameter": "P", "value": 0})
+    content = start[:-1] + b"\x91" * 100_000 + b"\x00"
+    with pytest.raises(MessageError):
+        decode([bytes([messages.VERSION]), content])

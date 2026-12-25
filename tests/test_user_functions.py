@@ -175,3 +175,49 @@ def test_limits(app):
     ):
         with pytest.raises(ValueError, match=reason):
             app.set_limits("PSU", name, maximum=1)
+
+
+class BadWidget:
+    def hc_update(self):
+        raise RuntimeError("bad widget")
+
+    update_state = update_description = hc_update
+
+
+def test_an_error_does_not_stop_anything_else(app, caplog):
+    calls = []
+    app.on_online("PSU", lambda: calls.append("online"))
+    app.on_change("PSU", "V_READ", calls.append)
+    app._data["PSU"]["ONLINE"]["widgets"].append(BadWidget())
+    app._data["PSU"]["V_READ"]["widgets"].append(BadWidget())
+    online(app)
+    app._handle_value("PSU", "V_READ", 5)
+    assert calls == ["online", 5]
+    assert caplog.text.count("bad widget") >= 2
+
+    app.add_hook("PSU", "ONLINE", "post_read_hooks", lambda value: 1 / 0)
+    app.add_hook("PSU", "V_READ", "post_read_hooks", lambda value: 1 / 0)
+    online(app, False)
+    online(app)
+    app._handle_value("PSU", "V_READ", 6)
+    assert calls == ["online", 5, "online"]
+    assert app.get_instrument_parameter("PSU", "V_READ") == 5
+    assert "Error in a post_read hook of 'PSU-V_READ'" in caplog.text
+
+
+def test_a_value_that_is_not_known_anymore(app):
+    calls = []
+    online(app)
+    app.on_change("PSU", "V_READ", calls.append)
+    # hooks only get values
+    app.add_hook("PSU", "V_READ", "post_read_hooks", lambda value: value + 1)
+    for value in (5, None, None, 6):
+        app._handle_value("PSU", "V_READ", value)
+    assert calls == [6, None, 7]
+    data = Dataset("test", app)
+    app.virtual_instruments = set()
+    data.track_instrument("PSU", "V_READ", auto_update=False)
+    data.update_data()
+    app._handle_value("PSU", "V_READ", None)
+    data.update_data()
+    assert data.data["PSU:V_READ"] == [7, None]

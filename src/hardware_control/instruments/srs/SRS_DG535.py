@@ -245,7 +245,7 @@ class SRS_DG535(Instrument):
         """Set the channel the delay refers to, or the delay, and keep the other."""
         reply = self.query(f"DT {channel}")
         if reply is None:
-            logger.error(f"{self.name}: delay not set, the present one is not known.")
+            self.report_problem("delay not set, the present one is not known")
             return
         present_channel, present_delay = reply.split(",")
         relative_to = present_channel if relative_to is None else relative_to

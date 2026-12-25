@@ -59,6 +59,8 @@ class Alarm:
                 f"Unknown comparator '{self.comparator}', use one of"
                 f" {', '.join(COMPARATORS)}"
             )
+        if isinstance(self.threshold, str):
+            self.threshold = float(self.threshold)
         if math.isnan(float(self.threshold)):
             raise ValueError("An alarm needs a threshold")
         Alarm._next_id += 1

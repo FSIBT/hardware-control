@@ -298,4 +298,4 @@ class Caen_RSeries(Instrument):
         """The write commands on the CAEN always send back a '#CMD:OK' that needs to be read back."""
         reply = self.query(command)
         if reply is not None and _ERROR_REPLY.search(reply):
-            logger.error(f"{self.name}: '{command}' refused, the reply was '{reply}'")
+            self.report_problem(f"'{command}' refused, the reply was '{reply}'")

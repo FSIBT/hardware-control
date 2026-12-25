@@ -137,8 +137,9 @@ class PlotBase(QWidget):
         self.backend = backend
         self.canvas = self._create_canvas(width, height)
         self.canvas.x_changed.connect(self._x_changed)
-        self.canvas.y_changed.connect(lambda: self.set_autoscale(y=False))
-        self.canvas.reset.connect(lambda: self.set_autoscale(x=True, y=True))
+        # methods and not lambdas, which would keep a plot that nobody uses anymore
+        self.canvas.y_changed.connect(self._y_changed)
+        self.canvas.reset.connect(self._reset)
         self.plot = self.canvas.widget
 
         # the thread that gets the data
@@ -276,6 +277,12 @@ class PlotBase(QWidget):
         data. This function toggles the autoscale function on and off.
         """
         self.set_autoscale(y=not self.autoscale_Y)
+
+    def _y_changed(self) -> None:
+        self.set_autoscale(y=False)
+
+    def _reset(self) -> None:
+        self.set_autoscale(x=True, y=True)
 
     def _x_changed(self) -> None:
         self.set_autoscale(x=False)

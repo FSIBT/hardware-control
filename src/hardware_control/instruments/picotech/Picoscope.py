@@ -18,6 +18,7 @@ from ..utility import simulated_waveform
 logger = logging.getLogger(__name__)
 
 from ...base.hooks import format_float
+from ...base.result import Status
 
 from picoscope.ps2000a import PS2000a
 from picoscope.ps5000a import PS5000a
@@ -25,7 +26,10 @@ from picoscope.ps6000 import PS6000
 
 
 def pico_error_check(func):
-    """Decorator to log all errors thrown by Picoscope python package."""
+    """Decorator to log all errors thrown by Picoscope python package.
+
+    Only for reading: an error in a function that sets something goes on to the App.
+    """
 
     @wraps(func)
     def pico_error_wrapper(*args, **kwargs):
@@ -207,22 +211,23 @@ class Picoscope(Instrument):
     def create_set_trigger_func(self, param):
         """Create a function that sets all parameters relating to triggering."""
 
-        @pico_error_check
         def func(value):
-            self.trigger_params[param] = value
-            channel = int(self.trigger_params["channel"])
-            if float(self.trigger_params["trigger_level"]) >= float(
-                self.channel_params[channel]["volts_div"]
-            ):
-                logger.error("Trigger Level must be smaller than Volts/Div.")
+            params = {**self.trigger_params, param: value}
+            channel = int(params["channel"])
+            level = float(params["trigger_level"])
+            if level >= float(self.channel_params[channel]["volts_div"]):
+                self.report_problem(
+                    "Trigger Level must be smaller than Volts/Div.",
+                    status=Status.REJECTED,
+                )
                 return
-            kwargs = {
-                "threshold_V": float(self.trigger_params["trigger_level"]),
-                "direction": self.trigger_params["edge"],
-                "timeout_ms": self.timeout_ms,
-            }
-
-            self.ps.setSimpleTrigger(trigSrc=channel, **kwargs)
+            self.ps.setSimpleTrigger(
+                trigSrc=channel,
+                threshold_V=level,
+                direction=params["edge"],
+                timeout_ms=self.timeout_ms,
+            )
+            self.trigger_params = params
 
         return func
 
@@ -260,17 +265,16 @@ class Picoscope(Instrument):
     def create_set_channel_func(self, channel, param):
         """Create a channel specific function to set a parameter."""
 
-        @pico_error_check
         def func(value):
-            self.channel_params[channel][param] = value
-            kwargs = {
-                "VRange": float(self.channel_params[channel]["volts_div"]),
-                "VOffset": float(self.channel_params[channel]["offset"]),
-                "coupling": self.channel_params[channel]["coupling"],
-                "probeAttenuation": float(self.channel_params[channel]["probe_atten"]),
-            }
-
-            self.ps.setChannel(channel=channel, **kwargs)
+            params = {**self.channel_params[channel], param: value}
+            self.ps.setChannel(
+                channel=channel,
+                VRange=float(params["volts_div"]),
+                VOffset=float(params["offset"]),
+                coupling=params["coupling"],
+                probeAttenuation=float(params["probe_atten"]),
+            )
+            self.channel_params[channel] = params
 
         return func
 
@@ -278,13 +282,11 @@ class Picoscope(Instrument):
     def _get_timebase(self):
         return self.ps.sampleInterval * self.ps.noSamples
 
-    @pico_error_check
     def _set_timebase(self, value):
-        self.timebase = float(value)
-        if self.timebase < 5e-6:
-            self.timebase = 5e-6
-        sampling_interval = self.timebase / self.record_length
-        self.ps.setSamplingInterval(sampling_interval, self.timebase)
+        timebase = max(float(value), 5e-6)
+        sampling_interval = timebase / self.record_length
+        self.ps.setSamplingInterval(sampling_interval, timebase)
+        self.timebase = timebase
         # could not get normal readout mode to work, so using memory Segments and bulk readout
         self.ps.memorySegments(1)
         self.ps.setNoOfCaptures(1)
@@ -295,7 +297,6 @@ class Picoscope(Instrument):
     def _set_timeoffset(self, value):
         self.offset_position = float(value)
 
-    @pico_error_check
     def _trigger(self):
         self.ps.runBlock(pretrig=self.offset_position / self.timebase)
         self.ps.waitReady()

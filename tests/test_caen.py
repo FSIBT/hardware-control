@@ -2,6 +2,8 @@
 
 import pytest
 
+from hardware_control.base.result import Status
+from hardware_control.base.zmq_helper import run_request
 from hardware_control.instruments.caen import Caen_RSeries
 
 from fake_device import FakeSocket, online
@@ -39,7 +41,8 @@ def test_caen_limit_below_the_setpoint_warns(caen, caplog):
 def test_caen_error_replies_are_logged(caen, caplog, error):
     caen.device.replies = {}
     caen.device.default = f"#BD:00,{error}:ERR\r\n".encode()
-    caen["CH1_V_SET"] = "100"
+    status, text = run_request(caen, caen.set_value, "CH1_V_SET", 100)
+    assert status is Status.FAILED and f"{error}:ERR" in text
     assert f"{error}:ERR" in caplog.text
     caplog.clear()
     assert caen.get_value("CH1_V_OUT") is None

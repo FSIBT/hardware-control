@@ -2,6 +2,8 @@
 
 import pytest
 
+from hardware_control.base.result import Status
+from hardware_control.base.zmq_helper import run_request
 from hardware_control.instruments import Lakeshore_224, Lakeshore_372
 
 from fake_device import FakeSocket, online
@@ -53,6 +55,7 @@ def test_on_off_keeps_the_curve():
 
 def test_on_without_a_known_curve_is_logged(caplog):
     monitor = online(Lakeshore_224("temp", "None"), Monitor({"A": 0}))
-    monitor["CHA_ON-OFF"] = "True"
+    status, text = run_request(monitor, monitor.set_value, "CHA_ON-OFF", True)
+    assert status is Status.FAILED and "CHA_CURVE" in text
     assert monitor.device.curves == {"A": 0}
     assert "CHA_CURVE" in caplog.text

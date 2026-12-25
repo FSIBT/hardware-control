@@ -1,6 +1,7 @@
 """Tests for the plots, with both backends."""
 
 import datetime
+import gc
 import math
 import threading
 import time
@@ -8,6 +9,7 @@ import time
 import matplotlib.dates as mdates
 import numpy as np
 import pytest
+from PyQt6.QtCore import QEvent
 from PyQt6.QtWidgets import QApplication
 
 from hardware_control.base import Dataset
@@ -424,3 +426,30 @@ def test_plot_can_be_deleted_while_the_thread_works(app):
     go_on.set()
     time.sleep(0.05)
     QApplication.processEvents()
+
+
+def test_pyqtgraph_plots_are_deleted_by_qt():
+    """If Python deletes the parts of a plot in any order, the program can crash."""
+    pytest.importorskip("pyqtgraph")
+    from hardware_control.gui.widgets.pyqtgraph_tools import _existing
+
+    def flush():
+        gc.collect()
+        for _ in range(3):
+            QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
+            QApplication.processEvents()
+
+    flush()
+    before = len(_existing)
+    for delete_later in (True, False):
+        app = FakeApp()
+        fill(app)
+        plot = PlotTool(app, backend="pyqtgraph", active_update=False)
+        plot.show()
+        plot.update()
+        assert len(_existing) == before + 1
+        if delete_later:
+            plot.deleteLater()
+        del app, plot
+        flush()
+        assert len(_existing) == before

@@ -145,3 +145,9 @@ def test_case_does_not_matter_for_choices():
     assert unit.check("MV") == "MV"
     with pytest.raises(ValueError):
         unit.check("mv")
+
+
+def test_description_from_a_later_version():
+    description = Parameter(float, "V", 0, 5)
+    assert Parameter.from_dict({**description.as_dict(), "new": 1}) == description
+    assert Parameter.from_dict({"unit": "V"}) == Parameter(unit="V")

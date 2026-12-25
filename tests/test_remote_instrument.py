@@ -342,3 +342,15 @@ def test_finish_requests(monkeypatch):
     adapter.priority_queue = {k: list(v) for k, v in queues.items()}
     zmq_helper.finish_requests(adapter)
     assert len(driver.calls) == 2
+
+
+def test_an_app_gets_the_instrument_back_after_the_other_one_crashed(context):
+    remote = Remote(keep_running=True)
+    first = connect(context, remote)
+    second = connect(context, remote)
+    for message in received(first):  # done by the App
+        if not isinstance(message, Value):
+            first.handle(message)
+    assert first.check() and not first.connected
+    second.subscriber.close(linger=0)  # without a message that it is gone
+    assert wait_for(first.check, timeout=15) and first.connected

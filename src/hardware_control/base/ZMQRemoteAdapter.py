@@ -373,13 +373,18 @@ class ZMQSingleInstrument:
             return
         old = self.zmq_publisher.client
         if old is not None and hello.app != self.app:
-            if not hello.replace:
+            # the other App can have crashed, which we only notice when we send something
+            check_adapter_online(self, repeat=True)
+            if self.zmq_publisher.lost:
+                logger.warning(f"'{self.name}': the app that used it is gone")
+            elif not hello.replace:
                 self._reply(client, Refused("another app uses it", busy=True))
                 return
-            logger.warning(
-                f"'{self.name}': another app connected, no longer listening to the first one"
-            )
-            self._reply(old, Refused("another app uses it now", busy=True))
+            else:
+                logger.warning(
+                    f"'{self.name}': another app connected, no longer listening to the first one"
+                )
+                self._reply(old, Refused("another app uses it now", busy=True))
         if client != old:
             # The App already reported these as failed when it lost the connection
             self.priority_queue = {0: [], 1: [], 2: []}

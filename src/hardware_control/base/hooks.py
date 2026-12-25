@@ -418,6 +418,8 @@ class Ramp(QObject):
         self.target_value = 0
         self.current_value = 0
         self.next_value = 0
+        # True while the ramp itself sets a value
+        self._is_step = False
 
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.do_step)
@@ -461,9 +463,13 @@ class Ramp(QObject):
             self.next_value = self.target_value
             self.timer.stop()
 
-        self.app.set_instrument_parameter(
-            self.instrument, self.set_parameter, self.next_value, priority=2
-        )
+        self._is_step = True
+        try:
+            self.app.set_instrument_parameter(
+                self.instrument, self.set_parameter, self.next_value, priority=2
+            )
+        finally:
+            self._is_step = False
         self.current_value = self.next_value
 
     def __call__(self, value):
@@ -473,17 +479,20 @@ class Ramp(QObject):
         """
         value_orig = value
         value = float(value)
+        if self._is_step:
+            return value_orig
 
-        # if we get the next value in the ramp, just pass it through
-        # or next value is smaller than the min value
+        # there is nothing to ramp below the min value or for the value that was sent
+        # last. A ramp that is still going on ends here, e.g. if the user sets 0
         if (value < self.min_value + self.epsilon) or (
             abs(value - self.next_value) < self.epsilon
         ):
+            self.timer.stop()
+            self.target_value = self.current_value = self.next_value = value
             return value_orig
 
         # start a new ramp cycle
         self.target_value = value
-        self.timer.start(self.timer_step)
         # adjust current value (e.g. if instrument already on when starting the program)
         if self.current_value is None or abs(self.current_value - value) > self.epsilon:
             self.current_value = self._read_current()
@@ -492,3 +501,4 @@ class Ramp(QObject):
                     f"Ramp of {self.instrument} {self.set_parameter} to {value}: waiting "
                     f"for a value of {self.read_parameter}"
                 )
+        self.timer.start(self.timer_step)

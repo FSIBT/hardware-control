@@ -181,8 +181,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - With `--dummy`, the oscilloscopes show a damped oscillation instead of random values
-- With `--dummy`, a value that was set is read back from then on, unless the driver has
-  a function for it. The simulated temperatures of Lake Shore change slowly
+- A driver in dummy mode reads back a value that was set, unless it has a function for it.
+  An App with `--dummy` still does not set anything. The simulated temperatures of Lake
+  Shore change slowly
 - The indicators for remote access and the web monitor have a colored dot, and the one
   for the web monitor shows its message after a click
 - A widget that cannot show a value shows "unknown" and logs one error with the instrument
@@ -208,13 +209,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A remote program connects to its instrument when it starts, also if no App is
   there yet
 - Values and commands that were sent just before the App is closed are still done,
-  for up to 3 s per instrument
+  for up to 3 s per instrument. The rest of a scan or ramp (priority 2) is not, and the
+  log has the number of values that were left out
+- A value that was read and cannot be converted, e.g. an error message instead of a number,
+  makes the parameter unknown (`None`) for widgets, datasets, and `app.on_change`
 - A parameter is read back right after it was set, if it can be read
 - On/off buttons and indicators understand all forms of on and off, e.g. "ON"
   and 1, and show an unclear value as unknown. A click on a button that shows
   unknown turns off
 
 ### Fixed
+- `hooks.Ramp`: a value that is not ramped, e.g. 0 to switch off, now ends a ramp that is
+  still going on. Before, the ramp went on and raised the value again
+- Requests to a busy instrument keep their order if it matters. Before, off, on, and off
+  again ended with on, since the second "off" took the place of the first one
+- An error in a hook or a widget no longer stops the messages of all other instruments
+- Drivers for CAEN, Spellman, Adam, TPI, SRS DG535, Lake Shore, and Picoscope report a value
+  that the instrument refused as failed (only tested with simulated instruments)
+- Picoscope: a value that was refused is no longer read back as if it was set
+- `hc-query` and `hc-mcp`: one value that cannot be sent no longer blocks all replies
 - An input field that has the focus from the start showed 0 and not the first value
 - A plot without a dataset logged an error every second. It now shows the first one
 - The time axis of plots shows the date if there is more than a day

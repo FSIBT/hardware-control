@@ -3,6 +3,8 @@
 import pytest
 
 from hardware_control.base import Instrument
+from hardware_control.base.result import Status
+from hardware_control.base.zmq_helper import run_request
 from hardware_control.instruments import TPI
 
 
@@ -84,3 +86,11 @@ def test_dummy_mode_sends_nothing():
     instrument._dummy = True
     instrument["FREQUENCY"] = "1000000"
     instrument.command("OUTPUT_ON")
+
+
+def test_problems_are_the_result():
+    instrument = tpi(package(b"\x07\x0a\x05"))
+    result = run_request(instrument, instrument.set_value, "FREQUENCY", 1_000_000)
+    assert result[0] is Status.FAILED
+    result = run_request(instrument, instrument.set_value, "FREQUENCY", "high")
+    assert result[0] is Status.REJECTED

@@ -21,6 +21,7 @@ from PyQt6.QtWidgets import (
 import logging
 
 from ...base.parameter import to_array
+from .pyqtgraph_tools import keep_until_deleted
 
 logger = logging.getLogger(__name__)
 
@@ -107,6 +108,7 @@ class TracePlotter(QGroupBox):
         self.p1.scene().addItem(self.p2)
         self.p1.getAxis("right").linkToView(self.p2)
         self.p2.setXLink(self.p1)
+        keep_until_deleted(self.display, self.p2)
 
         # Y-axis channel labels
         left_label_items = [

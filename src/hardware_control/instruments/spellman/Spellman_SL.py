@@ -200,7 +200,7 @@ class Spellman_SL(Instrument):
             "1": "wrong number of parameters or parameter out of range",
             "2": "parsing error or invalid command code",
         }.get(error[0] if error else "", f"unexpected reply {error}")
-        logger.error(f"{self.name}: '{command[1:-1]}' refused: {reason}")
+        self.report_problem(f"'{command[1:-1]}' refused: {reason}")
 
     def write(self, command: str) -> None:
         """Send a set command; the instrument confirms it with a '$'."""

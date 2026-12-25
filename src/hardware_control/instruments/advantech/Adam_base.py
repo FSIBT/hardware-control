@@ -50,7 +50,7 @@ class AdamBase(Instrument):
             indata, _ = self.device.recvfrom(self.buffer_length)
             output = indata.decode("ascii")
             if output == "?01\r":
-                logger.error("Adam: Last command invalid")
+                self.report_problem(f"'{command}' is not valid")
                 return
             if output == ">\r":
                 return
@@ -73,7 +73,7 @@ class AdamBase(Instrument):
             indata, _ = self.device.recvfrom(self.buffer_length)
             output = indata.decode("ascii")
             if output == "?01\r":
-                logger.error("Adam: Last command invalid")
+                self.report_problem(f"'{command}' is not valid")
                 return
             if output == ">\r":
                 return

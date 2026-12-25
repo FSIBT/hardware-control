@@ -131,7 +131,8 @@ self.add_parameter(
 ```
 
 - The post hooks run first, then the value is converted. If this fails, the
-  error is logged once and the value is `None` until there is a correct one.
+  error is logged once and the value is `None` until there is a correct one. Widgets
+  then show "unknown", datasets have no value, and functions of `app.on_change` get `None`.
 - A value to set is converted and checked first, then the pre hooks run. With
   `type=bool` a pre hook gets `True` and not the text `"True"`. Hooks such as
   `lambda value: "ON" if value == "True" else "OFF"` have to be changed to

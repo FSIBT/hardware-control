@@ -1,6 +1,8 @@
 """Stanford Research Systems drivers: commands as in the manuals."""
 
 from hardware_control.base import Instrument
+from hardware_control.base.result import Status
+from hardware_control.base.zmq_helper import run_request
 from hardware_control.instruments import SRS_CIS200, SRS_DG535, SRS_DG645
 
 from fake_device import FakeVisa, online
@@ -65,6 +67,9 @@ def test_cis200_only_reads_what_has_a_query():
     assert instrument.read_commands["INITIAL_MASS"] == "MI?"
     assert "ANALOG_SCANS" not in instrument.read_commands
     assert "ANALOG_SCANS" in instrument.set_commands
+    # these start the scans
+    for name in ("ANALOG_SCANS", "HISTOGRAM_SCANS"):
+        assert not instrument.descriptions[name].restore
 
 
 def test_cis200_configures_the_serial_port_at_each_connection(monkeypatch):
@@ -95,3 +100,10 @@ def test_simulated_cis200_does_not_open_a_port(monkeypatch):
     )
     SRS_CIS200("rga", "ASRL1::INSTR")
     assert not opened
+
+
+def test_dg535_without_the_present_delay():
+    instrument = online(SRS_DG535("dg", "None"), FakeVisa())
+    instrument.query = lambda command: None
+    status, text = run_request(instrument, instrument.set_value, "CHB_DELAY", 1e-6)
+    assert status is Status.FAILED and "not known" in text

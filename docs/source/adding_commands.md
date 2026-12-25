@@ -93,12 +93,18 @@ function, and what turns an output on comes last.
 Call a function each time a value changes:
 
 ```python
-app.on_change("gauge", "PRESSURE", lambda p: start_button.setEnabled(p < 1e-5))
+def pressure_changed(p):
+    start_button.setEnabled(p is not None and p < 1e-5)
+
+
+app.on_change("gauge", "PRESSURE", pressure_changed)
 ```
 
 - The functions run in the main thread of the program, so they must not take long. Never
   use `time.sleep()` in them.
 - An error in a function is logged and does not stop the others.
+- `on_change` calls the function with `None` if there was a value, but the instrument now
+  sends something that is not one, e.g. an error message instead of a number.
 - `on_change` also reads the parameter every second. Use `auto_update=False` if you don't
   want this.
 

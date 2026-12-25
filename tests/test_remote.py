@@ -499,3 +499,27 @@ def test_hc_query(monkeypatch, capsys, tmp_path, arguments, code, expected):
     if "MOVE" in arguments and code == 0:
         value = float(arguments.split()[-1])
         assert app.zmq_publisher.messages[-1][1].arguments == [value]
+
+
+def test_on_result_for_something_that_does_not_exist(caplog):
+    app = FakeApp()
+    results = []
+    app.set_instrument_parameter("PSU", "NOPE", 1, on_result=results.append)
+    app.set_instrument_parameter("NOPE", "V_SET", 2, 1, False, results.append)
+    app.call_instrument_command("PSU", "NOPE", on_result=results.append)
+    assert [r.status for r in results] == [Status.REJECTED] * 3
+    assert [r.name for r in results] == ["NOPE", "V_SET", "NOPE"]
+    assert [r.value for r in results] == [1, 2, []]
+    assert caplog.text == ""
+    app.set_instrument_parameter("PSU", "NOPE", 1)
+    assert "Cannot find parameter/command 'NOPE'" in caplog.text
+
+
+def test_reply_with_a_value_that_json_does_not_know():
+    good = {"instrument": "PSU", "parameter": "V", "value": 1}
+    bad = {"instrument": "PSU", "parameter": "X", "value": {(1, 2): 3}}
+    reply = json.loads(App._reply_text({"status": "success", "data": [good, bad]}))
+    assert reply["data"][0] == good
+    assert "cannot send" in reply["data"][1]["error"]
+    reply = json.loads(App._reply_text({"status": "success", "data": bad}))
+    assert reply["status"] == "error"

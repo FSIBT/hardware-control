@@ -4,6 +4,7 @@ import pyqtgraph as pg
 from PyQt6.QtCore import Qt
 
 from .plot_canvas import ALARM_COLOR, MIN_HEIGHT, PlotCanvas, format_time
+from .pyqtgraph_tools import keep_until_deleted
 
 
 class TimeAxis(pg.DateAxisItem):
@@ -61,6 +62,7 @@ class PyqtgraphCanvas(PlotCanvas):
         self.plot_item.autoBtn.clicked.connect(self.reset.emit)
         self.view_1.disableAutoRange()
         self.view_2.disableAutoRange()
+        keep_until_deleted(self.widget, self)
 
     def _resize(self) -> None:
         self.view_2.setGeometry(self.view_1.sceneBoundingRect())

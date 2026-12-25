@@ -1,7 +1,7 @@
 """The description of an instrument parameter: its type, unit, limits, and choices."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 import json
 import math
 from numbers import Integral, Real
@@ -258,7 +258,10 @@ class Parameter:
     @classmethod
     def from_dict(cls, data: dict) -> "Parameter":
         """Create a description from the result of :meth:`as_dict`."""
-        return cls(**{**data, "type": TYPES.get(data["type"])})
+        # a later version can have more of them
+        known = {f.name for f in fields(cls)}
+        data = {name: value for name, value in data.items() if name in known}
+        return cls(**{**data, "type": TYPES.get(data.get("type"))})
 
 
 def check_arguments(descriptions: dict[str, Parameter], values: Sequence) -> list:

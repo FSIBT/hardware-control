@@ -22,6 +22,8 @@ CONNECTION_CHECK_INTERVAL = 5.0
 POLL_TIMEOUT_MS = 100
 # seconds to handle the requests that are waiting when the App is closed
 FINISH_TIME = 3.0
+# from this many waiting requests on, a newer one always replaces an older one
+MAX_REPEATED_REQUESTS = 100
 # seconds between two arrays of a stream in dummy mode, if the driver does not read them
 DUMMY_INTERVAL = 1.0
 # seconds until a stream is read again if there was no data
@@ -130,6 +132,11 @@ def finish_requests(adapter: Any) -> None:
     for message in queue:
         if isinstance(message, Set):
             message.read_back = False
+    if left_out := len(adapter.priority_queue[2]):
+        logger.warning(
+            f"'{adapter.name}': the App was closed, {left_out} values of a scan or ramp"
+            " are not set"
+        )
     adapter.priority_queue = {0: [], 1: queue, 2: []}
     while queue and time.monotonic() < end:
         try:
@@ -162,6 +169,16 @@ def replaces(message: Message, waiting: Message) -> bool:
     )
 
 
+def order_matters(message: Message, later: list) -> bool:
+    """Return True if a waiting message has to stay, because of what comes after it.
+
+    An example is on, off, and on again, or a value that is set before a command and one
+    that is set after it.
+    """
+    kinds = Command if isinstance(message, Set) else Command | Set
+    return any(isinstance(m, kinds) for m in later)
+
+
 def add_ZMQ_message_to_queue(adapter: Any, message: Message) -> None:
     """Sort the messages into different queues that have different priorities.
 
@@ -180,7 +197,8 @@ def add_ZMQ_message_to_queue(adapter: Any, message: Message) -> None:
        - 1: if a new request for the same parameter arrives, the old
          one is dropped from the queue. These, however, are handled
          before any '0' priority item. These are used when a a user
-         pushes a button on a UI.
+         pushes a button on a UI. The old one stays if the order matters, e.g.
+         for off, on, and off again.
        - 2: These are handled first and are never dropped from the
          queue. Usefule for automatted scanning.
     """
@@ -196,16 +214,17 @@ def add_ZMQ_message_to_queue(adapter: Any, message: Message) -> None:
     if message.priority == 2:
         queue.append(message)
         return
-    for i, waiting in enumerate(queue):
+    for i, waiting in reversed(list(enumerate(queue))):
         if not replaces(message, waiting):
             continue
         if isinstance(message, Get):
             return  # the waiting one is sooner
-        if isinstance(message, Set):
-            queue.pop(i)
-            queue.append(message)
-        else:
-            queue[i] = message
+        if len(queue) < MAX_REPEATED_REQUESTS and order_matters(
+            message, queue[i + 1 :]
+        ):
+            break
+        queue.pop(i)
+        queue.append(message)
         send_answer(adapter, waiting, Status.REPLACED, "a newer one was waiting")
         return
     queue.append(message)
@@ -270,7 +289,7 @@ def handle_ZMQ_message_from_app(adapter: Any) -> None:
         )
         return
     value = instrument.get_value(parameter)
-    if value is None:
+    if value is None and not instrument.is_unknown(parameter):
         logger.debug(f"'{adapter.name}' has no value for '{parameter}'")
         return
     try:

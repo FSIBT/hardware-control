@@ -470,3 +470,51 @@ class CallableHook:
 )
 def test_hooks_that_expect_text_are_found(function, expected):
     assert hc.hooks.compares_with_text(function) is expected
+
+
+class SteppedRamp:
+    """An App with a ramp whose timer only runs if the test calls ``step``."""
+
+    def __init__(self, value):
+        self.value, self.sent, self.running = value, [], False
+        self.ramp = hc.hooks.Ramp(self, "PSU", "V", ramp_speed=10, timer_step=1000)
+        self.ramp.timer = self
+
+    def get_instrument_parameter(self, instrument, parameter):
+        return self.value
+
+    def set_instrument_parameter(self, instrument, parameter, value, priority=1):
+        value = self.ramp(value)
+        if value is not None:
+            self.value = float(value)
+            self.sent.append(self.value)
+
+    def start(self, step):
+        self.running = True
+
+    def stop(self):
+        self.running = False
+
+    def set(self, value):
+        self.set_instrument_parameter("PSU", "V", value)
+
+    def step(self):
+        if self.running:
+            self.ramp.do_step()
+
+
+@pytest.mark.parametrize("value", [0, 20])  # off, and stay where it is
+def test_a_value_that_is_not_ramped_ends_the_ramp(value):
+    app = SteppedRamp(0)
+    app.set(100)
+    app.step()
+    app.step()
+    assert app.sent == [10, 20]
+    app.set(value)
+    for _ in range(3):
+        app.step()
+    assert app.sent == [10, 20, value]
+    app.set(value + 25)
+    for _ in range(5):
+        app.step()
+    assert app.sent[3:] == [value + 10, value + 25]

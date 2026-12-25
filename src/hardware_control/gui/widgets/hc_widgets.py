@@ -443,6 +443,9 @@ class HCMixin(BorderMixin):
             self._not_set = None
             self.update_state()
         self._last_value = value
+        if value is None and self._has_value:
+            # there was one, but the instrument now sends something else
+            self.show_unknown()
         value = call_hooks(self.widget_hooks, value)
 
         if value is None:
@@ -462,7 +465,7 @@ class HCMixin(BorderMixin):
             self._unusable = None
 
     def show_unknown(self) -> None:
-        """Show that there is a value, but that the widget cannot display it."""
+        """Show that the value is not known, or that the widget cannot display it."""
 
     def widget_update(self, value):
         raise AttributeError(
@@ -517,6 +520,9 @@ class HCLabel(HCMixin, QLabel):
         if self.min_width:
             text = text.rjust(self.min_width)
         super().setText(text)
+
+    def show_unknown(self) -> None:
+        self._show_text("unknown")
 
 
 class HCLineEdit(HCMixin, DigitStepMixin, QLineEdit):
@@ -986,6 +992,10 @@ class HCOnOffButton(HCMixin, QPushButton):
         if self.show_set_text:
             self.set_btn_state(new_value)
 
+    def show_unknown(self) -> None:
+        if not self.show_set_text:
+            self.set_btn_state(None)
+
     def widget_update(self, value):
         if not self.show_set_text:
             self.set_btn_state(value)
@@ -1086,6 +1096,9 @@ class HCOnOffIndicator(HCMixin, QLabel):
                 if state
                 else self.text_unchecked
             )
+
+    def show_unknown(self) -> None:
+        self.set_state(None)
 
     def widget_update(self, value):
         self.set_state(value)
@@ -1419,3 +1432,6 @@ class HCFixedLabel(HCMixin, QLabel):
 
     def setText(self, text: Any) -> None:
         super().setText(format_value(text, self.unit, self.use_prefix))
+
+    def show_unknown(self) -> None:
+        super().setText("unknown")

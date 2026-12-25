@@ -609,6 +609,10 @@ class Instrument:
         self._wrong_type.discard(parameter)
         return value
 
+    def is_unknown(self, parameter: str) -> bool:
+        """Return True if the last value that was read had the wrong type."""
+        return parameter in self._wrong_type
+
     def __getitem__(self, parameter: str):
         """Allow values to be easily accessed.
 

@@ -13,6 +13,7 @@ they were sent; only a tuple becomes a list. Nothing in a message can run code w
 it is read.
 """
 
+import re
 from typing import Any
 
 import msgspec
@@ -28,6 +29,8 @@ VERSION = 5
 # our own data types inside the content
 EXT_ARRAY = 1
 EXT_COMPLEX = 2
+# the types of arrays that can be sent, e.g. "<f8" or "<M8[ns]"
+DTYPE = re.compile(r"[<>|=][biufcmMSU]\d+(\[\d*[a-zA-Z]+\])?")
 
 
 class MessageError(ValueError):
@@ -187,7 +190,7 @@ def encode(
 
     def convert(value: Any) -> Any:
         if isinstance(value, np.ndarray):
-            if value.dtype.kind in "OV":
+            if not DTYPE.fullmatch(value.dtype.str):
                 raise TypeError(f"arrays of type {value.dtype} cannot be sent")
             if copy_arrays or not value.flags.c_contiguous:
                 value = np.array(value, order="C")
@@ -246,6 +249,8 @@ def decode(parts: list, message_type: Any = Message) -> Any:
             if len(memory) != count or count < 1:
                 raise ValueError("a part of an array is missing")
             memory = memory[0] if count == 1 else b"".join(memory)
+            if not DTYPE.fullmatch(dtype):
+                raise ValueError(f"unknown type of an array: {dtype:.50}")
             array = np.frombuffer(memory, dtype=np.dtype(dtype)).reshape(shape)
             array.flags.writeable = False
             return array
@@ -259,7 +264,14 @@ def decode(parts: list, message_type: Any = Message) -> Any:
         return msgspec.msgpack.decode(
             bytes(parts[1]), type=message_type, ext_hook=convert
         )
-    except (msgspec.MsgspecError, ValueError, TypeError, IndexError) as e:
+    except (
+        msgspec.MsgspecError,
+        ValueError,
+        TypeError,
+        IndexError,
+        OverflowError,
+        RecursionError,
+    ) as e:
         raise MessageError(f"not a valid message: {e}") from e
 
 

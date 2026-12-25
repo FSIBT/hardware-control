@@ -97,6 +97,7 @@ class LakeshoreBase(Instrument):
             return
         present = self.query(f"INCRV? {channel}")
         if present is None:
+            self.report_problem(f"the present curve of channel {channel} is not known")
             return
         is_on = int(present) != 0
         if not value:
@@ -107,8 +108,8 @@ class LakeshoreBase(Instrument):
             if channel in self._curves:
                 self.write(f"INCRV {channel},{self._curves[channel]}")
             else:
-                logger.error(
-                    f"{self.name}: the curve of channel {channel} is not known, "
+                self.report_problem(
+                    f"the curve of channel {channel} is not known, "
                     f"set CH{channel}_CURVE to turn it on."
                 )
 

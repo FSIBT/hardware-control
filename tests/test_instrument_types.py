@@ -5,6 +5,7 @@ import logging
 import numpy as np
 import pytest
 
+from hardware_control.base import messages, zmq_helper
 from hardware_control.base.hooks import (
     call_hooks,
     create_converter,
@@ -120,3 +121,22 @@ def test_hooks_accept_text_and_values():
     assert [format_int(v) for v in ("5", 5.7, "5.7", True)] == [5, 5, 5, 1]
     assert expected_input_validator(["1", "2"])(1) == 1
     assert call_hooks([lambda x: x + 1], np.zeros(2)).tolist() == [1, 1]
+
+
+def test_unknown_values_are_reported_to_the_app(psu):
+    class Adapter:
+        name = "psu"
+        instrument = psu
+        zmq_publisher = None
+        priority_queue = {0: [], 1: [], 2: []}
+
+        def send_multipart(self, parts, copy):
+            sent.append(messages.decode(parts[1:]).value)
+
+    sent, adapter = [], Adapter()
+    adapter.zmq_publisher = adapter
+    for reply in ("1", "ERR", "2"):
+        psu.device.replies = {"V?": reply}
+        zmq_helper.add_ZMQ_message_to_queue(adapter, messages.Get("V"))
+        zmq_helper.handle_ZMQ_message_from_app(adapter)
+    assert sent == [1, None, 2]

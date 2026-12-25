@@ -21,6 +21,7 @@ from PyQt6.QtWidgets import (
 import pyqtgraph as pg
 
 from ...base.images import is_picture, save_image
+from .pyqtgraph_tools import keep_until_deleted
 
 logger = logging.getLogger(__name__)
 
@@ -94,6 +95,7 @@ class ImageWidget(QWidget):
         self.view.addItem(self.color_bar)
         self.color_bar.hide()
         self.plot_item.scene().sigMouseMoved.connect(self._mouse_moved)
+        keep_until_deleted(self.view, self.image_item, self.color_bar)
 
         self.pause_button = QPushButton("Pause")
         self.pause_button.setCheckable(True)

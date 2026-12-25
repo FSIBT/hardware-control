@@ -64,9 +64,11 @@ class Demo(hc.HCMainWindow):
 
         # To react to a new value without changing it, use on_change. Here we
         # enable the RATE input of alicat1 only if the PRESSURE of alicat2 is low
-        self.app.on_change(
-            "alicat2", "PRESSURE", lambda p: self.instr_ctrl1.rate.setEnabled(p <= 5)
-        )
+        def pressure_changed(pressure):
+            is_low = pressure is not None and pressure <= 5
+            self.instr_ctrl1.rate.setEnabled(is_low)
+
+        self.app.on_change("alicat2", "PRESSURE", pressure_changed)
 
         # instead of using custom functions, there are also some
         # pre-defined hooks available in hc.hooks

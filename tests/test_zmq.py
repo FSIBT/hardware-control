@@ -40,6 +40,9 @@ class Instrument:
     def get_value(self, parameter):
         return self.values[parameter]
 
+    def is_unknown(self, parameter):
+        return False
+
     def set_value(self, parameter, value):
         if parameter == "BAD":
             raise RuntimeError("driver bug")
@@ -118,20 +121,20 @@ def test_new_message_replaces_the_waiting_one(priority):
 
     adapter = Adapter(
         [
+            message(Command, "CH1"),
+            message(Command, "CH1"),
             message(Set, "CH10", 1),
             message(Set, "CH1", np.arange(3)),
             message(Get, "CH1"),
-            message(Command, "CH1"),
             message(Set, "CH1", 2),
             message(Get, "CH10"),
             message(Get, "CH1"),
-            message(Command, "CH1"),
             message(Set, "CH10", 3),
         ]
     )
     assert adapter.priority_queue[priority] == [
-        message(Get, "CH1"),
         message(Command, "CH1"),
+        message(Get, "CH1"),
         message(Set, "CH1", 2),
         message(Get, "CH10"),
         message(Set, "CH10", 3),
@@ -189,3 +192,33 @@ def test_read_back_comes_after_waiting_values():
     assert adapter.instrument.calls == [("A", 1), ("B", 2)]
     # B cannot be read
     assert [decode(m) for m in adapter.sent] == [Value("A", 1)]
+
+
+def names(adapter):
+    return [getattr(m, "command", None) or m.value for m in adapter.priority_queue[1]]
+
+
+@pytest.mark.parametrize(
+    "requests, expected",
+    [
+        ("OFF ON OFF", "OFF ON OFF"),
+        ("ON OFF OFF", "ON OFF"),
+        ("OFF ON OFF OFF", "OFF ON OFF"),
+        ("GO 1 GO", "GO 1 GO"),
+        ("1 GO 2", "1 GO 2"),
+        ("1 2 GO", "2 GO"),
+        ("1 GO 2 3", "1 GO 3"),
+    ],
+)
+def test_a_waiting_request_stays_if_the_order_matters(requests, expected):
+    adapter = Adapter(
+        Set("A", r) if r.isdigit() else Command(r) for r in requests.split()
+    )
+    assert names(adapter) == expected.split()
+
+
+def test_repeated_requests_do_not_fill_the_queue():
+    adapter = Adapter([Command("OFF"), Command("ON")] * 200)
+    waiting = names(adapter)
+    assert len(waiting) <= 100
+    assert waiting[-2:] == ["OFF", "ON"]

@@ -229,3 +229,10 @@ def test_sound_without_audio_library(manager, monkeypatch, tmp_path, caplog):
     manager.process_update("psu", "V", 11)
     assert alarm.latched
     assert "Cannot play the sound of an alarm" in caplog.text
+
+
+def test_threshold_as_text():
+    alarm = Alarm("PSU", "V", threshold="5")
+    assert alarm.evaluate(6)
+    with pytest.raises(ValueError):
+        Alarm("PSU", "V", threshold="high")
