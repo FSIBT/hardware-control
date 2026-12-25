@@ -34,6 +34,7 @@ showing the connection status of all instruments.
    gui/widgets/plot
    gui/widgets/qtconsole
    gui/widgets/scan_widget
+   gui/widgets/status_bar
    gui/widgets/trace_plotter
 
 Controls

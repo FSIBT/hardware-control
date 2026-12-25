@@ -72,6 +72,14 @@ class HCMainWindow(QMainWindow):
         self._add_remote_access_indicator(statusbar)
         return statusbar
 
+    def add_to_status_bar(self, widget) -> None:
+        """Add a small widget to the right side of the status bar.
+
+        See :mod:`~hardware_control.gui.widgets.status_bar` for the ones that exist, and
+        :class:`~hardware_control.base.status_button.StatusButton` for your own.
+        """
+        self.statusBar().addPermanentWidget(widget)
+
     def _add_remote_access_indicator(self, statusbar) -> None:
         """Add the indicator, which only exists if the program uses a status bar."""
         indicator = self.remote_access_indicator

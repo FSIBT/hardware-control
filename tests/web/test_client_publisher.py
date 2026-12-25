@@ -517,17 +517,17 @@ def test_indicator_text_follows_status(app, qapp):
     pub = WebPublisher(app, "http://localhost:1", "token")
     indicator = WebPublisherIndicator(pub)
     pub.status_changed.emit("connected", 0, "all good")
-    assert indicator.text() == "Web ✓"
+    assert indicator.text() == "Web OK"
     assert indicator.toolTip() == "all good"
-    assert "green" in indicator.styleSheet()
+    assert indicator.state == "ok"
     pub.status_changed.emit("buffering", 12, "cannot reach the server")
     assert indicator.text() == "Web: buffering 12"
     assert indicator.toolTip() == "cannot reach the server"
-    assert "orange" in indicator.styleSheet()
+    assert indicator.state == "warning"
     pub.status_changed.emit("error", 3, "HTTP 409: another run is active")
     assert indicator.text() == "Web: error"
     assert indicator.toolTip() == "HTTP 409: another run is active"
-    assert "red" in indicator.styleSheet()
+    assert indicator.state == "error"
     assert pub.status == ("error", 3, "HTTP 409: another run is active")
 
 

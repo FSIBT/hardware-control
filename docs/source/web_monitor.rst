@@ -227,7 +227,7 @@ alarms of the App. Use a write token of the experiment:
    publisher.publish("mw", "ON", channel="mw_on", kind="state", label="MW on")
    publisher.start()
    # in a main window, show the state in the status bar
-   self.statusBar().addPermanentWidget(WebPublisherIndicator(publisher))
+   self.add_to_status_bar(WebPublisherIndicator(publisher))
 
 * A channel is ``sampled`` (a number) or ``state`` (a string such as ``on`` or
   ``<5V``). Both are sent at every interval; the server stores a state only

@@ -615,8 +615,7 @@ class Dataset(QObject):
         if count <= self.max_rows // 10:
             return
         history = self._history()
-        targets = [t for t in (self._autosave_target, history) if t is not None]
-        saved = min((t.next_row for t in targets), default=self._first_row + count)
+        saved = min((t.next_row for t in self.targets), default=self._first_row + count)
         count = min(count, saved - self._first_row)
         if count <= 0:
             return
@@ -628,6 +627,14 @@ class Dataset(QObject):
         for column in self.data.values():
             del column[:count]
         self._first_row += count
+
+    @property
+    def targets(self) -> list[Target]:
+        """Where the rows are saved: the file of the autosave, and the history."""
+        history, autosave = self._history(), self._autosave_target
+        # the file of the autosave can also be the history
+        targets = [autosave] if autosave is history else [autosave, history]
+        return [t for t in targets if t is not None]
 
     def _is_offline(self, instrument: str) -> bool:
         """Virtual instruments are never offline."""

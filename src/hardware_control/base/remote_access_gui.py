@@ -1,6 +1,6 @@
 """Widgets to change the remote access settings of an App."""
 
-from PyQt6.QtCore import QPoint, Qt, QTimer
+from PyQt6.QtCore import QPoint, Qt
 from PyQt6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
@@ -10,21 +10,21 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QPushButton,
     QRadioButton,
-    QToolButton,
     QVBoxLayout,
 )
 
 from .remote_access import AccessMode, format_duration, generate_token
+from .status_button import StatusButton
 
 MODE_NAMES = {
     AccessMode.OFF: "Off",
     AccessMode.READ_ONLY: "Read-only",
     AccessMode.FULL: "Full control",
 }
-MODE_COLORS = {
-    AccessMode.OFF: "gray",
-    AccessMode.READ_ONLY: "darkorange",
-    AccessMode.FULL: "red",
+MODE_STATES = {
+    AccessMode.OFF: "off",
+    AccessMode.READ_ONLY: "warning",
+    AccessMode.FULL: "error",
 }
 
 
@@ -143,19 +143,13 @@ class RemoteAccessPopup(QFrame):
         self.show()
 
 
-class RemoteAccessIndicator(QToolButton):
+class RemoteAccessIndicator(StatusButton):
     """Shows the access mode, e.g. in the status bar, and opens the popup on click."""
 
     def __init__(self, app, parent=None) -> None:
-        super().__init__(parent)
+        super().__init__(interval=1, parent=parent)
         self.app = app
-        self.setAutoRaise(True)
-        self.popup = RemoteAccessPopup(app, self)
-        self.clicked.connect(self.open_popup)
-
-        self.timer = QTimer(self)
-        self.timer.timeout.connect(self.refresh)
-        self.timer.start(1000)
+        self.settings = RemoteAccessPopup(app, self)
         self.refresh()
 
     def refresh(self) -> None:
@@ -166,10 +160,10 @@ class RemoteAccessIndicator(QToolButton):
         text = f"Remote: {MODE_NAMES[mode]}"
         if remaining is not None:
             text += f" ({format_duration(remaining)})"
-        self.setText(text)
-        self.setStyleSheet(f"QToolButton {{ color: {MODE_COLORS[mode]}; }}")
-        self.setToolTip("Click to change the remote access settings")
+        self.set_state(
+            MODE_STATES[mode], text, "Click to change the remote access settings"
+        )
 
     def open_popup(self) -> None:
-        """Open the popup just above this widget."""
-        self.popup.show_at(self.mapToGlobal(QPoint(0, 0)))
+        """Open the settings just above this widget."""
+        self.settings.show_at(self.mapToGlobal(QPoint(0, 0)))

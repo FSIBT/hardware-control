@@ -7,6 +7,7 @@ import math
 from pathlib import Path
 import queue
 import threading
+import time
 
 from platformdirs import user_data_dir
 from PyQt6.QtCore import QLockFile
@@ -103,8 +104,9 @@ class Target:
         # True while the thread writes, so that no row is written twice
         self.busy = False
         self.error: str | None = None
-        # the last file that was used
+        # the last file that was used, and when, as in time.monotonic()
         self.current_file: Path | None = None
+        self.last_write: float | None = None
 
     def write(self, table: Table, first_row: int) -> None:
         """Write rows, runs in the thread. If this fails, they are written again later.
@@ -133,6 +135,7 @@ class Target:
             if self.error is not None:
                 logger.info(f"Data can be saved to {self.path} again")
             self.error = None
+            self.last_write = time.monotonic()
         finally:
             self.busy = False
 

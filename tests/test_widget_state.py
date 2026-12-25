@@ -282,6 +282,28 @@ class TestValues:
         assert "needs items" in caplog.text
 
 
+class TestFocus:
+    @pytest.mark.parametrize(
+        "name", ["HCLineEdit", "HCDoubleSpinBox", "HCSpinBox", "HCDoubleSpinComboBox"]
+    )
+    def test_only_the_first_value_is_shown_with_the_focus(self, app, name, monkeypatch):
+        w = ALL[name](app)
+        part = main_part(w)
+        monkeypatch.setattr(part, "hasFocus", lambda: True, raising=False)
+        show(app, 1)
+        assert float(shown(w)) == 1
+        show(app, 2)
+        assert float(shown(w)) == 1
+        # but not if the user types already
+        w = ALL[name](app)
+        part = main_part(w)
+        monkeypatch.setattr(part, "hasFocus", lambda: True, raising=False)
+        part.selectAll()
+        QTest.keyClicks(getattr(part, "lineEdit", lambda: part)(), "7")
+        show(app, 1)
+        assert float(shown(w)) == 7
+
+
 class TestState:
     @all_widgets
     def test_offline(self, app, name):

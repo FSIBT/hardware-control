@@ -72,6 +72,12 @@ class AlarmManager(QObject):
             value = self.app.get_instrument_parameter(instrument, parameter, True)
         return value
 
+    def get_value(self, alarm: Alarm) -> Any:
+        """Return the value that an alarm compares with its threshold, or None."""
+        if alarm.reference is not None:
+            return self._difference(alarm)
+        return self.app.get_instrument_parameter(alarm.instrument, alarm.parameter)
+
     def get_name(self, alarm: Alarm) -> str:
         """Return the name of an alarm for people.
 

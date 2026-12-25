@@ -130,7 +130,7 @@ class Demo(hc.HCMainWindow):
         central = QWidget()
         central.setLayout(layout)
         self.setCentralWidget(central)
-        self.statusBar().addPermanentWidget(WebPublisherIndicator(self.publisher))
+        self.add_to_status_bar(WebPublisherIndicator(self.publisher))
 
         # new values every second, pushed every `interval` seconds
         self.timer = QTimer(self)

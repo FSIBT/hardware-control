@@ -69,6 +69,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `App.zmq_publisher_address` is gone
 
 ### Added
+- Widgets for the status bar: `AlarmButton` (a click shows the alarms and clears them),
+  `InstrumentsButton`, `SavingButton`, `ScanButton`, `HealthButton`, and `StatusValue`. Add
+  them, or your own `StatusButton`, with `HCMainWindow.add_to_status_bar()`
 - Widgets show with a red border and a tooltip that a value was not set, and with an orange
   border that an alarm of their parameter went off
 - Spin boxes use the limits of the parameter, and `HCComboBox` its choices if no items are
@@ -134,6 +137,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Simulated values for the drivers that had none
 
 ### Changed
+- The indicators for remote access and the web monitor have a colored dot, and the one
+  for the web monitor shows its message after a click
 - A widget that cannot show a value shows "unknown" and logs one error with the instrument
   and parameter. Before, some raised an error or kept the old value
 - A spin box shows a value outside of its range as it is, and not the limit
@@ -164,6 +169,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unknown turns off
 
 ### Fixed
+- An input field that has the focus from the start showed 0 and not the first value
 - A plot without a dataset logged an error every second. It now shows the first one
 - The time axis of plots shows the date if there is more than a day
 - Two datasets with autosave and no filename wrote to the same file

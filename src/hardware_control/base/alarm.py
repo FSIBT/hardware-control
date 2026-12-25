@@ -44,6 +44,8 @@ class Alarm:
     # of another instrument.
     compare_to: str | None = None
     alarm_id: int = field(init=False)
+    # when the alarm went off, as in time.time(), or None after it was cleared
+    triggered_at: float | None = field(init=False, default=None)
 
     _next_id: ClassVar[int] = 0
 
@@ -134,6 +136,7 @@ class Alarm:
         if self.latched:
             return False
         self.latched = True
+        self.triggered_at = now
         return True  # NEWLY triggered
 
     def evaluate_no_data(self) -> bool:
@@ -145,12 +148,14 @@ class Alarm:
             return False
         self._set_met(True, time.time() - missing)
         self.latched = True
+        self.triggered_at = time.time()
         self.no_data = True
         return True
 
     def clear(self) -> None:
         """Reset the alarm. It goes off again if the condition is still met."""
         self.latched = False
+        self.triggered_at = None
         self.no_data = False
         self._last_data = time.monotonic()
         self._t0 = 0.0

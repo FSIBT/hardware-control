@@ -99,14 +99,14 @@ def test_indicator(app):
     app.remote_access.configure("read-only", "90")
     indicator.refresh()
     assert indicator.text() == "Remote: Read-only (1h30m)"
-    assert "darkorange" in indicator.styleSheet()
+    assert indicator.state == "warning"
 
 
 def test_indicator_opens_popup(app):
     indicator = RemoteAccessIndicator(app)
     indicator.open_popup()
-    assert indicator.popup.isVisible()
-    indicator.popup.close()
+    assert indicator.settings.isVisible()
+    indicator.settings.close()
 
 
 def main_window(app):

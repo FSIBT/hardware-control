@@ -198,6 +198,7 @@ class HCMixin(BorderMixin):
         self._offline = None  # reasons that are shown in the tooltip
         self._not_set = None
         self._last_value = None
+        self._has_value = False  # nothing was shown yet
         self._own_enabled = True
         self._own_tooltip = ""
 
@@ -320,6 +321,10 @@ class HCMixin(BorderMixin):
     def _apply_tooltip(self, text: str) -> None:
         super().setToolTip(text)
 
+    def is_edited(self) -> bool:
+        """Return True if the user typed something that was not sent yet."""
+        return False
+
     def discard_edit(self) -> None:
         """Forget what the user typed, but did not send yet."""
 
@@ -411,11 +416,13 @@ class HCMixin(BorderMixin):
 
         self.update_state()
 
-        # Don't update an HC widget if the focus is on the widget (if the widget has a focus)
-        # This does not apply to HCOnOffButtons
+        # Don't update an HC widget if the focus is on the widget, since the user could be
+        # typing. But a widget can have the focus from the start, so it always shows the
+        # first value. This does not apply to HCOnOffButtons
         if (
             hasattr(self, "hasFocus")
             and self.hasFocus()
+            and (self._has_value or self.is_edited())
             and self.__class__.__name__ != "HCOnOffButton"
         ):
             logger.debug(f"'{self.name}' has focus, not updating")
@@ -435,6 +442,7 @@ class HCMixin(BorderMixin):
             logger.debug(f"No value for '{self.instrument}:{self.parameter}'")
             return
 
+        self._has_value = True
         # every HCwidget has the following function to update itself.
         try:
             self.widget_update(value)
@@ -567,6 +575,9 @@ class HCLineEdit(HCMixin, DigitStepMixin, QLineEdit):
             self.validator = None if description.type is str else QDoubleValidator()
             self.setValidator(self.validator)
 
+    def is_edited(self) -> bool:
+        return self.isModified()
+
     def discard_edit(self) -> None:
         self.setModified(False)
 
@@ -682,6 +693,9 @@ class UserEditMixin(DigitStepMixin):
         # Qt would use the old value for a text that is not a possible value
         self._edited = self.lineEdit().hasAcceptableInput()
 
+    def is_edited(self) -> bool:
+        return self._edited
+
     def discard_edit(self) -> None:
         self._edited = False
 
@@ -757,6 +771,7 @@ class _SpinBoxMixin(HCMixin, UserEditMixin):
 
     unsuitable_types = (dict, np.ndarray)
     show_unknown = UserEditMixin.show_unknown
+    is_edited = UserEditMixin.is_edited
     discard_edit = UserEditMixin.discard_edit
 
     def update_description(self) -> None:
@@ -1243,6 +1258,12 @@ class HCDoubleSpinComboBox(HCMixin):
         """Show a border around the number."""
         self.spin.set_border(color)
 
+    def hasFocus(self) -> bool:
+        return self.spin.hasFocus() or self.combo.hasFocus()
+
+    def is_edited(self) -> bool:
+        return self.spin.is_edited()
+
     def discard_edit(self) -> None:
         self.spin.discard_edit()
 
@@ -1267,11 +1288,6 @@ class HCDoubleSpinComboBox(HCMixin):
             self.spin.show_value(self._value / self.units[self.combo.currentText()])
 
     def widget_update(self, value) -> None:
-        # Don't update an HC widget if the focus is on either the combobox or the spinbox
-        if self.spin.hasFocus() or self.combo.hasFocus():
-            logger.debug(f"'{self.name}' has focus, not updating")
-            return
-
         self._value = float(value)
         self.show_in_unit()
 

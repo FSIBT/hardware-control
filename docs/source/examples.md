@@ -79,3 +79,19 @@ python examples/online_hook.py
 - Calling a function with `app.on_online()`, `app.on_offline()`, and `app.on_change()`
 - Giving a parameter a name with `app.set_name()`
 - Writing a small driver
+
+### Status Bar
+
+**File:** `examples/status_bar.py`
+
+Two simulated power supplies with an alarm. The status bar shows the alarms, the
+instruments, if the data is saved, and how the program is doing.
+
+**Usage:**
+```bash
+python examples/status_bar.py
+```
+
+**What you'll learn:**
+- Adding widgets to the status bar with `self.add_to_status_bar()`
+- Making a `StatusButton` of your own
