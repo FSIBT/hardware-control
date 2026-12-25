@@ -49,6 +49,22 @@ python examples/virtual_instrument.py --dummy --console
 Shows how to create datasets, track instrument parameters over time,
 and display data in plots.
 
+### Camera
+
+**File:** `examples/camera.py`
+
+Shows the live picture of a camera and saves one every few seconds. Use
+`--camera=1` for the second camera of your computer, or the address of a network camera.
+With `--dummy` the camera is simulated.
+
+### Save Traces
+
+**File:** `examples/save_traces.py`
+
+A simulated oscilloscope sends 10 million points each second. All traces are saved in the
+background, while the plot shows the newest one. See
+[Pictures and Traces](pictures_and_traces.md).
+
 ### Alarms
 
 **File:** `examples/alarm.py`

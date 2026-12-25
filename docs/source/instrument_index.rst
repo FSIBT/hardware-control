@@ -25,6 +25,7 @@ drivers for the NI-DAQ modules and picoscopes.
    instruments/advantech
    instruments/alicat
    instruments/caen
+   instruments/camera
    instruments/hc_web
    instruments/hp
    instruments/keithley

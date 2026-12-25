@@ -12,7 +12,7 @@ How To
    saving_data.md
    data_browser
    plots_and_alarms.md
-   streams.md
+   pictures_and_traces.md
    remote_instruments
    remote_access
    web_monitor

@@ -165,6 +165,22 @@ def test_rows_stay_in_memory_until_they_are_saved(app, clock, monkeypatch, caplo
     assert len(ds.read()) == 62
 
 
+def test_large_arrays_need_less_rows(app, clock):
+    app.get_run_info = lambda: {"started": 1.0}
+    ds = create(app, max_rows=1000)
+    ds.max_array_memory = 8 * 100 * 20  # 20 rows
+    for i in range(50):
+        app.value = np.full(100, float(i))
+        ds.update_data()
+        ds.write_history()
+        assert len(ds) <= 21
+    assert len(ds) >= 14
+    assert ds._array_memory == 800 * len(ds)
+    assert [v[0] for v in ds.read().data["psu:V"]] == list(range(50))
+    ds.clear()
+    assert ds._array_memory == 0
+
+
 def test_without_a_history(tmp_path, clock, caplog):
     ds = create(FakeApp(tmp_path / "history", enabled=False))
     add(ds, 100)

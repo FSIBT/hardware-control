@@ -19,6 +19,7 @@ DRIVERS = [
     "Adam_6024",
     "Alicat_M_Series",
     "Caen_RSeries",
+    "Camera",
     "GP_356",
     "HP_33401A",
     "HP_3478A",

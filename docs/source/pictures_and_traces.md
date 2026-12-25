@@ -5,6 +5,29 @@ second and stored like a voltage. For this, a driver can have *streams*: each ar
 directly to your functions, and these decide what happens with it. It is not stored in the
 App, in datasets, or in the history.
 
+## Show and Save Pictures
+
+`Camera` is a driver for webcams and network cameras, and `ImageWidget` shows the pictures
+of any instrument with a stream:
+
+```python
+app.add_instrument(hc.instruments.Camera("camera", 0))  # pip install hardware-control[camera]
+view = hc.gui.ImageWidget(app, "camera")
+```
+
+![ImageWidget](images/widgets/image.png)
+
+It only reads pictures while it is visible. `save_every` saves one now and then, or with 0 s
+every array:
+
+```python
+app.on_data("camera", "IMAGE", hc.save_every("pictures", 60), in_thread=True)
+```
+
+Pictures are saved as PNG files, and everything else, such as traces, as `.npy` files for
+`numpy.load`. Both are without a loss. Old files are never deleted, so watch the space on
+your disk.
+
 ## Use a Stream
 
 ```python

@@ -10,6 +10,7 @@ __lazy_modules__ = [
     "hardware_control.instruments.advantech",
     "hardware_control.instruments.alicat",
     "hardware_control.instruments.caen",
+    "hardware_control.instruments.camera",
     "hardware_control.instruments.hc_web",
     "hardware_control.instruments.keysight",
     "hardware_control.instruments.lakeshore",
@@ -32,6 +33,7 @@ if sys.version_info >= (3, 15):
     from .advantech import Adam_6024
     from .alicat import Alicat_M_Series
     from .caen import Caen_RSeries
+    from .camera import Camera
     from .keysight import Keysight_33500B
     from .keysight import Keysight_36300
     from .keysight import Keysight_4000X
@@ -64,6 +66,7 @@ if sys.version_info >= (3, 15):
     import hardware_control.instruments.advantech as advantech
     import hardware_control.instruments.alicat as alicat
     import hardware_control.instruments.caen as caen
+    import hardware_control.instruments.camera as camera
     import hardware_control.instruments.hc_web as hc_web
     import hardware_control.instruments.keysight as keysight
     import hardware_control.instruments.lakeshore as lakeshore

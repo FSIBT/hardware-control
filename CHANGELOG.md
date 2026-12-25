@@ -13,7 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   based on `PlotTool` needs `draw()` instead. `plot_obj_lst` and `ax_lst` are gone
 - `Alarm(...)` raises an error for an unknown comparator or without a threshold. Before,
   such an alarm never went off. Without an `action` it only shows the alarm
-- Datasets keep the latest 100,000 rows in memory (`Dataset.max_rows`). Older ones are
+- Datasets keep the latest 100,000 rows in memory (`Dataset.max_rows`), and at most
+  500 MB of arrays such as traces (`Dataset.max_array_memory`). Older ones are
   read from files with `Dataset.read()` and `Dataset.to_pandas()`. The time in
   `Dataset.data["time:time"]` is a number and not text
 - `Dataset.start_autosave()` writes SQLite files by default. It never replaces an old
@@ -69,6 +70,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `App.zmq_publisher_address` is gone
 
 ### Added
+- `ImageWidget` shows live pictures, and the driver `Camera` works with webcams, network
+  cameras, and video files (`pip install "hardware-control[camera]"`)
+- `save_every(folder, seconds)` saves pictures or traces of a stream, `save_image()` a single
+  one. The examples `camera.py` and `save_traces.py` show how to use them
 - Streams for pictures and traces: `App.on_data()` calls a function with every new array,
   or only with the newest one, also in its own thread. Drivers use `add_stream()` and
   `send_stream()`. Only a few arrays wait at any time, and the `HealthWidget` shows how

@@ -23,6 +23,22 @@ provide a pull request.
        -
 
 
+- Cameras:
+
+  The ImageWidget shows the live picture of a camera.
+
+  .. list-table::
+     :widths: 50 50
+     :header-rows: 0
+     :align: left
+
+     * - Included instruments:
+       -
+     * - Webcams, network cameras, and all others that `OpenCV <https://opencv.org>`_
+         supports (``pip install "hardware-control[camera]"``)
+       -
+
+
 - Flow Controller:
 
   The FlowController control widget provides a UI for gas flow controllers.

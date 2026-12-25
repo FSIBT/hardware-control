@@ -32,6 +32,8 @@ if sys.version_info >= (3, 15):
         logging,
         remote_access,
         remote_access_gui,
+        save_every,
+        save_image,
         setup_logging,
         setup_logging_docopt,
         zmq_helper,

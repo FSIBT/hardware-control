@@ -7,6 +7,7 @@ from .HCMainWindow import HCMainWindow
 from .logging import setup_logging, setup_logging_docopt
 from .ZMQAdapter import ZMQAdapter
 from .ZMQRemoteAdapter import ZMQSingleInstrument, ZMQRemoteAdapter
+from .images import save_every, save_image
 from . import hooks
 from .alarm import Alarm
 from . import error_handling

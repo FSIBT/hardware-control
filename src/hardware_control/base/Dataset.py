@@ -49,7 +49,7 @@ class Dataset(QObject):
     seconds since 1970.
 
     self.data only has the latest rows, at most ``max_rows`` (100,000 by default, or about
-    a day with a new row every second). Older ones are in the history of the App, see
+    a day with a new row every second), and less if they have large arrays. Older ones are in the history of the App, see
     :class:`~hardware_control.base.storage.target.History`. Use :meth:`read` or
     :meth:`to_pandas` to get these too.
 
@@ -90,6 +90,9 @@ class Dataset(QObject):
 
         # the number of rows to keep in memory
         self.max_rows = 100_000
+        # bytes for arrays, e.g. traces, before the oldest rows are removed from memory
+        self.max_array_memory = 500_000_000
+        self._array_memory = 0
         # The number of the first row in self.data. Rows are counted from the start of the
         # program, and rows before this one are no longer in memory.
         self._first_row = 0
@@ -160,6 +163,7 @@ class Dataset(QObject):
         self._first_row += len(self)
         self._start_row, self._start_time = self._first_row, None
         self.data = defaultdict(list)
+        self._array_memory = 0
         if (target := self._history_target) is not None:
 
             def delete():
@@ -600,6 +604,7 @@ class Dataset(QObject):
             if isinstance(value, np.ndarray):
                 # a driver can use the memory of its arrays again
                 value = value.copy()
+                self._array_memory += value.nbytes
             column = self.data[f"{instrument}:{parameter}"]
             # all columns need the same length, also if they were added later
             column.extend([None] * (len(self) - 1 - len(column)))
@@ -613,6 +618,10 @@ class Dataset(QObject):
         count = len(self) - self.max_rows
         # not every time, since this moves all the others
         if count <= self.max_rows // 10:
+            count = 0
+        if self._array_memory > self.max_array_memory:
+            count = max(count, math.ceil(len(self) / 4))
+        if count == 0:
             return
         history = self._history()
         saved = min((t.next_row for t in self.targets), default=self._first_row + count)
@@ -621,10 +630,15 @@ class Dataset(QObject):
             return
         if history is None and self._first_row == self._start_row:
             logger.warning(
-                f"Dataset '{self.name}' only keeps the last {self.max_rows} rows, since"
+                f"Dataset '{self.name}' only keeps the last {len(self) - count} rows, since"
                 " the App has no history"
             )
         for column in self.data.values():
+            self._array_memory -= sum(
+                value.nbytes
+                for value in column[:count]
+                if isinstance(value, np.ndarray)
+            )
             del column[:count]
         self._first_row += count
 

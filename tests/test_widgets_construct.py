@@ -55,6 +55,7 @@ arguments = {
     "HCSpinBox": (*V, "V"),
     "HCLabel": (*V, "V"),
     "HCDoubleSpinComboBox": (*V, "V", {"V": 1, "mV": 1000}),
+    "ImageWidget": (),
     "HCFixedLabel": (*V, "0.0"),
     "TracePlotter": (app, "psu", "Traces", [1], ["CH1"], ["V"]),
 }
