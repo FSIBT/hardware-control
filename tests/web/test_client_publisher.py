@@ -71,6 +71,9 @@ class FakeApp:
             return True
         return self.values[(instrument, parameter)]
 
+    def get_name(self, instrument, parameter, default):
+        return default
+
     def add_auto_update_instrument_parameter(self, instrument, parameter):
         self.auto_updates.append((instrument, parameter))
 
@@ -183,7 +186,8 @@ def test_non_numeric_sampled_values_sent_as_null(app, live_server, make_publishe
     )
     points = web.data(["B/psu_V"], 0)["channels"]["B/psu_V"]["points"]
     assert points[-1][1] is None
-    assert pub.status[0] == "connected"
+    # set after the answer of the server
+    assert wait_until(lambda: pub.status[0] == "connected")
 
 
 def test_state_sent_on_every_tick(app, restartable_server, make_publisher):
@@ -1027,6 +1031,8 @@ def test_rows_recorded_next_to_another_run_are_dropped(
     assert wait_until(
         lambda: len(web.data(["B/psu_V"], 0)["channels"]["B/psu_V"]["points"]) == 2
     )
+    # the clocks are compared with an accuracy of the time a request takes
+    time.sleep(0.5)
     second._worker.next_attempt = 0.0
     tick(second)
     assert wait_until(lambda: len(backlog_rows(second.backlog)[0]) == 2)

@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Breaking changes
+- Plots: zooming or moving switches "autoscale" off, and what you add to `plot.axes` is
+  no longer deleted. `update()` is no longer called for new data; a class of your own
+  based on `PlotTool` needs `draw()` instead. `plot_obj_lst` and `ax_lst` are gone
+- `Alarm(...)` raises an error for an unknown comparator or without a threshold. Before,
+  such an alarm never went off. Without an `action` it only shows the alarm
 - Datasets keep the latest 100,000 rows in memory (`Dataset.max_rows`). Older ones are
   read from files with `Dataset.read()` and `Dataset.to_pandas()`. The time in
   `Dataset.data["time:time"]` is a number and not text
@@ -61,6 +66,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `App.zmq_publisher_address` is gone
 
 ### Added
+- Plots stay fast with millions of rows: 10 days with 8 lines and a row each second
+  take 0.04 s to draw. The data is read in the background, and every value is shown after zooming in
+- Plots show older data from the history, also from before the program was started, with
+  a new list for the time range and `PlotTool.set_time_range()`
+- `PlotTool(app, backend="pyqtgraph")` draws faster than matplotlib, which is still the
+  default
+- Plots show the limits of alarms and the times in which an alarm was active
+- `PlotTool(None, source=FileSource(filename))` plots a file
+- `Alarm(..., compare_to="CH1_V_SET")` goes off if a readback does not follow its setpoint
+- The name of an alarm is optional, and `Alarm.times` has the times in which its
+  condition was met
 - Datasets can be saved as SQLite, CSV, HDF5, and Parquet. All formats keep the exact
   values and types, and `Dataset.load()` reads them again. HDF5 and Parquet need
   `pip install "hardware-control[hdf5]"` or `[parquet]`
@@ -111,6 +127,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Simulated values for the drivers that had none
 
 ### Changed
+- Plots are only drawn if they are visible and there is new data, at most 10 times per
+  second. Missing values are a gap in the line; before, the line went on
+- Every alarm is logged. An error in the function of an alarm no longer stops the
+  others, and a parameter that does not exist is reported
 - A value that the driver does not allow is already rejected in the App
 - `hc-query`, `hc-mcp`, and the Python client wait for the result of the
   instrument, up to 5 s. `success` now means that the driver sent the value
@@ -134,6 +154,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unknown turns off
 
 ### Fixed
+- A plot without a dataset logged an error every second. It now shows the first one
+- The time axis of plots shows the date if there is more than a day
 - Two datasets with autosave and no filename wrote to the same file
 - The table with the data was slow with many rows, showed True as 1, and did not show
   datasets that were added later

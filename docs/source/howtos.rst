@@ -10,6 +10,7 @@ How To
    adding_instruments.md
    virtual_instruments.md
    saving_data.md
+   plots_and_alarms.md
    remote_instruments
    remote_access
    web_monitor

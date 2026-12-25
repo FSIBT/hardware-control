@@ -6,8 +6,6 @@ from pathlib import Path
 from PyQt6.QtCore import QObject, pyqtSignal, QUrl
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 
-from rich import print
-
 from .alarm import Alarm
 
 logger = logging.getLogger(__name__)
@@ -47,26 +45,72 @@ class AlarmManager(QObject):
         Note that there might be multiple alarms for the same
         inst/parameter combination, e.g., a high/low alarm.
         """
-        for a in self.alarms:
-            if a.instrument == instrument and a.parameter == parameter:
-                if a.evaluate(value):
-                    self._trigger(a)
+        # an action can add or remove alarms
+        for a in list(self.alarms):
+            is_value = (a.instrument, a.parameter) == (instrument, parameter)
+            if a.reference is None:
+                triggered = is_value and a.evaluate(value)
+            elif is_value or a.reference == (instrument, parameter):
+                triggered = a.evaluate(self._difference(a), new_data=is_value)
+            else:
+                continue
+            if triggered:
+                self._trigger(a)
+
+    def _difference(self, alarm: Alarm) -> float | None:
+        """Return how far the two parameters of an alarm are apart."""
+        try:
+            value = float(self._last_value(alarm.instrument, alarm.parameter))
+            return abs(value - float(self._last_value(*alarm.reference)))
+        except (KeyError, TypeError, ValueError):
+            return None  # one of the two is not known yet, or is not a number
+
+    def _last_value(self, instrument: str, parameter: str) -> Any:
+        """Return the last value, or the last one that was set if it cannot be read."""
+        value = self.app.get_instrument_parameter(instrument, parameter)
+        if value is None:
+            value = self.app.get_instrument_parameter(instrument, parameter, True)
+        return value
+
+    def get_name(self, alarm: Alarm) -> str:
+        """Return the name of an alarm for people.
+
+        This is its alias, or the name of the parameter from :meth:`.App.set_name`.
+        """
+        if alarm.alias:
+            return alarm.alias
+        default = f"{alarm.instrument}:{alarm.parameter}"
+        if self.app is None:
+            return default
+        return self.app.get_name(alarm.instrument, alarm.parameter, default)
 
     def check_no_data(self) -> None:
         """Trigger alarms that have not received data for too long.
 
         The main app calls this regularly.
         """
-        for a in self.alarms:
+        for a in list(self.alarms):
             if a.evaluate_no_data():
                 logger.warning(
-                    f"Alarm '{a.alias}': no data from {a.instrument}:{a.parameter} for {a.no_data_after} s"
+                    f"Alarm '{self.get_name(a)}': no data from {a.instrument}:{a.parameter} for {a.no_data_after} s"
                 )
                 self._trigger(a)
 
     def add_alarm(self, alarm: Alarm) -> None:
+        """Add an alarm. A parameter that does not exist is logged as an error."""
+        self._check_parameter(alarm.instrument, alarm.parameter)
+        if alarm.reference is not None:
+            self._check_parameter(*alarm.reference)
         self.alarms.append(alarm)
         self.alarms_changed.emit()
+
+    def _check_parameter(self, instrument: str, parameter: str) -> None:
+        # the instrument can also be added after the alarm
+        if instrument in getattr(self.app, "_data", {}):
+            if not self.app.is_parameter(instrument, parameter):
+                logger.error(
+                    f"An alarm uses '{parameter}', which '{instrument}' does not have"
+                )
 
     def remove_alarm(self, alarm: Alarm) -> None:
         try:
@@ -96,14 +140,24 @@ class AlarmManager(QObject):
         If the action is a string, we assume it's a sounds file and will
         try to play it.
         """
+        if not alarm.no_data:
+            logger.warning(f"Alarm '{self.get_name(alarm)}': {alarm.condition}")
         if isinstance(alarm.action, str):
             file = Path(alarm.action)
             if file.exists():
                 self.play_sound(alarm, file)
             else:
-                print(f"[red]ALARM[/] {alarm} ... sounds file cannot be found!")
+                logger.error(
+                    f"Alarm '{self.get_name(alarm)}': there is no sound file {file}"
+                )
         elif callable(alarm.action):
-            alarm.action(alarm)
+            try:
+                alarm.action(alarm)
+            except Exception:
+                # the other alarms must still work
+                logger.exception(
+                    f"Error in the action of alarm '{self.get_name(alarm)}'"
+                )
         self.alarm_triggered.emit(alarm)
 
     def play_sound(self, alarm: Alarm, filename: Path) -> None:

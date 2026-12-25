@@ -68,6 +68,18 @@ Your calls of `ZMQSingleInstrument` and `add_remote_instrument` still work.
 
 See [Saving Data](saving_data.md) for all formats and settings.
 
+## Plots and alarms
+
+- If you zoom in a plot, it stays like this until you click on the house in the toolbar or
+  on "autoscale".
+- `plot.axes` is no longer cleared for each update: add lines or change the scale only once,
+  and not in each update.
+- A class of your own based on `PlotTool` that changes the plot in `update()` has to do this
+  in `draw()`.
+- An alarm with an unknown comparator, or without a threshold, raises an error now.
+
+See [Plots and Alarms](plots_and_alarms.md) for what is new.
+
 ## Your own drivers
 
 Tell `add_parameter` the type of each parameter, and if you like also its unit

@@ -1,0 +1,317 @@
+"""Where plots get their data from: a dataset of the App, or a file."""
+
+from abc import ABC, abstractmethod
+from collections.abc import Callable, Hashable, Iterable
+from dataclasses import dataclass
+import logging
+import math
+import time
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from . import storage
+from .Dataset import Dataset
+from .reduce import MAX_POINTS, Series, add_gaps, join, reduce, to_numbers
+from .storage import TIME, FormatError, sqlite
+
+logger = logging.getLogger(__name__)
+
+# types of columns that cannot be a line in a plot
+NOT_NUMBERS = ("dict", "array")
+
+
+@dataclass(frozen=True)
+class Channel:
+    """A line of a plot.
+
+    Parameters
+    ----------
+    key
+        "instrument:parameter"
+    label
+        The name with the unit
+    axis
+        1 for the axis on the left, 2 for the one on the right
+    unit
+        The unit of the values
+    """
+
+    key: str
+    label: str
+    axis: int = 1
+    unit: str = ""
+
+
+class PlotSource(ABC):
+    """Data for a plot.
+
+    The functions are called in the thread of the GUI and must be fast. Everything that
+    takes time is in the function that :meth:`request` returns.
+    """
+
+    name: str = ""
+
+    @abstractmethod
+    def channels(self) -> list[Channel]:
+        """Return all lines that are possible."""
+
+    @abstractmethod
+    def version(self) -> Hashable:
+        """Return something that is different once there is new data."""
+
+    @abstractmethod
+    def request(
+        self,
+        keys: Iterable[str],
+        start: float | None = None,
+        end: float | None = None,
+        seconds: float | None = None,
+        max_points: int = MAX_POINTS,
+    ) -> Callable[[], dict[str, Series]]:
+        """Return a function that gets the points; it can run in another thread.
+
+        Parameters
+        ----------
+        keys
+            The lines to return
+        start
+            In seconds since 1970. By default the start of the program, or of the file.
+        end
+            By default the latest data
+        seconds
+            Instead of a start: only return the last seconds, ``math.inf`` returns also
+            the oldest data
+        max_points
+            At most about this many points for each line
+        """
+
+
+def read_files(
+    files: Iterable[Path],
+    keys: list[str],
+    start: float,
+    end: float,
+    max_points: int = MAX_POINTS,
+) -> dict[str, Series]:
+    """Return the points from one or more SQLite files."""
+    parts: dict[str, list[Series]] = {key: [] for key in keys}
+    ranges = []
+    for file in files:
+        try:
+            if (times := sqlite.time_range(file)) is not None:
+                ranges.append((times[0], times[1], file))
+        except FormatError as e:
+            logger.error(f"Cannot read {file}: {e}")
+    for first, last, file in sorted(ranges, key=lambda r: r[:2]):
+        if last < start or first > end:
+            continue
+        begin, stop = max(start, first), min(end, last)
+        found = sqlite.read_reduced(file, begin, stop, keys, max_points)
+        runs = [run.get("started") for run in sqlite.read_info(file).runs]
+        runs = [run for run in runs if isinstance(run, int | float)]
+        for key, series in found.items():
+            parts[key].append(add_gaps(series, runs))
+    return {key: join(series) for key, series in parts.items()}
+
+
+class DatasetSource(PlotSource):
+    """The data of a dataset: the rows in memory, and older ones from the history."""
+
+    def __init__(self, dataset: Dataset) -> None:
+        self.dataset = dataset
+        # the last result from the history, since old data does not change
+        self._old: tuple[Hashable, dict[str, Series]] | None = None
+
+    @property
+    def name(self) -> str:
+        return self.dataset.name
+
+    def channels(self) -> list[Channel]:
+        if not self.dataset.instruments:  # loaded from a file, or filled by the program
+            return channels_of(self.dataset.columns())
+        result = {}
+        for instrument, parameter, axis in self.dataset.instruments:
+            key = f"{instrument}:{parameter}"
+            column = self.dataset.get_column(key)
+            if column.type not in NOT_NUMBERS:
+                result[key] = Channel(key, column.label, axis or 1, column.unit)
+        return list(result.values())
+
+    def version(self) -> Hashable:
+        return id(self.dataset), self.dataset.first_row, len(self.dataset)
+
+    def request(self, keys, start=None, end=None, seconds=None, max_points=MAX_POINTS):
+        dataset = self.dataset
+        keys = list(keys)
+        if seconds is not None:
+            start = (dataset.last(TIME) or time.time()) - seconds
+        elif start is None:
+            start = dataset.start_time
+        start = -math.inf if start is None else start
+        end = math.inf if end is None else end
+        # copies, since the dataset gets new rows while the thread works
+        times = list(dataset.data.get(TIME, ()))
+        columns = {key: list(dataset.data.get(key, ())) for key in keys}
+        # the older rows are in these files
+        older = None
+        if start < (times[0] if times else math.inf):
+            older = dataset.older_files()
+        version = (id(dataset), dataset.start_time)
+        from_start = version[1] if seconds is None and start == version[1] else None
+
+        def get() -> dict[str, Series]:
+            found = get_all()
+            if from_start is None:
+                return found
+            # nothing from before, not even the next point
+            return {
+                key: Series(
+                    series.times[series.times >= from_start],
+                    series.values[series.times >= from_start],
+                    series.complete,
+                )
+                for key, series in found.items()
+            }
+
+        def get_all() -> dict[str, Series]:
+            t = to_numbers(times)
+            values = {key: to_numbers(column) for key, column in columns.items()}
+            values = {key: _with_length(v, len(t)) for key, v in values.items()}
+            t, values = _sorted(t, values)
+            if older is None:
+                return reduce(t, values, start, end, max_points)
+            before = math.nextafter(t[0], -math.inf) if len(t) else math.inf
+            request = (version, tuple(keys), start, min(end, before), max_points)
+            if self._old is None or self._old[0] != request:
+                found = read_files(older(), keys, start, min(end, before), max_points)
+                self._old = (request, found)
+            old = self._old[1]
+            new = reduce(t, values, start, end, max_points)
+            # the program did not run before its first row
+            runs = [version[1]] if version[1] is not None else []
+            return {
+                key: add_gaps(_join(old[key], new[key], start, end, max_points), runs)
+                for key in keys
+            }
+
+        return get
+
+
+def _join(
+    old: Series, new: Series, start: float, end: float, max_points: int
+) -> Series:
+    """Put older and newer points together, without too many points."""
+    if len(new):
+        # the file can also have rows that are still in memory
+        count = np.searchsorted(old.times, new.times[0], "left")
+        old = Series(old.times[:count], old.values[:count], old.complete)
+    series = join([old, new])
+    if len(series) <= 2 * max_points:
+        return series
+    complete = series.complete
+    series = reduce(series.times, {"": series.values}, start, end, max_points)[""]
+    series.complete = series.complete and complete
+    return series
+
+
+def _with_length(values: np.ndarray, length: int) -> np.ndarray:
+    """Fill a column that is shorter than the times."""
+    missing = max(0, length - len(values))
+    return np.concatenate([values, np.full(missing, math.nan)])[:length]
+
+
+def _sorted(
+    times: np.ndarray, values: dict[str, np.ndarray]
+) -> tuple[np.ndarray, dict[str, np.ndarray]]:
+    """Sort by time, e.g. after the clock of the computer was set back."""
+    if np.all(np.diff(times) >= 0):  # False if there is a NaN
+        return times, values
+    order = np.argsort(times, kind="stable")
+    order = order[~np.isnan(times[order])]
+    return times[order], {key: column[order] for key, column in values.items()}
+
+
+def channels_of(columns: Iterable[storage.Column]) -> list[Channel]:
+    """Return the lines for the columns of a file."""
+    return [
+        Channel(column.key, column.label, 1, column.unit)
+        for column in columns
+        if column.key != TIME and column.type not in NOT_NUMBERS
+    ]
+
+
+class FileSource(PlotSource):
+    """The data in a file of :meth:`.Dataset.save` or autosave.
+
+    New data is shown while a program still writes to the file.
+
+    Raises
+    ------
+    ValueError
+        If the file is damaged or not a dataset
+    """
+
+    def __init__(self, filename: str | Path) -> None:
+        self.path = Path(filename)
+        self._channels: list[Channel] = []
+        self._channels_version: Hashable = None
+        # all data if it is not SQLite
+        self._loaded: tuple[Hashable, Any] = (None, None)
+        self.name = self.path.stem
+        self.info = storage.load_info(self.path)
+        self.name = self.info.dataset or self.name
+        self._channels = channels_of(self.info.columns)
+        self._channels_version = self.version()
+
+    @property
+    def is_sqlite(self) -> bool:
+        return storage.format_of(self.path) == "SQLITE"
+
+    def version(self) -> Hashable:
+        try:
+            state = self.path.stat()
+        except OSError:
+            return None
+        return state.st_mtime_ns, state.st_size
+
+    def channels(self) -> list[Channel]:
+        return self._channels
+
+    def request(self, keys, start=None, end=None, seconds=None, max_points=MAX_POINTS):
+        keys = list(keys)
+        start = -math.inf if start is None else start
+        end = math.inf if end is None else end
+        version = self.version()
+
+        def first_time(last: float | None) -> float:
+            return start if seconds is None or last is None else last - seconds
+
+        def get() -> dict[str, Series]:
+            if version != self._channels_version:  # there can be new columns
+                self.info = storage.load_info(self.path)
+                self._channels = channels_of(self.info.columns)
+                self._channels_version = version
+            if self.is_sqlite:
+                times = sqlite.time_range(self.path)
+                begin = first_time(None if times is None else times[1])
+                return read_files([self.path], keys, begin, end, max_points)
+            if self._loaded[0] != version or version is None:
+                self._loaded = (version, self._load())
+            times, columns = self._loaded[1]
+            begin = first_time(times[-1] if len(times) else None)
+            wanted = {key: columns[key] for key in keys if key in columns}
+            runs = [run.get("started") for run in self.info.runs]
+            runs = [run for run in runs if isinstance(run, int | float)]
+            found = reduce(times, wanted, begin, end, max_points)
+            return {key: add_gaps(series, runs) for key, series in found.items()}
+
+        return get
+
+    def _load(self) -> tuple[np.ndarray, dict[str, np.ndarray]]:
+        """Read all columns with numbers."""
+        table = storage.load(self.path)
+        wanted = {channel.key for channel in channels_of(table.info.columns)}
+        columns = {k: to_numbers(v) for k, v in table.data.items() if k in wanted}
+        return _sorted(to_numbers(table.data.get(TIME, [])), columns)

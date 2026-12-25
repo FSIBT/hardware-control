@@ -16,6 +16,7 @@ from typing import Any
 
 import numpy as np
 
+from ..reduce import MAX_POINTS, Series, as_number, from_extremes, join, slice_width
 from .common import (
     TIME,
     Column,
@@ -361,3 +362,99 @@ def delete_all(path: Path) -> None:
         check(connection, path)
         connection.execute("DELETE FROM data")
         connection.execute("PRAGMA incremental_vacuum").fetchall()
+
+
+def read_reduced(
+    path: Path,
+    start: float,
+    end: float,
+    keys: Iterable[str],
+    max_points: int = MAX_POINTS,
+) -> dict[str, Series]:
+    """Return the points to plot, see :func:`~hardware_control.base.reduce.reduce`.
+
+    SQLite does most of the work, so that this is also possible for large files. A key
+    that is not in the file is left out.
+    """
+    with reading(path) as connection:
+        columns = {column.key: name for name, column in _read_columns(connection)}
+        keys = [key for key in keys if key in columns and key != TIME]
+        if TIME not in columns or not keys:
+            return {}
+        t = quoted(columns[TIME])
+        connection.create_function("as_number", 1, _text_as_number, deterministic=True)
+        numbers = [_as_number(quoted(columns[key])) for key in keys]
+        # an int in SQLite can be compared with infinity, but Python has to pass a float
+        limits = (float(start), float(end))
+
+        def rows(where: str, values=()) -> list[tuple]:
+            query = f"SELECT {t}, {', '.join(numbers)} FROM data WHERE {where}"
+            return connection.execute(query, values).fetchall()
+
+        def as_series(rows: list[tuple]) -> dict[str, Series]:
+            table = np.array(rows, dtype=float).reshape(-1, len(keys) + 1)
+            table = table[np.argsort(table[:, 0], kind="stable")]
+            return {
+                key: Series(table[:, 0], table[:, i + 1]) for i, key in enumerate(keys)
+            }
+
+        # the lines have to reach the edge of the plot
+        before = as_series(rows(f"{t} < ? ORDER BY {t} DESC LIMIT 1", limits[:1]))
+        after = as_series(rows(f"{t} > ? ORDER BY {t} LIMIT 1", limits[1:]))
+        # one more to see if there are too many
+        found = rows(f"{t} BETWEEN ? AND ? LIMIT {max_points + 1}", limits)
+        if len(found) <= max_points:
+            inside = as_series(found)
+        else:
+            inside = _extremes(connection, t, numbers, keys, limits, max_points)
+        return {key: join([before[key], inside[key], after[key]]) for key in keys}
+
+
+def _text_as_number(value: str | bytes) -> float | None:
+    number = as_number(decode(value, None))
+    return None if math.isnan(number) else number
+
+
+def _as_number(name: str) -> str:
+    """Return SQL for a column as a number, or NULL if it is something else."""
+    return (
+        f"CASE typeof({name}) WHEN 'integer' THEN {name}"
+        f" WHEN 'real' THEN CASE WHEN abs({name}) < 9e999 THEN {name} END"
+        f" WHEN 'text' THEN as_number({name})"
+        # e.g. a bool in a column for float, but not an array
+        f" WHEN 'blob' THEN CASE WHEN length({name}) < 64 THEN as_number({name}) END"
+        " END"
+    )
+
+
+def _extremes(
+    connection: sqlite3.Connection,
+    t: str,
+    numbers: list[str],
+    keys: list[str],
+    limits: tuple[float, float],
+    max_points: int,
+) -> dict[str, Series]:
+    """Return the smallest and largest values of each slice."""
+    where = f"FROM data WHERE {t} BETWEEN ? AND ?"
+    (first,) = connection.execute(f"SELECT min({t}) {where}", limits).fetchone()
+    (last,) = connection.execute(f"SELECT max({t}) {where}", limits).fetchone()
+    width = slice_width(first, last, max_points)
+    values = ", ".join(f"min({n}), max({n}), count({n})" for n in numbers)
+    query = (
+        f"SELECT min({t}), max({t}), count(*), {values} {where}"
+        f" GROUP BY CAST({t} / ? AS INTEGER) ORDER BY 1"
+    )
+    table = np.array(
+        connection.execute(query, (*limits, width)).fetchall(), dtype=float
+    )
+    return {
+        key: from_extremes(
+            table[:, 0],
+            table[:, 1],
+            table[:, 3 + 3 * i],
+            table[:, 4 + 3 * i],
+            table[:, 5 + 3 * i] < table[:, 2],
+        )
+        for i, key in enumerate(keys)
+    }

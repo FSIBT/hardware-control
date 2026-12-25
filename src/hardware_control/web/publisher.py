@@ -700,10 +700,7 @@ class WebPublisher(QObject):
             "t": t,
             "alarm": _alarm_name(alarm),
             "action": action,
-            "message": (
-                f"{alarm.instrument}:{alarm.parameter} "
-                f"{alarm.comparator} {alarm.threshold}"
-            ),
+            "message": alarm.condition,
         }
         self._latched = self._latched_aliases()
         queue_.put(([], [], [event], self._latched))

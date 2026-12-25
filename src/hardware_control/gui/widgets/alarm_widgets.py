@@ -67,9 +67,11 @@ class AlarmPanel(QWidget):
             # alarm information
             for col, text in enumerate(
                 (
-                    a.alias,
+                    self.manager.get_name(a),
                     a.instrument,
-                    a.parameter,
+                    a.parameter
+                    if a.compare_to is None
+                    else f"|{a.parameter} - {a.compare_to}|",
                     a.comparator,
                     str(a.threshold),
                     str(a.duration),

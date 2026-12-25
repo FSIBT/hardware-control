@@ -136,6 +136,22 @@ class Dataset(QObject):
         """The number of the first row in self.data, counted from the start."""
         return self._first_row
 
+    @property
+    def start_time(self) -> float | None:
+        """The time of the first row since the start, or since :meth:`clear`."""
+        return self._start_time
+
+    def older_files(self) -> Callable[[], list[Path]] | None:
+        """Return a function for the SQLite files with rows that are not in memory.
+
+        The function looks at the files and can run in another thread. This is None if
+        nothing is saved.
+        """
+        if (target := self._history()) is None:
+            return None
+        name = self.name
+        return lambda: target.files(name)
+
     def clear(self) -> None:
         """Delete all data, also the history of the App.
 
@@ -244,9 +260,10 @@ class Dataset(QObject):
 
     def columns(self) -> list[Column]:
         """Return the name, unit, and type of all columns."""
-        return [self._column(key) for key in self.data]
+        return [self.get_column(key) for key in self.data]
 
-    def _column(self, key: str) -> Column:
+    def get_column(self, key: str) -> Column:
+        """Return the name, unit, and type of a column."""
         if key in self._loaded_columns:
             return self._loaded_columns[key]
         if key == TIME:
