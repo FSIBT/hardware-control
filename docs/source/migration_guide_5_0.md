@@ -94,6 +94,8 @@ See [Saving Data](saving_data.md) for all formats and settings.
   and not in each update.
 - A class of your own based on `PlotTool` that changes the plot in `update()` has to do this
   in `draw()`.
+- Plots show the time of the time zone of the computer, and no longer always the one of
+  California. Use `PlotTool(app, time_zone="America/Los_Angeles")` for the old behavior.
 - An alarm with an unknown comparator, or without a threshold, raises an error now.
 
 See [Plots and Alarms](plots_and_alarms.md) for what is new.

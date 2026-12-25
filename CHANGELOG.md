@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Plots: zooming or moving switches "autoscale" off, and what you add to `plot.axes` is
   no longer deleted. `update()` is no longer called for new data; a class of your own
   based on `PlotTool` needs `draw()` instead. `plot_obj_lst` and `ax_lst` are gone
+- Plots use the time zone of the computer. Before, the default was "America/Los_Angeles"
 - `Alarm(...)` raises an error for an unknown comparator or without a threshold. Before,
   such an alarm never went off. Without an `action` it only shows the alarm
 - Datasets keep the latest 100,000 rows in memory (`Dataset.max_rows`), and at most

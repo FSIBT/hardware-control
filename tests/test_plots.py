@@ -1,5 +1,6 @@
 """Tests for the plots, with both backends."""
 
+import datetime
 import math
 import threading
 import time
@@ -135,6 +136,23 @@ def test_time_zone(app, zone, hour):
     assert mdates.num2date(line.get_xdata()[0]).timestamp() == pytest.approx(T0)
     label = plot.axes.xaxis.get_major_formatter()(line.get_xdata()[0])
     assert label.startswith(f"{hour:02}:26:40")
+
+
+def test_default_time_zone_is_the_one_of_the_computer(app):
+    plot = PlotTool(app, active_update=False)
+    plot.update()
+    (line,) = plot.axes.get_lines()
+    label = plot.axes.xaxis.get_major_formatter()(line.get_xdata()[0])
+    assert label.startswith(time.strftime("%H:%M:%S", time.localtime(T0)))
+
+
+@pytest.mark.filterwarnings("error")
+@pytest.mark.parametrize("hours", [0.01, 5, 24, 100, 109, 119, 240, 9000])
+def test_number_of_ticks(app, hours):
+    plot = PlotTool(app, active_update=False)
+    start = mdates.date2num(datetime.datetime(2026, 12, 25))
+    plot.axes.set_xlim(start, start + hours / 24)
+    assert 3 <= len(plot.axes.get_xticks()) <= 10
 
 
 def test_unknown_backend_and_objects_of_matplotlib(app):

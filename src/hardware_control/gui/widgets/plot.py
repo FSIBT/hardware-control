@@ -75,7 +75,7 @@ class PlotBase(QWidget):
     active_update
         Show new data. If False, this only happens with :meth:`update`.
     time_zone
-        A name such as "Europe/Berlin", or None for the one of the computer
+        A name such as "Europe/Berlin". By default the one of the computer.
     backend
         "matplotlib", or "pyqtgraph", which is faster. With pyqtgraph there is no
         ``fig`` and ``axes``, use ``plot.canvas.plot_item`` instead.
@@ -100,7 +100,7 @@ class PlotBase(QWidget):
         width: int = 500,
         height: int = 500,
         active_update: bool = True,
-        time_zone: str | None = "America/Los_Angeles",
+        time_zone: str | None = None,
         dpi: int = 100,
         backend: str = "matplotlib",
         max_redraws: float = 10,

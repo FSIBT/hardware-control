@@ -67,7 +67,9 @@ class MatplotlibCanvas(PlotCanvas):
 
     def _create_axes(self) -> None:
         zone = self.zone or datetime.datetime.now().astimezone().tzinfo
-        self.axes.xaxis.set_major_locator(mdates.AutoDateLocator(tz=zone, maxticks=9))
+        # with more minticks it finds no good distance for 4 to 5 days
+        locator = mdates.AutoDateLocator(tz=zone, minticks=3, maxticks=9)
+        self.axes.xaxis.set_major_locator(locator)
         self.axes.xaxis.set_major_formatter(FuncFormatter(self._format))
         self.axes.fmt_xdata = lambda x: format_time(
             self._seconds(x), DAY * 2, self.zone
