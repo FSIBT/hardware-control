@@ -25,7 +25,7 @@ extensions = [
 # in the order of the source code, where related functions are together
 autodoc_member_order = "bysource"
 
-myst_enable_extensions = ["colon_fence", "deflist"]
+myst_enable_extensions = ["attrs_inline", "colon_fence", "deflist"]
 # links to a heading, such as page.md#a-heading
 myst_heading_anchors = 3
 

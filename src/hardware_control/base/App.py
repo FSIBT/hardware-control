@@ -22,6 +22,7 @@ import datetime
 from importlib.metadata import PackageNotFoundError, version
 
 from platformdirs import user_cache_dir
+from PyQt6 import sip
 from PyQt6.QtWidgets import QApplication
 from PyQt6.QtCore import QTimer
 import psutil
@@ -1101,7 +1102,7 @@ class App(QApplication):
         entry["read_value"] = value
 
         self.alarm_manager.process_update(name, parameter, value)
-        for widget in entry["widgets"]:
+        for widget in self._existing_widgets(entry):
             widget.hc_update()
 
         functions = self._on_change.get((name, parameter))
@@ -1261,6 +1262,22 @@ class App(QApplication):
             self._units[key] = unit
         self._tell_widgets("update_description", instrument, parameter)
 
+    @staticmethod
+    def _existing_widgets(entry: dict) -> list:
+        """Return the widgets of a parameter, and forget those that Qt deleted.
+
+        Qt deletes widgets with their window, or if they never got one.
+        """
+
+        def is_deleted(widget) -> bool:
+            if not isinstance(widget, sip.wrapper):
+                # made of several widgets
+                widget = getattr(widget, "label", None)
+            return isinstance(widget, sip.wrapper) and sip.isdeleted(widget)
+
+        entry["widgets"] = [w for w in entry["widgets"] if not is_deleted(w)]
+        return list(entry["widgets"])
+
     def _tell_widgets(
         self, method: str, instrument: str, parameter: str | None = None
     ) -> None:
@@ -1272,8 +1289,9 @@ class App(QApplication):
         for name in [parameter] if parameter is not None else list(entries):
             entry = entries.get(name)
             # some keys are not parameters
-            widgets = entry.get("widgets", []) if isinstance(entry, dict) else []
-            for widget in list(widgets):
+            if not isinstance(entry, dict) or "widgets" not in entry:
+                continue
+            for widget in self._existing_widgets(entry):
                 function = getattr(widget, method, None)
                 if callable(function):
                     function()

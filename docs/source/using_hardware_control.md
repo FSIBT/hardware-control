@@ -1,193 +1,153 @@
 # Write a Control Program
 
-Hardware Control supplies a collection of widgets and instrument drivers for controlling
-instruments. This guide will walk you through setting up a simple control
-program using Hardware Control.
+In this tutorial you write a program that heats a sample: it sets a voltage, shows and
+saves a temperature, and warns you if the sample gets too hot. You don't need any hardware,
+since all instruments can be simulated.
 
-**Requirements:** Python 3.12 or higher (up to 3.15 is tested)
+Install Hardware Control first, see [Installation](installation.rst). Then put the code of
+each step below the code of the step before into a file `heater.py`. The code of all steps
+together is the complete program.
 
-## 1. Import Hardware Control
-
-Once installed (see installation instructions if you need help), you can import
-Hardware Control with the following statement:
-
-    import hardware_control as hc
-
-Now you can access any instrument with `hc.instruments.<instrument_class_name>` and all other
-classes, including the user interfaces, with `hc.gui.<class_name>`.
-
-## 2. Create an App Class
-
-Hardware Control uses Qt to create windows and graphics. Qt applications expect
-the user to create a class that inherits from QMainWindow. To create your
-Hardware Control program, you must also create a class and inherit from
-HCMainWindow, Hardware Control's main window class which inherits from QMainWindow. The
-class would start off looking like:
-
-    class DemoProgram(hc.HCMainWindow):
-        def __init__(self, app):
-            super().__init__(app)
-            # code to define the GUI
-
-
-A MainWindow requires a QT-app class object as an argument. HCMainWindow will automatically
-create an QT-app class object, but you can also define it explicitly as we will do below.
-
-## 3. Create and Add Instruments
-
-Your program will focus on three main objectives: using instrument drivers to communicate
-with instruments, using frontend GUI interfaces that contain widgets and GUI elements
-to let you interact with your instrument, and adding these widgets and GUI elements
-to the main window.
-
-1. Create an instrument driver
-
-	To create an instrument driver, find the appropriate instrument
-	class and initialize it with an instrument name and the physical instrument's
-  connection address. The type of address will change depending on the instrument
-  class. Most instrument drivers accept IP addresses, but others use alternative
-  protocols such as USB, MODBUS or GPIB. You will need to check your instrument's
-  documentation to make sure you configure it correctly. We then connect the instrument
-  to the main app via the add_instrument function.
-
-            self.app.add_instrument(hc.instruments.Keysight_4000X("scope", "192.168.0.2"))
-
-2. Create a Control Widget
-
-	The control widget or frontend will show the data of the
-	instrument to the user and provide controls to change values
-	in the instrument. To create the control widget, create an
-	class instance of the control widget class and pass the app
-	and the name of the instrument to it.
-
-            self.scope_wdgt = hc.gui.Oscilloscope(app, "scope")
-
-3. Add Widget to Layout
-
-	Finally, you must add the control widget to a layout. Qt offers multiple
-	ways for arranging layouts, but in this example we will be using
-	QGridLayout. To add your widget to a layout, you must create the layout
-	object, then use `addWidget()` to add your control widget to the layout
-	at the specified position.
-
-             # Create layout, add oscilloscope to row=0, column=0
-             self.main_layout = QGridLayout()
-             self.main_layout.addWidget(self.scope_wdgt, 0, 0)
-
-
-Putting together all three steps is how you add an instrument to your
-control program. By repeating these steps, you can add multiple
-instruments and build complicated control programs with minimal code.
-
-## 4. Prepare your Window to Display
-
-You need to tell your window what to display and when. An easy way to do this is
-to create a new QWidget, Qt's base widget class, and set it to use the layout
-that contains your control widgets. You can then set this new QWidget to be the
-central widget for your main window. The last thing you need to do is add a call to
-`self.show()` at the end of your `__init__()` function to tell Qt to display the
-window.
-
-    self.main_widget = QWidget(self)
-    self.main_widget.setLayout(self.main_layout)
-    self.setCentralWidget(self.main_widget)
-
-    self.show()
-
-
-## 5. Create Instance of Your Class and App
-
-The next step is to create an instance of your class. To do this, you
-can pass in an App object. Hardware Control provides it's own version
-of an App class which facilitates communication between instruments,
-along with a number of other features such as centralized data
-collection and menu bars. Create an instance of App and pass it to the
-class you defined for your program. Alternatively, the app instance
-can also be created automatically if you set `app` to `None`.
-
-    app = hc.App()
-    demo_prog = DemoProgram(app)
-
-
-## 6. Execute Program
-
-To run your program, just call `sys.exit(app.exec_())`!
-
-A complete sample program could look like this:
-
-    # Import required modules
-    from PyQt6.QtWidgets import QGridLayout, QWidget
-    import sys
-
-    import hardware_control as hc
-
-    # Create class for program
-    class DemoProgram(hc.HCMainWindow):
-        def __init__(self, app):
-
-            super().__init__(app)
-
-            # Create an oscilloscope instrument driver
-            self.app.add_instrument(hc.instruments.Keysight_4000X("scope", "192.168.0.2"))
-
-            # Create an oscilloscope control widget for the instrument
-            self.scope_wdgt = hc.gui.Oscilloscope(self.app, "scope")
-
-            # Create layout and add oscilloscope widget to row=0, column=0
-            self.main_layout = QGridLayout()
-            self.main_layout.addWidget(self.scope_wdgt, 0, 0)
-
-            # Set 'main_layout' to be displayed
-            self.main_widget = QWidget(self)
-            self.main_widget.setLayout(self.main_layout)
-            self.setCentralWidget(self.main_widget)
-
-            # Indicate that the window is ready to show
-            self.show()
-
-    # This function will create and run the program class
-    if __name__ == "__main__":
-      # Create a Hardware Control App
-      app = hc.App(dummy=True)  # will always run in dummy mode and not connect to any instrument
-
-      # Create an instance of my class using 'App'
-      demo_prog = DemoProgram(app)
-
-      # Execute the program
-      sys.exit(app.exec_())
-
-Note that we enforce _dummy_ mode in this program, which enables you
-to run and test the program without having the instrument hardware
-actually connected to your computer.
-
-## 7. Virtual Instruments (Optional)
-
-*New in version 4.0.0*
-
-For data sources that don't have physical hardware (web APIs, calculations,
-user input), you can create virtual instruments:
+## 1. A window
 
 ```python
-# Create a virtual instrument for weather data
-app.add_virtual_instrument("Weather", ["temperature", "humidity"])
+from PyQt6.QtWidgets import QTabWidget, QVBoxLayout, QWidget
 
-# Update values (e.g., from a web API)
-app.update_virtual_instrument_parameter("Weather", "temperature", 25.3)
-app.update_virtual_instrument_parameter("Weather", "humidity", 65)
+import hardware_control as hc
+from hardware_control.gui import widgets
 
-# Use with widgets just like hardware instruments
-weather_label = hc.gui.widgets.HCLabel(
-    app, "Weather", "temperature", "Temperature:"
-)
-
-# Track in datasets
-dataset = hc.Dataset("weather_data", app)
-dataset.track_instrument("Weather", "temperature")
+window = hc.HCMainWindow(dummy=True)
+window.setWindowTitle("Heater")
+app = window.app
 ```
 
-Virtual instruments work seamlessly with all features including widgets,
-datasets, alarms, and hooks. See the [Virtual Instruments Guide](virtual_instruments.md)
-for details and the `examples/virtual_instrument.py` example.
+`HCMainWindow` is a normal Qt window with a menu and a status bar. The `app` is the center
+of your program: it knows all instruments and their latest values.
 
-You can find more examples on how to use `hardware control` in the
-example directory.
+`dummy=True` simulates all instruments. Remove it once you want to use the real ones.
+
+## 2. The instruments
+
+```python
+app.add_instrument(hc.instruments.Keysight_36300("supply", "192.168.0.3:5025"))
+app.add_instrument(hc.instruments.Lakeshore_224("sensor", "192.168.0.4:7777"))
+
+app.set_name("supply", "CH1_V_SET", "Heater voltage")
+app.set_name("supply", "CH1_V_OUT", "Heater readback")
+app.set_name("sensor", "CHA_READ_TEMP", "Sample")
+app.set_limits("supply", "CH1_V_SET", 0, 12)
+```
+
+Each instrument gets a name of your choice, here "supply" and "sensor", and an address. See
+[Supported Instruments](supported_instruments.rst) for all drivers. Click on a driver to
+see its parameters, such as `CH1_V_SET`.
+
+`set_name` gives a parameter a better name. You will see it everywhere: next to
+the widgets, in plots, and in files. `set_limits` rejects a voltage above 12 V, no matter
+where it comes from.
+
+An instrument that is switched off is no problem. The program uses it as soon as it is
+available.
+
+## 3. What to do when an instrument comes online
+
+```python
+def set_up_supply():
+    app.set_instrument_parameter("supply", "CH1_I_SET", 1)
+    app.set_instrument_parameter("supply", "CH1_V_SET", 5)
+
+
+app.on_online("supply", set_up_supply)
+```
+
+The function is called at the start, and again if the supply was switched off and on.
+
+## 4. Save the data
+
+```python
+data = hc.Dataset("temperature", app)
+data.track_instrument("sensor", "CHA_READ_TEMP")
+data.track_instrument("supply", "CH1_V_OUT", plot_ax=2)
+data.start_updates(1)
+app.add_dataset(data)
+```
+
+This stores a row every second. The data is saved on disk all the time, and is still there
+after a restart. To also get a file of your own, e.g. a new one every day, see
+[Saving Data](saving_data.md).
+
+## 5. The widgets
+
+```python
+page = QWidget()
+layout = QVBoxLayout(page)
+layout.addLayout(
+    widgets.HCGridLayout(
+        [
+            widgets.HCDoubleSpinBox(app, "supply", "CH1_V_SET"),
+            widgets.HCLabel(app, "supply", "CH1_V_OUT"),
+            widgets.HCLabel(app, "sensor", "CHA_READ_TEMP"),
+        ]
+    )
+)
+layout.addWidget(widgets.PlotTool(app))
+```
+
+A widget only needs the app, the instrument, and the parameter. It shows new values by
+itself, and sends a value that you change to the instrument. The [widget
+gallery](widget_gallery.md) shows all of them.
+
+For most instruments there is also a complete control with everything it can do:
+
+```python
+tabs = QTabWidget()
+tabs.addTab(page, "Heater")
+tabs.addTab(hc.gui.KeysightPowerSupply(app, "supply", [1, 2], ["red", "blue"]), "Supply")
+```
+
+## 6. An alarm
+
+```python
+app.alarm_manager.add_alarm(
+    hc.Alarm("sensor", "CHA_READ_TEMP", "Sample too hot", ">", 350)
+)
+window.add_to_status_bar(widgets.AlarmButton(app))
+```
+
+The button in the status bar turns red if the sample is above 350 K. An alarm can also play
+a sound or call a function, for example one that turns off the heater. See [Plots and
+Alarms](plots_and_alarms.md).
+
+## 7. A Python tab
+
+```python
+tabs.addTab(widgets.Qtconsole(app), "Python")
+```
+
+In this tab you can use Python while the program runs, e.g. `supply.CH1_V_SET = 6`, or a
+loop that changes the voltage and waits.
+
+## 8. Start the program
+
+```python
+window.setCentralWidget(tabs)
+window.show()
+app.exec()
+```
+
+Run it with `uv run heater.py`:
+
+:::{image} images/examples/tutorial.webp
+:class: hc-shot
+:width: 800px
+:alt: The program with the voltage, the temperature, and a plot
+:::
+
+## Where to go from here
+
+- The [examples](examples.md), above all `small_lab.py`, a complete program with a camera
+  and a scan
+- Use the values of your program [from another program or an AI
+  assistant](remote_access.rst), or watch them [in a browser](web_monitor.rst)
+- [Continue after a crash](after_a_crash.md) with the same settings
+- [Add an instrument](adding_instruments.md) for which there is no driver yet

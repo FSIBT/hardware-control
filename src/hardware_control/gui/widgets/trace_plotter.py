@@ -8,7 +8,7 @@
 import pyqtgraph as pg
 import numpy as np
 
-from PyQt6 import QtCore
+from PyQt6 import QtCore, sip
 from PyQt6.QtWidgets import (
     QGroupBox,
     QGridLayout,
@@ -224,6 +224,9 @@ class TracePlotter(QGroupBox):
         """Create a hook that returns trace info from instrument."""
 
         def load_waveform_hook(trace):
+            if sip.isdeleted(self):
+                # its window was closed
+                return trace
             return self.load_waveform(channel, trace)
 
         return load_waveform_hook

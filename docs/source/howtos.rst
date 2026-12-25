@@ -5,6 +5,7 @@ How To
    :maxdepth: 1
    :caption: Build your program
 
+   widget_gallery.md
    virtual_instruments.md
    plots_and_alarms.md
    pictures_and_traces.md

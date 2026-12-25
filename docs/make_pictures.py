@@ -65,7 +65,10 @@ def fill_scan(scan, start, end, step, before="0.2", after="0.2"):
 
 def python_tab(window):
     tab(window, "Interactive")
-    window.ipython.execute("alicat.RATE = 3")
+    window.ipython.execute("alicat.PRESSURE")
+
+
+def python_tab_2(window):
     window.ipython.execute("alicat")
 
 
@@ -84,6 +87,7 @@ STEPS = {
     "interactive_python": lambda w: [
         (0, lambda: w.resize(800, 560)),
         (2, lambda: python_tab(w)),
+        (4, lambda: python_tab_2(w)),
     ],
     "scan_widget": lambda w: [(2, lambda: fill_scan(w.scan_widget, 1, 6, 0.5))],
     "virtual_instrument": lambda w: [
@@ -95,6 +99,7 @@ STEPS = {
     "remote_instrument": lambda w: [(0, lambda: w.resize(560, 300))],
     "FlowController_demo": lambda w: [(0, lambda: w.resize(560, 300))],
     "MicrowaveController_demo": lambda w: [(0, lambda: w.resize(560, 330))],
+    "tutorial": lambda w: [(0, lambda: w.resize(900, 560))],
     "small_lab": lambda w: [
         (1, lambda: w.app.set_instrument_parameter("heater", "OUTPUT", True)),
         (25, lambda: w.app.set_instrument_parameter("heater", "V_SET", 15.5)),
@@ -106,6 +111,7 @@ SECONDS = {
     "remote_instrument": 12,
     "small_lab": 45,
     "status_bar": 14,
+    "tutorial": 22,
     "virtual_instrument": 16,
 }
 
@@ -273,6 +279,12 @@ def main_window_example():
     window.add_to_status_bar(AlarmButton(app))
     window.show()
     return window
+
+
+def code_of_page(page: str) -> str:
+    """All Python code of a page of the documentation, in the order of the page."""
+    text = (ROOT / "docs/source" / page).read_text()
+    return "\n".join(re.findall(r"^```python\n(.*?)^```", text, re.M | re.S))
 
 
 # Not examples, but windows that are only made for a picture
@@ -484,6 +496,10 @@ def list_examples() -> dict[str, Path]:
     return examples
 
 
+def list_names() -> list[str]:
+    return [*list_examples(), "tutorial", *WINDOWS]
+
+
 def start_partner(name: str, folder: str, env: dict) -> list[subprocess.Popen]:
     """Start the other program that some of the examples need."""
     if name == "remote_instrument":
@@ -535,6 +551,9 @@ def start(name: str, path: Path | None, out: str, seconds: float, video="") -> s
             env[f"XDG_{kind}_HOME"] = str(Path(folder, kind.lower()))
         if not video:
             env["QT_SCALE_FACTOR"] = "1.5"  # sharp on good screens
+        if name == "tutorial":
+            path = Path(folder, "heater.py")
+            path.write_text(code_of_page("using_hardware_control.md"))
         partners = start_partner(name, folder, env)
         try:
             if name == "web_client_standalone":
@@ -582,7 +601,7 @@ def main() -> int:
     if options.videos:
         known = list(VIDEO_LIST)
     else:
-        known = [*examples, *([] if options.check else WINDOWS)]
+        known = list(examples) if options.check else list_names()
     unknown = set(options.names) - set(known)
     if unknown:
         parser.error(f"unknown: {', '.join(sorted(unknown))}")
@@ -601,7 +620,7 @@ def main() -> int:
         else:
             PICTURES.mkdir(parents=True, exist_ok=True)
             out = "" if name.startswith("web_") else str(PICTURES / f"{name}.webp")
-            jobs.append((name, examples[name], out, SECONDS.get(name, 8)))
+            jobs.append((name, examples.get(name), out, SECONDS.get(name, 8)))
     # the long ones first
     jobs.sort(key=lambda job: -job[3])
     with ThreadPoolExecutor(options.jobs) as pool:

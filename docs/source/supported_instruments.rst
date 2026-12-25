@@ -12,3 +12,7 @@ instrument.
 Instruments without a control can still be used with all single widgets, such as labels,
 input fields, plots, and alarms. Your program can also get values from other sources, see
 :doc:`virtual_instruments` and :doc:`remote_instruments`.
+
+Photo of the Keithley 2400: `Dave Jones
+<https://commons.wikimedia.org/wiki/File:Keithley_2400_Source_Measure_Unit_(16460720980).jpg>`__,
+`CC BY 2.0 <https://creativecommons.org/licenses/by/2.0/>`__, cropped.

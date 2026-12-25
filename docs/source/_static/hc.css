@@ -1,6 +1,7 @@
 /* Pictures of programs are light, also in the dark mode */
 .hc-shot img,
-img.hc-shot {
+img.hc-shot,
+video.hc-shot {
   border: 1px solid var(--pst-color-border);
   border-radius: 6px;
 }

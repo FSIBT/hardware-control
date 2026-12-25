@@ -1,4 +1,12 @@
-"""Driver for the Keithley 2400 source meter."""
+"""Driver for the Keithley 2400 source meter.
+
+.. image:: /images/Keithley_2400.jpg
+  :height: 200
+
+Photo: `Dave Jones
+<https://commons.wikimedia.org/wiki/File:Keithley_2400_Source_Measure_Unit_(16460720980).jpg>`__,
+`CC BY 2.0 <https://creativecommons.org/licenses/by/2.0/>`__, cropped.
+"""
 
 from functools import partial
 import logging

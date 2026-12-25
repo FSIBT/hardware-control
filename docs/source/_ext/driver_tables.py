@@ -6,6 +6,7 @@
   lists PARAMETERS and COMMANDS in the docstring, which the tables replace.
 - Each control gets the instruments that work with it.
 - ``.. instruments::`` is a table of all instruments with a search.
+- ``.. video:: name`` shows a video made by ``docs/make_pictures.py``.
 
 Which control works with which driver is taken from the section "See Also" of the
 control, which ``tests/test_controls_with_drivers.py`` checks.
@@ -14,10 +15,12 @@ control, which ``tests/test_controls_with_drivers.py`` checks.
 from functools import cache
 import importlib
 import inspect
+from pathlib import Path
 import pkgutil
 import re
 
 from docutils import nodes
+from docutils.parsers.rst import directives
 from docutils.statemachine import StringList
 from sphinx.util.docutils import SphinxDirective
 
@@ -299,7 +302,7 @@ INSTRUMENTS = [
     ("Multimeter", "HP 34401A", "", "", "HP_33401A", "HP-34401A.jpg"),
     ("Multimeter", "HP 3478A", "", "", "HP_3478A", "HP-3478A.jpg"),
     ("Multimeter", "Keithley 2001", "", "", "Keithley_2001", ""),
-    ("Source meter", "Keithley 2400", "", "", "Keithley_2400", ""),
+    ("Source meter", "Keithley 2400", "", "", "Keithley_2400", "Keithley_2400.jpg"),
     ("Laser", "Vortran Stradus", "https://vortranlaser.com/product/stradus-laser-diode-modules/stradus-laser-diode-modules-blue/", "USB", "Stradus", "Vortran_laser.jpg"),
     ("Camera", "Webcams, network cameras, video files", "https://opencv.org", "USB, LAN", "Camera", ""),
 ]  # fmt: skip
@@ -337,7 +340,30 @@ class InstrumentTable(SphinxDirective):
         return node.children
 
 
+class Video(SphinxDirective):
+    """``.. video:: plot``, a silent video from ``_static/videos`` that repeats."""
+
+    required_arguments = 1
+    option_spec = {"width": directives.positive_int}
+
+    def run(self) -> list[nodes.Node]:
+        name = self.arguments[0]
+        for ending in ("mp4", "webp"):
+            path = f"_static/videos/{name}.{ending}"
+            if not Path(self.env.srcdir, path).exists():
+                raise self.error(f"there is no {path}")
+        file = "../" * self.env.docname.count("/") + f"_static/videos/{name}"
+        width = self.options.get("width", 900)
+        html = (
+            f'<video class="hc-shot" style="width: {width}px; max-width: 100%"'
+            f' poster="{file}.webp" controls muted loop playsinline preload="none">'
+            f'<source src="{file}.mp4" type="video/mp4"></video>'
+        )
+        return [nodes.raw("", html, format="html")]
+
+
 def setup(app) -> dict:
+    app.add_directive("video", Video)
     app.add_directive("instruments", InstrumentTable)
     app.connect("autodoc-process-docstring", add_tables)
     return {"parallel_read_safe": True}
