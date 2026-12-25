@@ -12,7 +12,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -38,6 +38,8 @@ CREATE TABLE IF NOT EXISTS channels (
     kind TEXT,
     unit TEXT,
     label TEXT,
+    run TEXT,
+    last_t REAL,
     UNIQUE (experiment_id, name)
 );
 
@@ -197,6 +199,22 @@ def _upgrade_v1(conn: sqlite3.Connection) -> None:
         )
 
 
+def _upgrade_v2(conn: sqlite3.Connection) -> None:
+    """Version 2 to 3: ``channels.run`` and ``channels.last_t``.
+
+    Every channel counts as published by the last run, so that the ones that
+    the next run does not publish any more end then.
+    """
+    if "run" not in _columns(conn, "channels"):
+        conn.execute("ALTER TABLE channels ADD COLUMN run TEXT")
+        conn.execute("ALTER TABLE channels ADD COLUMN last_t REAL")
+        conn.execute(
+            "UPDATE channels SET run = (SELECT current_run FROM experiments "
+            "WHERE id = channels.experiment_id), "
+            "last_t = (SELECT MAX(t) FROM points WHERE channel_id = channels.id)"
+        )
+
+
 def _statements() -> list[str]:
     return [part.strip() for part in SCHEMA.split(";") if part.strip()]
 
@@ -228,6 +246,8 @@ def _migrate(conn: sqlite3.Connection, path: Path) -> None:
                 conn.execute(statement)
         if version < 2:
             _upgrade_v1(conn)
+        if version < 3:
+            _upgrade_v2(conn)
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         conn.commit()
     except BaseException:

@@ -721,3 +721,47 @@ def test_a_limit_that_is_too_small_is_an_error(live_server, make_driver, config)
     config.max_data_points = 1
     driver = make_driver(url, read, ["B/hv"], backfill_hours=0.01)
     assert not driver.poll(force=True)
+
+
+def test_a_channel_that_ended_is_unknown_and_not_fetched_from_its_end(
+    live_server, make_driver
+):
+    url, write, read = live_server
+    now = time.time()
+    web = WebClient(url, write)
+
+    def push(run, names, t):
+        web.push(
+            {
+                "run": run,
+                "interval": 10,
+                "channels": [{"name": n, "kind": "sampled"} for n in names],
+                "points": [{"channel": n, "t": t, "v": 1.0} for n in names],
+                "ticks": [t],
+                "shutdown": run == "one",
+            }
+        )
+
+    push("one", ["old", "new"], now - 3000)
+    push("two", ["new"], now)
+    driver = make_driver(url, read, ["B/old", "B/new"])
+    assert driver.poll(force=True)
+    assert (driver.get_value("B_old"), driver.get_value("B_new")) == ("nan", "1.0")
+    kinds = {"B/old": "sampled", "B/new": "sampled"}
+    since = driver._since(["B/old", "B/new"], kinds, "none", time.time())
+    assert since > now - 100
+
+
+def test_many_channels_are_asked_for_in_parts(live_server, make_driver, monkeypatch):
+    url, _write, read = live_server
+    names = [f"B/{'x' * 50}{i}" for i in range(100)]
+    driver = make_driver(url, read, names)
+    asked = []
+
+    def data(channels, since, until=None):
+        asked.append(len(",".join(channels)))
+        return {"channels": dict.fromkeys(channels), "experiments": {}}
+
+    monkeypatch.setattr(driver._client, "data", data)
+    assert len(driver._fetch(names, 0.0)["channels"]) == 100
+    assert max(asked) <= 2000

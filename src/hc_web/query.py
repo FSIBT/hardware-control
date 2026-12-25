@@ -110,6 +110,18 @@ def find_channels(
     return found
 
 
+def channel_names(conn: sqlite3.Connection, experiment: str) -> list[str]:
+    """All ``experiment/channel`` names of an experiment."""
+    return [
+        f"{experiment}/{r['name']}"
+        for r in conn.execute(
+            "SELECT c.name FROM channels c JOIN experiments e "
+            "ON e.id = c.experiment_id WHERE e.name = ? ORDER BY c.name",
+            (experiment,),
+        )
+    ]
+
+
 def iter_points(
     conn: sqlite3.Connection, channel_id: int, since: float, until: float | None
 ):

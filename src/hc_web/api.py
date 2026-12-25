@@ -103,16 +103,21 @@ def push():
             get_db(), token, body, now, current_app.config["HC"].max_push_points
         )
     except PushError as e:
-        body = {"error": e.message}
-        if e.retry:
-            body["retry"] = True
-        return jsonify(body), e.status
+        return jsonify(e.answer), e.status
     return jsonify({"ok": True, "now": now})
 
 
 def _data_params() -> tuple[list[str], float, float | None]:
-    """The ``channels``, ``since`` and ``until`` of a data request (400 if bad)."""
+    """The channels, ``since`` and ``until`` of a data request (400 if bad).
+
+    The channels are ``channels``, or all the ones of ``experiment``.
+    """
     names = [c for c in request.args.get("channels", "").split(",") if c]
+    experiment = request.args.get("experiment")
+    if experiment and not names:  # shorter than a long list of names
+        names = query.channel_names(get_db(), experiment)
+        if not names:
+            abort(_error(404, f"unknown experiment {experiment}"))
     if not names:
         abort(_error(400, "channels is required"))
     since = _number_arg("since")

@@ -26,6 +26,7 @@ CHANNEL_PATTERN = re.compile(r"[A-Za-z0-9_.-]{1,64}/[A-Za-z0-9_.-]{1,64}")
 PARAMETER_PATTERN = re.compile(r"[A-Za-z0-9_.-]+")
 RESERVED_PARAMETERS = ("ONLINE", "IGNORE")
 OVERLAP = 60.0  # seconds of data that are fetched again, to not miss a point
+MAX_NAMES_LENGTH = 2000  # of the channel names in one request
 RETRY_INTERVAL = 60.0  # seconds before a failed poll is tried again, at most
 UNKNOWN = "nan"  # what an unknown value is inside hardware-control
 
@@ -284,12 +285,15 @@ class HCWebServer(Instrument):
         candidates = []
         states = []
         for channel in channels:
-            last = self.history.last_time(channel)
+            point = self.history.last_point(channel)
+            last = None if point is None else point[0]
             if last is None:
                 candidates.append(backfill)  # nothing yet: the backfill window
-            elif kinds[channel] == "state":
+            elif kinds[channel] == "state" or point[1] is None:
                 # A state is only stored when it changes, so its newest point
-                # can be days old and says nothing about what we have seen.
+                # can be days old and says nothing about what we have seen. So
+                # can the one of a channel that is no longer published, which
+                # ends with an unknown value.
                 states.append(last - OVERLAP)
             else:
                 candidates.append(last - OVERLAP)
@@ -302,16 +306,18 @@ class HCWebServer(Instrument):
         """The answer of the server for channels of one experiment.
 
         If the points are too many for one answer (413), ask for half of the
-        channels at a time, and for half of the time once it is only one.
+        channels at a time, and for half of the time once it is only one. A
+        long list of channels is split too: servers limit the length of a URL.
         """
-        try:
-            return self._client.data(channels, since, until)
-        except WebClientError as e:
-            if e.status != 413:
-                raise
-            middle = (since + (time.time() if until is None else until)) / 2
-            if len(channels) == 1 and middle - since < 1:
-                raise
+        middle = (since + (time.time() if until is None else until)) / 2
+        if len(channels) == 1 or len(",".join(channels)) <= MAX_NAMES_LENGTH:
+            try:
+                return self._client.data(channels, since, until)
+            except WebClientError as e:
+                if e.status != 413:
+                    raise
+                if len(channels) == 1 and middle - since < 1:
+                    raise
         if len(channels) > 1:
             half = len(channels) // 2
             answer = self._fetch(channels[:half], since, until)

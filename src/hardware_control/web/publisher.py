@@ -20,9 +20,9 @@ import uuid
 from pathlib import Path
 
 from platformdirs import user_data_dir
-from PyQt6.QtCore import QObject, QTimer, pyqtSignal
+from PyQt6.QtCore import QLockFile, QObject, QTimer, pyqtSignal
 
-from .backlog import Backlog
+from .backlog import Backlog, Batch
 from hc_web.client import WebClient, WebClientConflict, WebClientError
 
 logger = logging.getLogger(__name__)
@@ -30,6 +30,7 @@ logger = logging.getLogger(__name__)
 CHANNEL_PATTERN = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 KINDS = ("sampled", "state")
 MAX_BACKOFF = 300.0
+MAX_INTERVAL = 86400.0  # the server accepts no longer one
 BATCH_SIZE = 500
 PRUNE_INTERVAL = 3600.0
 # Seconds a time may be ahead of the server's clock, or one interval if that is
@@ -109,6 +110,9 @@ class _Worker:
         self.pending: collections.deque = collections.deque()
         self.last_count = 0
         self.store_retry_at = 0.0  # monotonic, after a backlog error
+        self.started = time.time()  # nothing of this run is older
+        self.declared = 0  # how many of the channels the backlog knows
+        self.lock: QLockFile | None = None  # held while the file is in use
 
     # -- thread -------------------------------------------------------------
 
@@ -125,6 +129,8 @@ class _Worker:
                     self.backlog.close()
                 except Exception:
                     logger.exception("cannot close the web backlog")
+            if self.lock is not None:
+                self.lock.unlock()
 
     def _emit(self, state: str, count: int, message: str) -> None:
         """Report the status. If the QObject is gone, ask the worker to stop."""
@@ -136,6 +142,7 @@ class _Worker:
     def _open_backlog(self) -> None:
         try:
             self.backlog_file.parent.mkdir(parents=True, exist_ok=True)
+            self._lock_file()
             self.backlog = Backlog(self.backlog_file)
         except Exception as e:
             logger.warning(
@@ -145,9 +152,30 @@ class _Worker:
             self.backlog = Backlog(Path(":memory:"))
             self._emit("error", 0, f"cannot open {self.backlog_file}: {e}")
 
+    def _lock_file(self) -> None:
+        """Make sure that no other program uses the backlog file.
+
+        Two programs with the same token have the same file, and each would
+        send the rows of the other one. The lock of a program that crashed does
+        not count.
+        """
+        lock = QLockFile(f"{self.backlog_file}.lock")
+        lock.setStaleLockTime(0)
+        if lock.tryLock(0):
+            self.lock = lock
+            return
+        if lock.error() != QLockFile.LockError.LockFailedError:
+            raise OSError(f"cannot create the lock file {lock.fileName()}")
+        _ok, pid, host, name = lock.getLockInfo()
+        raise RuntimeError(
+            f"it is in use by {name or 'another program'} (process {pid} on "
+            f"{host or 'this computer'}, lock file {lock.fileName()}). Does another "
+            "program publish with the same token?"
+        )
+
     def _loop(self) -> None:
         next_prune = time.monotonic() + PRUNE_INTERVAL
-        while True:
+        while not self.stopping.is_set():
             now = time.monotonic()
             retrying = self.failures > 0
             wait = (self.next_attempt if retrying else next_prune) - now
@@ -204,7 +232,11 @@ class _Worker:
             return False
         while self.pending:
             try:
-                self.backlog.add(*self.pending[0])
+                if self.declared < len(self.channels):
+                    channels = list(self.channels)
+                    self.backlog.declare(channels)
+                    self.declared = len(channels)
+                self.backlog.add(*self.pending[0], self.interval)
             except Exception as e:
                 self._storage_failed(e)
                 return False
@@ -239,12 +271,19 @@ class _Worker:
 
     # -- pushing ------------------------------------------------------------
 
-    def _body(self, batch, shutdown: bool) -> dict:
+    def _body(self, batch: Batch, shutdown: bool) -> dict:
+        channels = list(self.channels)
+        # Rows of an earlier run can belong to a channel that this one does not
+        # publish. The server has to know what it is, and that it is not current.
+        current = {c["name"] for c in channels}
+        channels += [
+            {**c, "active": False} for c in batch.channels if c["name"] not in current
+        ]
         return {
             "run": self.run_id,
             "sent_at": time.time(),
-            "interval": self.interval,
-            "channels": list(self.channels),
+            "interval": batch.interval or self.interval,
+            "channels": channels,
             "points": batch.points,
             "ticks": batch.ticks,
             "events": batch.events,
@@ -274,35 +313,77 @@ class _Worker:
                 "the clock of this computer was wrong"
             )
 
+    def _drop_overlap(self, answer: dict) -> None:
+        """Drop the rows recorded while another run was publishing (a 409).
+
+        They would mix with the ones of the other run once that one stops. Rows
+        of an earlier run of this program stay, and so do the ones since the
+        server last heard the other run: it may have crashed.
+        """
+        try:
+            now = float(answer["now"])
+            start, end = answer["active"]
+            shift = time.time() - now  # from the server's clock to this one
+            start = self.started if start is None else max(self.started, start + shift)
+            end = float(end) + shift
+        except (KeyError, TypeError, ValueError):
+            return
+        ok, rows = self._guard(self.backlog.drop_between, start, end)
+        if ok and rows:
+            logger.warning(
+                f"dropped {rows} rows recorded while another program published "
+                "the same experiment"
+            )
+
+    def _nothing_accepted(self) -> WebClientError | None:
+        """The error if the server does not even accept a push without rows."""
+        try:
+            self.client.push(self._body(Batch(), shutdown=False))
+        except WebClientError as e:
+            return e
+        return None
+
     def _flush(self) -> None:
         """Push the backlog batch by batch; on a failure back off.
 
-        A batch is only dropped if the server will never accept it: a 400,
-        unless the server says that it can be accepted later, or a 413 for a
-        single row. More rows are sent in smaller batches after a 413. Any
-        other failure keeps the rows.
+        A row is only dropped if the server says that it will never accept it,
+        and accepts others. To find such a row, and if a batch is too large
+        (413), the rows are sent in smaller batches. Any other failure keeps
+        the rows, also an error that did not come from the server itself but
+        e.g. from a proxy.
         """
         backlog = self.backlog
         pushed = False
         rejected = None
-        size = BATCH_SIZE
+        size = largest = BATCH_SIZE
         while not self.stopping.is_set():
             ok, batch = self._guard(backlog.take, size, self._latest_time())
             if not ok:
                 return
-            rows = len(batch.points) + len(batch.ticks) + len(batch.events)
+            rows = len(batch)
             if rows == 0:
                 break
             try:
                 answer = self.client.push(self._body(batch, shutdown=False))
             except WebClientError as e:
-                if e.status == 413 and rows > 1:
+                if rows > 1 and e.status == 413:
+                    size = largest = rows // 2
+                    continue
+                if rows > 1 and e.status == 400 and e.permanent:
                     size = rows // 2
                     continue
-                if e.status not in (400, 413) or e.retry:
+                if not (e.status in (400, 413) and e.permanent):
+                    if e.status == 409:
+                        self._drop_overlap(e.answer)
                     self._failed(e)
                     return
-                logger.warning(f"web server rejected {rows} rows, dropped them: {e}")
+                if not pushed:
+                    error = self._nothing_accepted()
+                    if error is not None:
+                        self._failed(error)
+                        return
+                    pushed = True
+                logger.warning(f"web server rejected a row, dropped it: {e}")
                 rejected = str(e)
             except Exception as e:  # not a request error: keep rows, back off
                 logger.exception("web push failed")
@@ -310,8 +391,13 @@ class _Worker:
                 return
             else:
                 pushed = True
+                size = min(2 * size, largest)
                 self._drop_wrong_times(answer)
             if not self._guard(backlog.remove, batch)[0]:
+                return
+            # Many batches take a while: store what came in the meantime.
+            self._drain()
+            if not self._store_pending():
                 return
         if pushed or rejected is not None:
             self.failures = 0
@@ -351,7 +437,7 @@ class _Worker:
                 self.client.timeout = min(timeout, remaining)
                 until = self._latest_time()
                 batch = backlog.take(size, until)
-                rows = len(batch.points) + len(batch.ticks) + len(batch.events)
+                rows = len(batch)
                 last = backlog.count(until) <= rows
                 try:
                     self.client.push(self._body(batch, shutdown=last))
@@ -397,6 +483,8 @@ class WebPublisher(QObject):
         super().__init__()
         if not interval > 0:
             raise ValueError("interval must be positive")
+        if interval > MAX_INTERVAL:
+            raise ValueError(f"interval must be at most {MAX_INTERVAL:.0f} s")
         self.app = app
         self.interval = float(interval)
         self.backlog_file = (
@@ -519,6 +607,36 @@ class WebPublisher(QObject):
         if thread.is_alive():
             logger.warning("web publisher worker did not finish in time")
             self._old_thread = thread
+            self._save_queue(worker, queue_)
+
+    def _save_queue(self, worker: _Worker, queue_: queue.Queue) -> None:
+        """Store what the worker did not take yet, it still waits for the server.
+
+        The next start sends it. Nothing to do if the worker does not use the
+        file: another program does.
+        """
+        if worker.lock is None:
+            return
+        items = []
+        while True:
+            try:
+                item = queue_.get_nowait()
+            except queue.Empty:
+                break
+            if item is not _STOP:
+                items.append(item)
+        if not items:
+            return
+        try:
+            backlog = Backlog(self.backlog_file)
+            try:
+                backlog.declare(list(self._channels))
+                for points, ticks, events, _latched in items:
+                    backlog.add(points, ticks, events, self.interval)
+            finally:
+                backlog.close()
+        except Exception:
+            logger.exception(f"cannot store {len(items)} readings for the web monitor")
 
     # -- main thread slots --------------------------------------------------
 

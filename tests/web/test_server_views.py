@@ -473,12 +473,12 @@ def test_too_many_points_are_fetched_in_parts(tmp_path):
           if (names.length > 2 || names[0] === "big") {
             throw Object.assign(new Error("too many"), { status: 413 });
           }
-          return { now: 1, channels: Object.fromEntries(names.map((n) => [n, n])) };
+          return { now: 1, experiments: {}, channels: Object.fromEntries(names.map((n) => [n, n])) };
         }
         (async function () {
-          const all = await S.fetchData(getJSON, ["a", "b", "c", "d", "e"], 5);
+          const all = await S.fetchData(getJSON, ["a", "b", "c", "d", "e"], 5, null, 6);
           let error = null;
-          try { await S.fetchData(getJSON, ["big"], 5); } catch (e) { error = e.message; }
+          try { await S.fetchData(getJSON, ["big"], 5, null, 6); } catch (e) { error = e.message; }
           console.log(JSON.stringify([Object.keys(all.channels), urls, error]));
         })();"""
     )
@@ -489,6 +489,55 @@ def test_too_many_points_are_fetched_in_parts(tmp_path):
     assert channels == ["a", "b", "c", "d", "e"]
     assert sizes == [5, 3, 2, 1, 2, 1]
     assert error == "too many"
+
+
+def test_one_channel_is_fetched_in_parts_of_the_time(tmp_path):
+    if NODE is None:
+        pytest.skip("node is not installed")
+    page = tmp_path / "fetch.js"
+    page.write_text(
+        'const vm = require("vm"), fs = require("fs");\n'
+        "const ctx = { window: {}, document: undefined };\n"
+        "vm.createContext(ctx);\n"
+        f"vm.runInContext(fs.readFileSync({str(STATIC / 'plots.js')!r}, 'utf8'), ctx);\n"
+        """
+        const S = ctx.window.hcSeries;
+        let longest = 0;
+        async function getJSON(url) {
+          longest = Math.max(longest, url.length);
+          const q = new URL(url, "http://x").searchParams;
+          const since = Number(q.get("since"));
+          const until = q.has("until") ? Number(q.get("until")) : 100;
+          const all = [0, 10, 20, 30, 50, 80, 90, 100].filter((t) => t >= since && t <= until);
+          if (all.length > 3) throw Object.assign(new Error("too many"), { status: 413 });
+          // offline from 30 to 80
+          const gaps = [[Math.max(30, since), Math.min(80, until)]].filter((g) => g[0] < g[1]);
+          const names = q.get("channels").split(",");
+          return {
+            now: 100,
+            experiments: { B: { gaps: gaps } },
+            channels: Object.fromEntries(names.map((n) =>
+              [n, { before: [since - 1, since], points: all.map((t) => [t, t]) }])),
+          };
+        }
+        (async function () {
+          const one = await S.fetchData(getJSON, ["B/a"], 0, null, 100);
+          const names = [];
+          for (let i = 0; i < 300; i++) names.push("B/" + "x".repeat(50) + i);
+          const many = await S.fetchData(getJSON, names, 85, null, 100);
+          console.log(JSON.stringify([one, Object.keys(many.channels).length, longest]));
+        })();"""
+    )
+    done = subprocess.run(
+        [NODE, str(page)], capture_output=True, text=True, timeout=60, check=True
+    )
+    one, channels, longest = json.loads(done.stdout)
+    data = one["channels"]["B/a"]
+    assert [t for t, _v in data["points"]] == [0, 10, 20, 30, 50, 80, 90, 100]
+    assert data["before"] == [-1, 0]
+    assert one["experiments"]["B"]["gaps"] == [[30, 80]]
+    assert channels == 300
+    assert longest < 2500
 
 
 def run_overview(tmp_path, body: str):

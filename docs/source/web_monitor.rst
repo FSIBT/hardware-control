@@ -125,7 +125,12 @@ gunicorn only listens on the local machine:
 .. code-block:: bash
 
    HC_WEB_CONFIG=/etc/hc-web/config.toml \
-       gunicorn --workers 2 --bind 127.0.0.1:8000 'hc_web.app:create_app()'
+       gunicorn --worker-class gthread --workers 2 --threads 8 \
+           --bind 127.0.0.1:8000 'hc_web.app:create_app()'
+
+Keep the threads (``gthread``): with the default workers of gunicorn, a CSV
+download that takes longer than 30 s is cut off, and two downloads at a time
+block the server for everybody else.
 
 As a service, use this systemd unit (adjust the paths):
 
@@ -233,16 +238,21 @@ alarms of the App. Use a write token of the experiment:
   plots. Convert in your own code (see below).
 * The publisher stops when the App quits, after a last push that tells the
   server that the shutdown is clean. You can also call ``publisher.stop()``.
-* While the server cannot be reached, nothing is lost: the data is kept in a
-  backlog file and sent later, oldest first. The file is in the user data
+* While the server cannot be reached, the data is kept in a backlog file for up
+  to 7 days and sent later, oldest first. The file is in the user data
   directory, under ``web_backlog``, and is named after the server URL and the
   id of the token (never the secret), not after the App, so a restarted App
-  sends what was left. Pass ``backlog_file=`` to choose another file. The indicator reads *Web ✓* (green), *Web:
+  sends what was left. Pass ``backlog_file=`` to choose another file. Only one
+  program at a time can use it. The indicator reads *Web ✓* (green), *Web:
   buffering N* (orange) or *Web: error* (red, hover for the reason, e.g. a
   refused token).
 * Only one App can publish an experiment. If a second one starts while the
   first one is live, the server answers HTTP 409 and the second shows *Web:
-  error*. Use a token of another experiment for it.
+  error*. Use a token of another experiment for it. If the first one stops, the
+  second takes over; what it recorded before that is dropped.
+* A channel that you no longer publish (or publish under another name) ends
+  with an unknown value once the new version of your program runs. Its old data
+  stays on the server.
 * Network problems are logged as warnings. They never raise an exception into
   the program or open a dialog.
 
@@ -366,11 +376,13 @@ so is an ``interval`` above 86400 s or a body nested too deeply to parse.
 The answer is ``{"ok": true, "now": <time of the server>}``, or an error with
 a JSON body ``{"error": "<reason>"}``:
 
-* 400 for a malformed body. With ``"retry": true`` in the answer only a time
-  was ahead of the server's clock, and the same push can be accepted later.
+* 400 for a malformed body, with ``"permanent": true`` in the answer. Without
+  it only a time was ahead of the server's clock, and the same push can be
+  accepted later.
 * 401 for a missing or unknown token, 403 for a read-only token.
 * 409 if an App publishes the same experiment (use an experiment of its own
-  for scripts).
+  for scripts). ``active`` in the answer is the time from which to which the
+  server heard the App.
 * 413 for a body larger than ``max_body_mb`` (16 MiB) or with more than
   ``max_push_points`` (100,000) points, ticks and events. Send it in parts.
 
@@ -378,14 +390,16 @@ The endpoints (``/api/v1/``), for tokens of any scope except where noted:
 
 * ``POST /push``: write token. Besides ``points``, the body may contain
   ``channels`` (``name``, ``kind`` ``sampled`` or ``state``, ``unit``,
-  ``label``), ``run``, ``sent_at``, ``interval``, ``ticks``, ``events``,
+  ``label``, and ``"active": false`` for one that is no longer published),
+  ``run``, ``sent_at``, ``interval``, ``ticks``, ``events``,
   ``latched`` and ``shutdown``, which the App publisher uses.
 * ``GET /data?channels=B/hv,B/ng_on&since=<t>[&until=<t>]``: points, periods
   when the experiment was offline (``gaps``) and the online state. An answer
   with more than ``max_data_points`` (500,000) points is refused with 413: ask
   for a shorter time or fewer channels.
 * ``GET /data.csv?channels=...&since=<t>``: the same points as a CSV download,
-  of any size.
+  of any size. ``experiment=<name>`` instead of ``channels`` gives all channels
+  of an experiment.
 * ``GET /status``: online state, newest values and latched alarms of all
   experiments.
 * ``GET /events?since=<t>[&after_id=<n>]``: alarm events, each with an ``id``.

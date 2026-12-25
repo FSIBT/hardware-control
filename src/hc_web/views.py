@@ -11,6 +11,7 @@ CSRF guard described in ``auth``), and that is checked before anything else.
 
 import functools
 import importlib.resources
+import time
 from pathlib import Path
 
 from flask import (
@@ -135,6 +136,24 @@ def create_invite():
         return _error(400, f"role must be one of {', '.join(users.ROLES)}")
     code = users.create_invite(get_db(), role, current_user()["id"])
     return jsonify({"url": users.invite_url(current_app.config["HC"], code)})
+
+
+@admin.get("/api/invites")
+@admin_required
+def list_invites():
+    """The invites that can still be used (never their codes)."""
+    invites = users.open_invites(get_db(), time.time())
+    return jsonify({"invites": [dict(row) for row in invites]})
+
+
+@admin.post("/api/invites/<int(max=9223372036854775807):invite_id>/revoke")
+@admin_required
+def revoke_invite(invite_id: int):
+    if json_body() is None:
+        return _error(400, "body must be a JSON object")
+    if not users.revoke_invite(get_db(), invite_id):
+        return _error(404, "no such invite")
+    return jsonify({"ok": True})
 
 
 @admin.post("/api/users/<int(max=9223372036854775807):user_id>/role")

@@ -702,7 +702,7 @@ def test_only_a_single_row_that_is_too_large_is_dropped(
 
     def push(body):
         if any(p["v"] == "x" * 100 for p in body["points"]):
-            raise WebClientError("HTTP 413: too large", 413)
+            raise WebClientError("HTTP 413: too large", 413, {"permanent": True})
         seen.extend(p["t"] for p in body["points"])
         return {"ok": True, "now": time.time()}
 
@@ -713,7 +713,7 @@ def test_only_a_single_row_that_is_too_large_is_dropped(
         assert wait_until(lambda: len(seen) == 3)
         assert wait_until(lambda: pub.status[0] == "error" and pub.status[1] == 0)
     assert seen[:2] == [start, start + 2]
-    assert any("rejected 1 rows" in r.getMessage() for r in caplog.records)
+    assert any("rejected a row" in r.getMessage() for r in caplog.records)
 
 
 def test_unauthorized_keeps_backlog(app, live_server, make_publisher):
@@ -767,11 +767,11 @@ def test_backlog_error_keeps_worker_alive(
     original = Backlog.add
     calls = []
 
-    def flaky(self, points, ticks, events):
+    def flaky(self, *args):
         calls.append(1)
         if len(calls) == 1:
             raise sqlite3.OperationalError("disk is full")
-        return original(self, points, ticks, events)
+        return original(self, *args)
 
     monkeypatch.setattr(Backlog, "add", flaky)
     url, write_token, _ = live_server
@@ -907,3 +907,150 @@ def test_worker_survives_a_deleted_qobject():
     thread.start()
     thread.join(5)
     assert not thread.is_alive()
+
+
+# -- what may not get lost or mixed up -------------------------------------------
+
+
+def start_and_tick(pub):
+    start_manual(pub)
+    tick(pub)
+
+
+def test_only_the_bad_row_of_a_batch_is_dropped(app, live_server, make_publisher):
+    url, write_token, _ = live_server
+    pub = make_publisher(url, write_token)
+    pub.publish("psu", "V")
+    app.values = {("psu", "V"): 2.0}
+    now = time.time()
+    add_points(pub, [now - 100 + i for i in range(50)])
+    backlog = Backlog(pub.backlog)  # not declared and not a number: a 400
+    backlog.add([{"channel": "ghost", "t": now - 80.5, "v": "text"}], [], [])
+    backlog.close()
+    start_and_tick(pub)
+    web = reader(live_server)
+    assert wait_until(lambda: pub.status[0] == "error" and pub.status[1] == 0)
+    points = web.data(["B/psu_V"], 0)["channels"]["B/psu_V"]["points"]
+    assert len(points) == 51
+
+
+def test_rows_of_a_renamed_channel_arrive(app, restartable_server, make_publisher):
+    server, write_token, read_token = restartable_server
+    server.stop()
+    first = make_publisher(server.url, write_token)
+    first.publish("ng", "on", channel="before", kind="state")
+    app.values = {("ng", "on"): "yes"}
+    start_and_tick(first)
+    first.stop()
+    server.start()
+    second = make_publisher(server.url, write_token)
+    second.publish("ng", "on", channel="after", kind="state")
+    start_and_tick(second)
+    web = WebClient(server.url, read_token)
+    assert wait_until(lambda: last_values(web) == {"before": "yes", "after": "yes"})
+    tick(second)
+    # it is not shown as the current value
+    assert wait_until(lambda: last_values(web) == {"before": None, "after": "yes"})
+    points = web.data(["B/before"], 0)["channels"]["B/before"]["points"]
+    assert [v for _t, v in points] == ["yes", None]
+
+
+@pytest.mark.parametrize("status", [400, 413])
+def test_an_error_of_a_proxy_keeps_the_rows(app, make_publisher, monkeypatch, status):
+    pub = make_publisher("http://localhost:1", "1.x")
+    pub.publish("psu", "V")
+    app.values = {("psu", "V"): 2.0}
+
+    def push(body):
+        raise WebClientError(f"HTTP {status}: Bad Request", status)
+
+    monkeypatch.setattr(pub.client, "push", push)
+    start_and_tick(pub)
+    assert wait_until(lambda: pub.status[0] == "error")
+    pub.stop()
+    assert len(backlog_rows(pub.backlog)[0]) == 1
+
+
+def test_rows_are_kept_if_the_server_accepts_nothing(app, make_publisher, monkeypatch):
+    pub = make_publisher("http://localhost:1", "1.x")
+    pub.publish("psu", "V")
+    app.values = {("psu", "V"): 2.0}
+
+    def push(body):
+        raise WebClientError("HTTP 400: bad interval", 400, {"permanent": True})
+
+    monkeypatch.setattr(pub.client, "push", push)
+    start_and_tick(pub)
+    assert wait_until(lambda: pub.status[0] == "error")
+    pub.stop()
+    assert len(backlog_rows(pub.backlog)[0]) == 1
+
+
+def test_a_second_program_does_not_use_the_same_file(
+    app, live_server, make_publisher, caplog
+):
+    url, write_token, _ = live_server
+    first = make_publisher(url, write_token)
+    first.publish("psu", "V")
+    app.values = {("psu", "V"): 2.0}
+    start_and_tick(first)
+    assert wait_until(lambda: first.status[0] == "connected")
+    second = make_publisher(url, write_token)
+    start_manual(second)
+    assert wait_until(lambda: "in use" in second.status[2])
+    assert second._worker.lock is None
+    first.stop()
+    second.stop()
+    start_manual(second)  # now it is free
+    assert wait_until(lambda: second._worker.lock is not None)
+
+
+def test_rows_recorded_next_to_another_run_are_dropped(
+    app, live_server, make_publisher
+):
+    url, write_token, _ = live_server
+    app.values = {("psu", "V"): 2.0, ("psu", "I"): 1.0}
+    first = make_publisher(url, write_token, name="one")
+    first.publish("psu", "V")
+    start_and_tick(first)
+    assert wait_until(lambda: first.status[0] == "connected")
+    second = make_publisher(url, write_token, name="two")
+    second.publish("psu", "I")
+    earlier = time.time() - 50  # of a previous run: nobody else has it
+    backlog = Backlog(second.backlog)
+    backlog.add([{"channel": "psu_I", "t": earlier, "v": 9.0}], [], [])
+    backlog.close()
+    start_and_tick(second)
+    assert wait_until(lambda: second.status[0] == "error")
+    tick(first)
+    web = reader(live_server)
+    assert wait_until(
+        lambda: len(web.data(["B/psu_V"], 0)["channels"]["B/psu_V"]["points"]) == 2
+    )
+    second._worker.next_attempt = 0.0
+    tick(second)
+    assert wait_until(lambda: len(backlog_rows(second.backlog)[0]) == 2)
+    kept = [p["t"] for p in backlog_rows(second.backlog)[0]]
+    assert kept[0] == earlier  # and the last one, after the other was heard
+
+
+def test_readings_during_a_push_that_hangs_are_stored_at_the_end(app, make_publisher):
+    with socket.socket() as listener:  # accepts, never answers
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        port = listener.getsockname()[1]
+        pub = make_publisher(f"http://127.0.0.1:{port}", "1.x")
+        pub.client.timeout = 2.0
+        pub.publish("psu", "V")
+        app.values = {("psu", "V"): 1.0}
+        start_and_tick(pub)
+        time.sleep(0.3)  # the push is under way
+        for _ in range(3):
+            tick(pub)
+        pub.stop(timeout=0.2)
+        assert len(backlog_rows(pub.backlog)[0]) == 4
+
+
+def test_interval_has_the_maximum_of_the_server(app, make_publisher):
+    with pytest.raises(ValueError, match="86400"):
+        make_publisher("http://localhost:1", "1.x", interval=86401)

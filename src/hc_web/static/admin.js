@@ -106,6 +106,7 @@
   async function changeRole(user, role) {
     await request("POST", "users/" + user.id + "/role", { role: role });
     await loadUsers();
+    await loadInvites();
   }
 
   async function removeUser(user) {
@@ -114,6 +115,7 @@
     }
     await request("POST", "users/" + user.id + "/delete", {});
     await loadUsers();
+    await loadInvites();
   }
 
   async function logOutUser(user) {
@@ -150,6 +152,32 @@
   }
 
   // --- invites -------------------------------------------------------------
+
+  async function revokeInvite(invite) {
+    if (!window.confirm("Revoke this " + invite.role + " invite? Its link stops working.")) {
+      return;
+    }
+    await request("POST", "invites/" + invite.id + "/revoke", {});
+    await loadInvites();
+  }
+
+  async function loadInvites() {
+    const data = await request("GET", "invites");
+    const body = replaceRows("invites-body", data.invites, "No open invites.", 5);
+    data.invites.forEach(function (invite) {
+      const tr = el("tr");
+      tr.appendChild(el("td", invite.role));
+      tr.appendChild(el("td", invite.created_by === null ? "command line" : invite.created_by));
+      tr.appendChild(el("td", formatTime(invite.created)));
+      tr.appendChild(el("td", formatTime(invite.expires)));
+      const actions = el("td");
+      actions.appendChild(button("Revoke", function () {
+        return revokeInvite(invite);
+      }, "outline danger"));
+      tr.appendChild(actions);
+      body.appendChild(tr);
+    });
+  }
 
   function showSecret(boxId, valueId, value) {
     document.getElementById(valueId).textContent = value;
@@ -228,6 +256,7 @@
         });
         document.getElementById("invite-copy").textContent = "Copy";
         showSecret("invite-result", "invite-url", data.url);
+        await loadInvites();
       });
     });
     document.getElementById("invite-copy").addEventListener("click", function (event) {
@@ -253,6 +282,7 @@
       copy("token-value", event.target);
     });
     run(loadUsers);
+    run(loadInvites);
     run(loadTokens);
     run(loadWarnings);
   });

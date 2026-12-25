@@ -14,20 +14,22 @@ SKEW_THRESHOLD = 5.0
 MAX_INTERVAL = 86400  # seconds; a day is already a very slow publisher
 MIN_FUTURE_LIMIT = 60.0  # seconds a time may be ahead of the server's clock
 WARNING_INTERVAL = 3600.0
+END_OFFSET = 0.001  # seconds from the last value of a channel to its end
 CHUNK_SIZE = 5000  # points stored in one transaction
 
 
 class PushError(Exception):
     """A rejected push. ``status`` is the HTTP status code.
 
-    ``retry`` tells the client that the same push can be accepted later.
+    ``answer`` is the JSON answer: the ``error``, and ``"permanent": true`` if
+    the same push will never be accepted.
     """
 
-    def __init__(self, status: int, message: str, retry: bool = False):
+    def __init__(self, status: int, message: str, **details):
         super().__init__(message)
         self.status = status
-        self.retry = retry
         self.message = message
+        self.answer = {"error": message, **details}
 
 
 # ---------------------------------------------------------------------------
@@ -36,7 +38,7 @@ class PushError(Exception):
 
 
 def _bad(message: str) -> PushError:
-    return PushError(400, message)
+    return PushError(400, message, permanent=True)
 
 
 def _is_number(x) -> bool:
@@ -49,10 +51,17 @@ def _is_number(x) -> bool:
         return False
 
 
+def _text(value: str) -> str:
+    """``value`` as it can be stored: half a surrogate pair becomes "?"."""
+    return value.encode("utf-8", "replace").decode()
+
+
 def _optional_str(value, what: str) -> str | None:
-    if value is not None and not isinstance(value, str):
+    if value is None:
+        return None
+    if not isinstance(value, str):
         raise _bad(f"{what} must be a string or null")
-    return value
+    return _text(value)
 
 
 def _list(body: dict, key: str, default):
@@ -76,7 +85,6 @@ def _check_not_future(now: float, limit: float, groups: list) -> None:
                 f"{what} is {ahead:.0f} s ahead of the server's clock (at most "
                 f"{limit:.0f} s are accepted); check the clock of the sending "
                 "computer",
-                retry=True,
             )
 
 
@@ -111,12 +119,16 @@ def _parse(body, now: float) -> dict:
             raise _bad("channels need a name of 1-64 of A-Z a-z 0-9 _ . -")
         if ch.get("kind") not in KINDS:
             raise _bad(f"channel kind must be one of {KINDS}")
+        active = ch.get("active", True)
+        if not isinstance(active, bool):
+            raise _bad("channel active must be a boolean")
         channels.append(
             {
                 "name": ch["name"],
                 "kind": ch["kind"],
                 "unit": _optional_str(ch.get("unit"), "channel unit"),
                 "label": _optional_str(ch.get("label"), "channel label"),
+                "active": active,
             }
         )
 
@@ -130,6 +142,8 @@ def _parse(body, now: float) -> dict:
         # Kind-specific checks follow in _normalize_points; here only the type.
         if v is not None and not isinstance(v, str | int | float):
             raise _bad("point v must be a number, string or null")
+        if isinstance(v, str):
+            v = _text(v)
         points.append((p["channel"], float(p["t"]), v))
 
     ticks = _list(body, "ticks", [sent_at])
@@ -146,7 +160,12 @@ def _parse(body, now: float) -> dict:
         if not isinstance(action, str) or not action:
             raise _bad("events need a non-empty action")
         events.append(
-            (float(e["t"]), alarm, action, _optional_str(e.get("message"), "message"))
+            (
+                float(e["t"]),
+                _text(alarm),
+                _text(action),
+                _optional_str(e.get("message"), "message"),
+            )
         )
 
     latched = _list(body, "latched", [])
@@ -161,14 +180,14 @@ def _parse(body, now: float) -> dict:
     )
 
     return {
-        "run": run,
+        "run": _text(run),
         "sent_at": float(sent_at),
         "interval": float(interval),
         "channels": channels,
         "points": points,
         "ticks": sorted(float(t) for t in ticks),
         "events": events,
-        "latched": latched,
+        "latched": [_text(a) for a in latched],
         "shutdown": shutdown,
     }
 
@@ -383,14 +402,32 @@ def _claim_run(conn, experiment_id: int, run: str, now: float) -> None:
             once_per=WARNING_INTERVAL,
         )
         conn.commit()  # keep the warning although the push is rejected
-        raise PushError(409, "another run is active")
+        # The time the active run covers, so that the other one can drop what
+        # it recorded at the same time.
+        start = conn.execute(
+            "SELECT MIN(start) FROM coverage WHERE experiment_id = ? AND run = ?",
+            (experiment_id, current),
+        ).fetchone()[0]
+        heard = conn.execute(
+            "SELECT last_heard FROM experiments WHERE id = ?", (experiment_id,)
+        ).fetchone()[0]
+        raise PushError(409, "another run is active", now=now, active=[start, heard])
     conn.execute(  # heard now, by the server's clock
         "UPDATE experiments SET current_run = ?, last_heard = ? WHERE id = ?",
         (run, now, experiment_id),
     )
 
 
-def _store_channels(conn, experiment_id, declared, names) -> None:
+def _store_channels(conn, experiment_id, run, declared, points) -> None:
+    """Create or update the channels of a push.
+
+    ``channels.run`` is the last run that published the channel. A channel
+    declared with ``"active": false`` is one that the run does not publish any
+    more, only its old points are still coming: its run stays as it is.
+    """
+    newest: dict[str, float] = {}
+    for name, t, _v in points:
+        newest[name] = max(t, newest.get(name, t))
     for ch in declared:
         conn.execute(
             "INSERT INTO channels (experiment_id, name, kind, unit, label) "
@@ -398,12 +435,52 @@ def _store_channels(conn, experiment_id, declared, names) -> None:
             "kind = excluded.kind, unit = excluded.unit, label = excluded.label",
             (experiment_id, ch["name"], ch["kind"], ch["unit"], ch["label"]),
         )
-    for name in names - {ch["name"] for ch in declared}:
+    for name in newest.keys() - {ch["name"] for ch in declared}:
         conn.execute(  # undeclared: created as sampled, kept if it exists
             "INSERT OR IGNORE INTO channels (experiment_id, name, kind) "
             "VALUES (?, ?, 'sampled')",
             (experiment_id, name),
         )
+    conn.executemany(
+        "UPDATE channels SET last_t = MAX(?, COALESCE(last_t, ?)) "
+        "WHERE experiment_id = ? AND name = ?",
+        [(t, t, experiment_id, name) for name, t in newest.items()],
+    )
+    old = {ch["name"] for ch in declared if not ch["active"]}
+    current = newest.keys() | {ch["name"] for ch in declared}
+    conn.executemany(
+        "UPDATE channels SET run = ? WHERE experiment_id = ? AND name = ?",
+        [(run, experiment_id, name) for name in current - old],
+    )
+    # An old channel that has no run (a new one, or it had ended) gets the end
+    # once its last points are here.
+    conn.executemany(
+        "UPDATE channels SET run = '' "
+        "WHERE experiment_id = ? AND name = ? AND run IS NULL",
+        [(experiment_id, name) for name in old],
+    )
+
+
+def _end_channels(conn, experiment_id, run, declared) -> None:
+    """Make the channels unknown that ``run`` does not publish any more.
+
+    Another run published them before. Without this their last value would be
+    shown as the current one as long as the experiment is online.
+    """
+    mentioned = {ch["name"] for ch in declared}
+    for row in conn.execute(
+        "SELECT id, name, last_t FROM channels "
+        "WHERE experiment_id = ? AND run IS NOT NULL AND run != ?",
+        (experiment_id, run),
+    ).fetchall():
+        if row["name"] in mentioned:
+            continue  # its old points are still coming
+        if row["last_t"] is not None:
+            conn.execute(
+                "INSERT OR IGNORE INTO points (channel_id, t, v) VALUES (?, ?, NULL)",
+                (row["id"], row["last_t"] + END_OFFSET),
+            )
+        conn.execute("UPDATE channels SET run = NULL WHERE id = ?", (row["id"],))
 
 
 def _store_points(conn, experiment_id, points) -> None:
@@ -447,10 +524,14 @@ def _finish(conn, experiment_id, p, segments, timeout, now) -> None:
         [(experiment_id, alarm) for alarm in p["latched"]],
     )
 
-    if p["shutdown"]:
-        conn.execute(
-            "UPDATE experiments SET shutdown_run = ? WHERE id = ?", (run, experiment_id)
-        )
+    _end_channels(conn, experiment_id, run, p["channels"])
+
+    # A run that is heard again after its shutdown is not shut down: scripts
+    # share one run id.
+    conn.execute(
+        "UPDATE experiments SET shutdown_run = ? WHERE id = ?",
+        (run if p["shutdown"] else None, experiment_id),
+    )
 
 
 def ingest_push(
@@ -484,7 +565,7 @@ def ingest_push(
     experiment_id = token.experiment_id
     kinds = _channel_kinds(conn, experiment_id, parsed["channels"])
     points = _normalize_points(parsed["points"], kinds)
-    names = {name for name, _t, _v in points}
+    received = points  # all of them; not every value of a state is stored
     timeout = OFFLINE_FACTOR * parsed["interval"]
     segments = _segments(parsed["ticks"], timeout)
     points = _new_points(conn, experiment_id, parsed, points, kinds, segments, timeout)
@@ -496,7 +577,9 @@ def ingest_push(
         try:
             _claim_run(conn, experiment_id, parsed["run"], now)
             if start == 0:
-                _store_channels(conn, experiment_id, parsed["channels"], names)
+                _store_channels(
+                    conn, experiment_id, parsed["run"], parsed["channels"], received
+                )
             _store_points(conn, experiment_id, points[start : start + CHUNK_SIZE])
             if start == chunks[-1]:
                 _finish(conn, experiment_id, parsed, segments, timeout, now)

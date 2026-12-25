@@ -14,6 +14,7 @@
   const POLL_MS = 30000;
   const MAX_LINE_POINTS = 4000; // per sampled channel, then min/max decimation
   const MARKERS_BELOW = 300; // draw point markers on short series
+  const MAX_NAMES_LENGTH = 2000; // of the channel list in an address
   const MAX_ALARM_LABELS = 30;
   const DEFAULT_RANGE = 7 * 86400;
   const TIME = "%{x|%Y-%m-%d %H:%M:%S}<br>";
@@ -159,21 +160,61 @@
     return out;
   }
 
-  // The points of the channels. If they are too many for one answer (413), ask
-  // for half of the channels at a time.
-  async function fetchData(getJSON, channels, since) {
-    try {
-      return await getJSON(
-        "/api/v1/data?channels=" + encodeURIComponent(channels.join(",")) + "&since=" + since
+  // The answers for [since, middle] and [middle, until] as one.
+  function joinData(first, second, middle) {
+    Object.keys(second.channels).forEach(function (name) {
+      const early = first.channels[name];
+      const late = second.channels[name];
+      late.before = early.before;
+      late.points = early.points.concat(
+        late.points.filter(function (p) {
+          return p[0] > middle;
+        })
       );
-    } catch (e) {
-      if (e.status !== 413 || channels.length < 2) throw e;
+    });
+    Object.keys(second.experiments).forEach(function (name) {
+      const early = first.experiments[name].gaps;
+      const late = second.experiments[name].gaps;
+      // A gap at the end of the first part goes on in the second one. Otherwise
+      // it is no gap, the data had only not arrived yet.
+      if (early.length > 0 && early[early.length - 1][1] === middle) {
+        const start = early.pop()[0];
+        if (late.length > 0 && late[0][0] === middle) late[0][0] = start;
+      }
+      second.experiments[name].gaps = early.concat(late);
+    });
+    return second;
+  }
+
+  // The points of the channels from `since` to `until` (null: all newer ones).
+  // If they are too many for one answer (413), ask for half of the channels at a
+  // time, and for half of the time once it is only one channel. A long list of
+  // channels is split as well: servers limit the length of an address. `now` is
+  // the time of the server.
+  async function fetchData(getJSON, channels, since, until, now) {
+    const names = encodeURIComponent(channels.join(","));
+    const last = until === null ? now : until;
+    if (names.length <= MAX_NAMES_LENGTH || channels.length < 2) {
+      try {
+        return await getJSON(
+          "/api/v1/data?channels=" + names + "&since=" + since +
+            (until === null ? "" : "&until=" + until)
+        );
+      } catch (e) {
+        if (e.status !== 413 || (channels.length < 2 && last - since < 2)) throw e;
+      }
     }
-    const half = Math.ceil(channels.length / 2);
-    const first = await fetchData(getJSON, channels.slice(0, half), since);
-    const second = await fetchData(getJSON, channels.slice(half), since);
-    Object.assign(first.channels, second.channels);
-    return first;
+    if (channels.length > 1) {
+      const half = Math.ceil(channels.length / 2);
+      const some = await fetchData(getJSON, channels.slice(0, half), since, until, now);
+      const others = await fetchData(getJSON, channels.slice(half), since, until, now);
+      Object.assign(some.channels, others.channels);
+      return some;
+    }
+    const middle = (since + last) / 2;
+    const first = await fetchData(getJSON, channels, since, middle, now);
+    const second = await fetchData(getJSON, channels, middle, until, now);
+    return joinData(first, second, middle);
   }
 
   window.hcSeries = {
@@ -203,6 +244,9 @@
     clockOffset: 0, // server time minus browser time
     interval: 60,
     online: false,
+    loaded: false, // the whole window was loaded, new data can be added to it
+    loading: false,
+    loads: 0, // counts the loads, the answer of an old one is not used
   };
 
   function serverNow() {
@@ -505,13 +549,10 @@
   }
 
   function updateCsvLink() {
-    const channels = model.channels.map(function (c) {
-      return experiment + "/" + c.name;
-    });
     const link = document.getElementById("csv-link");
     link.href =
-      "/api/v1/data.csv?channels=" +
-      encodeURIComponent(channels.join(",")) +
+      "/api/v1/data.csv?experiment=" +
+      encodeURIComponent(experiment) +
       "&since=" +
       windowStart().toFixed(3) +
       "&until=" +
@@ -530,6 +571,9 @@
   // --- loading ---------------------------------------------------------------------
 
   async function load(replace) {
+    model.loads += 1;
+    const number = model.loads;
+    if (replace) model.loaded = false;
     let since = windowStart();
     if (!replace) {
       const newest = newestPoint();
@@ -537,22 +581,33 @@
       if (newest !== null) since = Math.max(since, newest - model.interval);
     }
     const results = await Promise.all([
-      fetchData(window.hc.getJSON, model.channels.map(function (c) { return c.full; }), since),
+      fetchData(
+        window.hc.getJSON,
+        model.channels.map(function (c) { return c.full; }),
+        since,
+        null,
+        serverNow()
+      ),
       window.hc.getJSON("/api/v1/events?since=" + since),
     ]);
+    if (number !== model.loads) return; // e.g. another range was chosen since
     apply(results[0], results[1], since, replace);
+    model.loaded = true;
     drawStatus();
     drawPlots();
     updateCsvLink();
   }
 
   async function refresh(replace) {
+    const number = model.loads + 1; // the one that load() takes
+    model.loading = true;
     try {
       await load(replace);
-      window.hc.clearError();
+      if (number === model.loads) window.hc.clearError();
     } catch (e) {
-      window.hc.showError(e.message);
+      if (number === model.loads) window.hc.showError(e.message);
     }
+    if (number === model.loads) model.loading = false;
   }
 
   function addPlotSlot(ch) {
@@ -605,7 +660,8 @@
 
     await refresh(true);
     window.setInterval(function () {
-      refresh(false);
+      if (model.loading) return; // a long one is under way
+      refresh(!model.loaded);
     }, POLL_MS);
     // follow the browser's light/dark setting
     window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", drawPlots);

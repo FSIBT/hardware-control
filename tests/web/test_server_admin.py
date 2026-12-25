@@ -631,3 +631,33 @@ def test_warnings_newest_first_and_limited(client, conn, admin):
         (w["t"] for w in warnings), reverse=True
     )
     assert warnings[1]["message"] == "w249"
+
+
+def test_open_invites_are_listed_and_revoked(client, conn, admin):
+    url = post(client, "/admin/api/invite", {"role": "viewer"}).get_json()["url"]
+    code = url.rsplit("/", 1)[1]
+    users.create_invite(conn, "admin", None)
+    r = client.get("/admin/api/invites")
+    assert code not in r.get_data(as_text=True)
+    mine, cli = r.get_json()["invites"]
+    assert mine["role"] == "viewer" and mine["created_by"] is not None
+    assert cli["role"] == "admin" and cli["created_by"] is None
+    revoke = f"/admin/api/invites/{mine['id']}/revoke"
+    assert post(client, revoke).status_code == 200
+    assert post(client, revoke).status_code == 404
+    assert not users.invite_is_valid(conn, code, time.time())
+    assert len(client.get("/admin/api/invites").get_json()["invites"]) == 1
+
+
+@pytest.mark.parametrize("change", ["delete", "demote"])
+def test_invites_of_a_former_admin_stop_working(conn, change):
+    users.create_user(conn, "stays", "admin")
+    uid = users.create_user(conn, "goes", "admin")
+    code = users.create_invite(conn, "admin", uid)
+    other = users.create_invite(conn, "viewer", None)
+    if change == "delete":
+        assert users.delete_user_keeping_an_admin(conn, uid)
+    else:
+        assert users.set_role_keeping_an_admin(conn, uid, "viewer")
+    assert not users.invite_is_valid(conn, code, time.time())
+    assert users.invite_is_valid(conn, other, time.time())

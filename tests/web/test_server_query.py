@@ -533,3 +533,16 @@ def test_session_user_can_read(client, conn, exp, clock, monkeypatch, url):
     add_channel(conn, exp, "temp", "sampled")
     monkeypatch.setattr("hc_web.auth.current_user", lambda: {"name": "arun"})
     assert client.get(url).status_code == 200
+
+
+def test_csv_of_a_whole_experiment(client, conn):
+    token = create_token(conn, "B", "lab pc")
+    write = {"Authorization": f"Bearer {token}"}
+    points = [{"channel": c, "t": 1000.0, "v": 1.0} for c in ("b", "a")]
+    r = client.post("/api/v1/push", json={"points": points}, headers=write)
+    assert r.status_code == 200
+    r = client.get("/api/v1/data.csv?experiment=B&since=0", headers=write)
+    lines = r.get_data(as_text=True).split()
+    assert [line.split(",")[2] for line in lines] == ["channel", "B/a", "B/b"]
+    r = client.get("/api/v1/data.csv?experiment=C&since=0", headers=write)
+    assert r.status_code == 404

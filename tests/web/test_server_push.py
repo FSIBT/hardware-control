@@ -397,7 +397,11 @@ def test_restart_within_timeout_rejected_then_accepted(
         latched=["HV"],
     )
     assert r.status_code == 409
-    assert r.get_json() == {"error": "another run is active"}
+    assert r.get_json() == {
+        "error": "another run is active",
+        "now": 110.0,
+        "active": [100.0, 100.0],
+    }
     assert count(conn, "warnings") == 1
     # The rejected push left nothing else behind.
     assert count(conn, "points") == 1
@@ -537,7 +541,8 @@ def test_undeclared_channel_needs_numeric_value(client, conn, clock, write_token
     )
     assert r.status_code == 400
     assert r.get_json() == {
-        "error": "undeclared channel needs a numeric value; declare it in channels"
+        "error": "undeclared channel needs a numeric value; declare it in channels",
+        "permanent": True,
     }
     assert count(conn, "channels") == 0
     # null is fine: the channel is created as sampled.
@@ -603,7 +608,7 @@ def test_future_dated_push_is_rejected_and_not_heard(
     r = push(client, write_token, **overrides)
     assert r.status_code == 400
     assert "ahead" in r.get_json()["error"]
-    assert r.get_json()["retry"] is True  # the rows can be sent again later
+    assert "permanent" not in r.get_json()  # the rows can be sent again later
     assert "clock" in r.get_json()["error"]
     assert count(conn, "points") == 0 and count(conn, "events") == 0
     assert conn.execute("SELECT last_heard FROM experiments").fetchone()[0] == 1000.0
@@ -786,3 +791,103 @@ def test_ticks_close_together_leave_no_gap_to_later_coverage(
     assert push(client, write_token, ticks=[975.0, 1000.0]).status_code == 200
     assert push(client, write_token, ticks=[962.0, 980.0]).status_code == 200
     assert gaps(conn, 1, 962.0, 1000.0, math.inf) == []
+
+
+# -- channels that a new run does not publish any more --------------------------
+
+
+def channel(name, kind="state", **more):
+    return {"name": name, "kind": kind, **more}
+
+
+def values(conn, name):
+    return [
+        tuple(r)
+        for r in conn.execute(
+            "SELECT t, v FROM points JOIN channels ON id = channel_id "
+            "WHERE name = ? ORDER BY t",
+            (name,),
+        )
+    ]
+
+
+def test_a_channel_that_is_no_longer_published_ends(client, conn, clock, write_token):
+    both = [channel("old"), channel("kept"), channel("volt", "sampled")]
+    for t in (1000.0, 1010.0):
+        clock.now = t
+        points = [{"channel": c, "t": t, "v": "on"} for c in ("old", "kept")]
+        points.append({"channel": "volt", "t": t, "v": 5.0})
+        r = push(client, write_token, channels=both, points=points, ticks=[t])
+        assert r.status_code == 200
+    push(client, write_token, channels=both, shutdown=True)
+    clock.now = 1020.0
+    # the last points of the old channel come first, marked as not active
+    old = [{"channel": "old", "t": 1015.0, "v": "off"}]
+    kept = [{"channel": "kept", "t": 1020.0, "v": "on"}]
+    declared = [channel("kept"), channel("old", active=False)]
+    push(
+        client,
+        write_token,
+        run="B",
+        channels=declared,
+        points=old + kept,
+        ticks=[1015.0, 1020.0],
+    )
+    assert values(conn, "old") == [(1000.0, "on"), (1015.0, "off")]
+    assert values(conn, "volt")[-1] == (1010.001, None)
+    for t in (1020.0, 1030.0):
+        clock.now = t
+        push(client, write_token, run="B", channels=declared[:1], ticks=[t])
+    assert values(conn, "old") == [(1000.0, "on"), (1015.0, "off"), (1015.001, None)]
+    assert values(conn, "kept") == [(1000.0, "on"), (1020.0, "on")]
+    assert len(values(conn, "volt")) == 3  # ended once
+    # published again: the value is stored, although it is the same as before
+    clock.now = 1040.0
+    push(
+        client,
+        write_token,
+        run="B",
+        channels=[channel("kept"), channel("old")],
+        points=[{"channel": "old", "t": 1040.0, "v": "off"}],
+        ticks=[1040.0],
+    )
+    assert values(conn, "old")[-1] == (1040.0, "off")
+
+
+def test_scripts_with_the_same_run_do_not_end_channels(
+    client, conn, clock, write_token
+):
+    for name in ("a", "b", "a"):
+        clock.now += 10
+        point = {"channel": name, "t": clock.now, "v": 1.0}
+        r = client.post(
+            "/api/v1/push",
+            json={"points": [point]},
+            headers={"Authorization": f"Bearer {write_token}"},
+        )
+        assert r.status_code == 200
+    assert values(conn, "b") == [(1020.0, 1.0)]
+
+
+def test_a_push_after_a_shutdown_is_live_again(client, conn, clock, write_token):
+    from hc_web.query import is_live
+
+    push(client, write_token, run="external", ticks=[1000.0], shutdown=True)
+    assert not is_live(conn, 1, 1000.0)
+    push(client, write_token, run="external", ticks=[1000.0])
+    assert is_live(conn, 1, 1000.0)
+
+
+def test_half_a_surrogate_pair_is_stored_as_text(client, conn, clock, write_token):
+    bad = "a\ud800b"
+    r = push(
+        client,
+        write_token,
+        run=bad,
+        channels=[channel("s", unit=bad, label=bad)],
+        points=[{"channel": "s", "t": 1000.0, "v": bad}],
+        events=[{"t": 1000.0, "alarm": bad, "action": bad, "message": bad}],
+        latched=[bad],
+    )
+    assert r.status_code == 200
+    assert values(conn, "s") == [(1000.0, "a?b")]

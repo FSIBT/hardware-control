@@ -83,6 +83,35 @@ def invite_is_valid(conn: sqlite3.Connection, code: str, now: float) -> bool:
     return row is not None
 
 
+def open_invites(conn: sqlite3.Connection, now: float) -> list[sqlite3.Row]:
+    """The invites that can still be used, with the name of who made them.
+
+    ``created_by`` is None for an invite made on the command line.
+    """
+    return conn.execute(
+        "SELECT i.id, i.role, i.created, i.expires, u.name AS created_by "
+        "FROM invites i LEFT JOIN users u ON u.id = i.created_by "
+        "WHERE i.used_at IS NULL AND i.expires > ? ORDER BY i.id",
+        (now,),
+    ).fetchall()
+
+
+def revoke_invite(conn: sqlite3.Connection, invite_id: int) -> bool:
+    """Delete an unused invite; False if there is no such one."""
+    with conn:
+        cur = conn.execute(
+            "DELETE FROM invites WHERE id = ? AND used_at IS NULL", (invite_id,)
+        )
+    return cur.rowcount == 1
+
+
+def _drop_invites_of(conn: sqlite3.Connection, user_id: int) -> None:
+    """Delete the unused invites of somebody who is no longer an admin (no commit)."""
+    conn.execute(
+        "DELETE FROM invites WHERE created_by = ? AND used_at IS NULL", (user_id,)
+    )
+
+
 def _redeem(conn: sqlite3.Connection, h: str, now: float) -> str | None:
     """Mark the invite with code hash ``h`` used (no commit).
 
@@ -178,12 +207,15 @@ def set_role(conn: sqlite3.Connection, user_id: int, role: str) -> bool:
     _check_role(role)
     with conn:
         cur = conn.execute("UPDATE users SET role = ? WHERE id = ?", (role, user_id))
+        if role != "admin":
+            _drop_invites_of(conn, user_id)
     return cur.rowcount == 1
 
 
 def delete_user(conn: sqlite3.Connection, user_id: int) -> bool:
     """Delete a user and their credentials; False if there is no such user."""
     with conn:
+        _drop_invites_of(conn, user_id)
         conn.execute("DELETE FROM credentials WHERE user_id = ?", (user_id,))
         cur = conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
     return cur.rowcount == 1
@@ -232,6 +264,8 @@ def set_role_keeping_an_admin(
         if _guard_last_admin(conn, user_id, role) is None:
             return False
         conn.execute("UPDATE users SET role = ? WHERE id = ?", (role, user_id))
+        if role != "admin":
+            _drop_invites_of(conn, user_id)
     return True
 
 
@@ -243,6 +277,7 @@ def delete_user_keeping_an_admin(conn: sqlite3.Connection, user_id: int) -> bool
     with _write_transaction(conn):
         if _guard_last_admin(conn, user_id, None) is None:
             return False
+        _drop_invites_of(conn, user_id)
         conn.execute("DELETE FROM credentials WHERE user_id = ?", (user_id,))
         conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
     return True

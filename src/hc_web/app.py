@@ -74,7 +74,8 @@ def create_app(config: Config | None = None) -> Flask:
     @app.errorhandler(413)
     def _too_large(e):
         if request.path.startswith(("/api/", "/auth/")):
-            return jsonify({"error": "request body too large"}), 413
+            # permanent: said by this server, not by a proxy in front of it
+            return jsonify({"error": "request body too large", "permanent": True}), 413
         return e
 
     @app.context_processor

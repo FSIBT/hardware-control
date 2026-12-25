@@ -56,14 +56,18 @@ __all__ = ["WebClient", "WebClientConflict", "WebClientError"]
 class WebClientError(Exception):
     """A request failed. ``status`` is the HTTP status, None without an answer.
 
-    ``retry`` is True if the server says that the same push can be accepted
-    later, e.g. once the clock of this computer is right.
+    ``answer`` is the JSON object the server answered with, empty if there is
+    none (e.g. an error page of a proxy). ``permanent`` is True if the server
+    says that it will never accept the same push.
     """
 
-    def __init__(self, message: str, status: int | None = None, retry: bool = False):
+    def __init__(
+        self, message: str, status: int | None = None, answer: dict | None = None
+    ):
         super().__init__(message)
         self.status = status
-        self.retry = retry
+        self.answer = answer or {}
+        self.permanent = self.answer.get("permanent") is True
 
 
 class WebClientConflict(WebClientError):
@@ -187,9 +191,10 @@ class WebClient:
                     status = response.status
         except urllib.error.HTTPError as e:
             with e:
-                message, retry = self._error_message(e)
+                answer = self._error_answer(e)
+            message = answer.get("error") or e.reason
             cls = WebClientConflict if e.code == 409 else WebClientError
-            raise cls(f"HTTP {e.code}: {message}", e.code, retry) from None
+            raise cls(f"HTTP {e.code}: {message}", e.code, answer) from None
         except urllib.error.URLError as e:
             if isinstance(e.reason, ssl.SSLCertVerificationError):
                 raise WebClientError(
@@ -212,14 +217,13 @@ class WebClient:
         return result
 
     @staticmethod
-    def _error_message(error: urllib.error.HTTPError) -> tuple[str, bool]:
-        """The ``error`` text of the server, else the HTTP reason, and ``retry``."""
+    def _error_answer(error: urllib.error.HTTPError) -> dict:
+        """The JSON object sent with an error, empty if there is none."""
         try:
             answer = json.loads(error.read())
-            message, retry = answer.get("error"), answer.get("retry") is True
-        except (OSError, ValueError, AttributeError, http.client.HTTPException):
-            message, retry = None, False
-        return str(message) if message else str(error.reason), retry
+        except (OSError, ValueError, http.client.HTTPException):
+            return {}
+        return answer if isinstance(answer, dict) else {}
 
     def push(self, body: dict) -> dict:
         """POST a push body (a write token).

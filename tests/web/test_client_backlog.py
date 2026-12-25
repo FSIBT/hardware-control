@@ -1,6 +1,7 @@
 import contextlib
 import math
 import socket
+import sqlite3
 import threading
 import time
 
@@ -469,10 +470,10 @@ def test_client_error_says_if_a_push_can_be_repeated(live_server):
     client = WebClient(url, write_token)
     with pytest.raises(WebClientError, match="clock") as info:
         client.send([("temp", time.time() + 3600, 1.0)])
-    assert info.value.status == 400 and info.value.retry is True
+    assert info.value.status == 400 and not info.value.permanent
     with pytest.raises(WebClientError) as info:
         client.send([("bad name\n", time.time(), 1.0)])
-    assert info.value.status == 400 and info.value.retry is False
+    assert info.value.status == 400 and info.value.permanent
 
 
 def test_backlog_leaves_out_later_rows(backlog):
@@ -485,3 +486,32 @@ def test_backlog_leaves_out_later_rows(backlog):
     assert backlog.count(2.0) == 3 and backlog.count() == 6
     assert backlog.drop_after(2.0) == 3
     assert backlog.count() == 3
+
+
+def test_backlog_batch_has_one_interval_and_the_declarations(backlog):
+    for t, interval in ((1.0, 60.0), (2.0, 60.0), (3.0, 10.0), (4.0, 10.0)):
+        backlog.add([point("a", t, 1.0)], [t], [], interval)
+    backlog.declare([{"name": "a", "kind": "state"}, {"name": "b", "kind": "state"}])
+    batch = backlog.take()
+    assert (batch.interval, batch.ticks, len(batch)) == (60.0, [1.0, 2.0], 4)
+    assert batch.channels == [{"name": "a", "kind": "state"}]
+    backlog.remove(batch)
+    batch = backlog.take()
+    assert (batch.interval, batch.ticks, len(batch)) == (10.0, [3.0, 4.0], 4)
+    assert backlog.drop_between(3.5, 5.0) == 2
+    assert backlog.count() == 2
+
+
+def test_backlog_file_of_an_earlier_version(tmp_path):
+    path = tmp_path / "old.sqlite"
+    raw = sqlite3.connect(path)
+    raw.execute("CREATE TABLE ticks (id INTEGER PRIMARY KEY, t REAL NOT NULL)")
+    raw.execute("INSERT INTO ticks (t) VALUES (1.0)")
+    raw.commit()
+    raw.close()
+    backlog = Backlog(path)
+    try:
+        batch = backlog.take()
+        assert (batch.ticks, batch.interval) == ([1.0], None)
+    finally:
+        backlog.close()
