@@ -41,13 +41,16 @@ class Demo(hc.HCMainWindow):
         )
         self.instr_ctrl = hc.gui.FlowController(self.app, "alicat", "Flow Controller")
 
-        self.ipython = hc.gui.Qtconsole(self.app)
+        flow = hc.Dataset("flow", self.app)
+        flow.track_instrument("alicat")
+        flow.start_updates(1)
+        self.app.add_dataset(flow)
 
         self.tabs.addTab(self.instr_ctrl, "Instruments")
 
-        # This adds an interactive python console as a second tab
-        # The user then has access to the app module and can create
-        # scripts on the fly
+        # An interactive Python tab, in which all instruments can be used by their name.
+        # Try "alicat", "alicat.RATE = 3", or 'plot("flow")'
+        self.ipython = hc.gui.Qtconsole(self.app)
         self.tabs.addTab(self.ipython, "Interactive")
 
         self.setCentralWidget(self.tabs)

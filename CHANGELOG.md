@@ -69,6 +69,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `App.zmq_publisher_address` is gone
 
 ### Added
+- Interactive Python tab: instruments by their name, e.g. `psu.CH1_V_SET = 5`, with tab
+  completion, and an error for a misspelled parameter. `data["main"]` is a pandas
+  table, `plot("main")` opens a plot, `wait(2)` waits without stopping the program, and
+  `help_hc()` shows a short help. Ctrl+C stops a loop with `wait`. A value that was not
+  set is reported in the tab
+- `App.get_command_arguments()`
 - Widgets for the status bar: `AlarmButton` (a click shows the alarms and clears them),
   `InstrumentsButton`, `SavingButton`, `ScanButton`, `HealthButton`, and `StatusValue`. Add
   them, or your own `StatusButton`, with `HCMainWindow.add_to_status_bar()`

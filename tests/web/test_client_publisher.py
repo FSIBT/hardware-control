@@ -1018,6 +1018,9 @@ def test_rows_recorded_next_to_another_run_are_dropped(
     first.publish("psu", "V")
     start_and_tick(first)
     assert wait_until(lambda: first.status[0] == "connected")
+    # the clocks are compared with an accuracy of the time a request takes, so what is
+    # compared needs some distance, here and below
+    time.sleep(0.5)
     second = make_publisher(url, write_token, name="two")
     second.publish("psu", "I")
     earlier = time.time() - 50  # of a previous run: nobody else has it
@@ -1031,7 +1034,6 @@ def test_rows_recorded_next_to_another_run_are_dropped(
     assert wait_until(
         lambda: len(web.data(["B/psu_V"], 0)["channels"]["B/psu_V"]["points"]) == 2
     )
-    # the clocks are compared with an accuracy of the time a request takes
     time.sleep(0.5)
     second._worker.next_attempt = 0.0
     tick(second)

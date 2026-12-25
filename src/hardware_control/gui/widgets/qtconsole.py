@@ -2,53 +2,93 @@
 .. image:: /images/widgets/qtconsole.png
 """
 
+import builtins
+import sys
+
 import numpy as np
-from qtconsole.rich_jupyter_widget import RichJupyterWidget
 from qtconsole.inprocess import QtInProcessKernelManager
+from qtconsole.rich_jupyter_widget import RichJupyterWidget
 
 from ...base.App import App
+from .interactive import DataAccess, InstrumentAccess, InteractiveTools, is_usable
 
 
 class Qtconsole(RichJupyterWidget):
-    """A python interface that allows for interaction with the main app."""
+    """An interactive Python tab with short names for instruments and data.
 
-    def __init__(self, app, *args, **kwargs):
+    Each instrument can be used by its name, for example ``psu.CH1_V_SET = 5``.
+    ``help_hc()`` shows everything that is there.
+
+    The code runs in the same thread as the windows: while a long calculation runs, the
+    program does not react. Use ``wait(seconds)`` and not ``time.sleep``.
+
+    Parameters
+    ----------
+    app
+        The App, or None to only look at data
+    data
+        The datasets for ``data`` and ``plot``, by default the ones of the App
+    """
+
+    def __init__(self, app=None, *args, data: DataAccess | None = None, **kwargs):
         super().__init__(*args, **kwargs)
         self.kernel_manager = QtInProcessKernelManager()
         self.kernel_manager.start_kernel()
         self.kernel = self.kernel_manager.kernel
-
-        self.kernel.shell.banner1 += """
-        Direct python interface
-
-        You can access variables from the app through the main app widget
-
-        app: main app widget
-        np:  numpy
-        """
-
-        if isinstance(app, App):
-            self.kernel.shell.banner1 += """
-        To see a list of all instruments and parameters use_prefix
-        app.list_instruments()
-        app.list_instrument_parameters(<instrument name>)
-
-        To access values for a specific setting:
-        app.get_instrument_parameter(<inst>, <parameter>)
-
-        To access the set value for a parameter (not the one that is read back)
-        app.get_instrument_parameter(<inst>, <parameter>, return_set_value=True)
-
-        To execute a command on an instrument:
-        app.call_instrument_command(<inst>, <command>)
-
-        To update an instrument parameter:
-        app.update_instrument_parameter(<inst>, <param>)
-
-        Note: some commands fail with a logging.error message and will
-        just return, which can result in unexpected behavior.
-            """
         self.kernel.gui = "qt"
-        self.kernel.shell.push({"np": np, "app": app})
+
+        self.tools = InteractiveTools(
+            app if isinstance(app, App) else None, data, show=self.show_problem
+        )
+        self.banner = (
+            f"Python {sys.version.split()[0]}. help_hc() shows this again.\n\n"
+            f"{self.tools.help_text()}\n\n"
+        )
+
+        # The shell is the same one for all consoles of a program
+        shell = self.kernel.shell
+        shell.enable_tip = False
+        shell.banner1 = shell.banner2 = ""
+        for name, value in list(shell.user_ns.items()):
+            if isinstance(value, InstrumentAccess):
+                del shell.user_ns[name]
+        # not interactive: %whos only shows the variables of the user
+        self._own_names = {"np": np, "app": app, **self.tools.names()}
+        shell.push(self._own_names, interactive=False)
+        self.update_names()
+
+        # Ctrl+C
+        self.custom_interrupt = True
+        self.custom_interrupt_requested.connect(self._interrupt)
+
         self.kernel_client = self.kernel_manager.client()
         self.kernel_client.start_channels()
+        self.destroyed.connect(self.tools.close)
+
+    def update_names(self) -> None:
+        """Offer all instruments by name, also those that were added later.
+
+        A variable of the user is never replaced.
+        """
+        if self.tools.instruments is None:
+            return
+        names = self.kernel.shell.user_ns
+        new = {
+            name: self.tools.instruments[name]
+            for name in self.tools.instruments
+            if is_usable(name) and name not in names and not hasattr(builtins, name)
+        }
+        if new:
+            self.kernel.shell.push(new, interactive=False)
+
+    def showEvent(self, event) -> None:
+        self.update_names()
+        super().showEvent(event)
+
+    def show_problem(self, text: str) -> None:
+        """Print a text in red, above the line in which the user types."""
+        self.append_stream(f"\x1b[31m{text}\x1b[0m\n")
+
+    def _interrupt(self) -> None:
+        if not self.tools.interrupt():
+            self.show_problem("Only wait() can be interrupted")

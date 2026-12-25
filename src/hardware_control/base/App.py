@@ -1346,6 +1346,13 @@ class App(QApplication):
         capabilities = self._data.get(instrument, {}).get("__capabilities__", {})
         return capabilities.get("descriptions", {}).get(parameter) or Parameter()
 
+    def get_command_arguments(
+        self, instrument: str, command: str
+    ) -> dict[str, Parameter]:
+        """Return the names and descriptions of the arguments of a command."""
+        capabilities = self._data.get(instrument, {}).get("__capabilities__", {})
+        return capabilities.get("arguments", {}).get(command, {})
+
     def is_online(self, instrument: str) -> bool:
         """Return True if the instrument reported that it is online.
 
@@ -1557,10 +1564,9 @@ class App(QApplication):
             return
 
         number = next(self._numbers)
-        capabilities = self._data[instrument].get("__capabilities__", {})
         try:
             arguments = check_arguments(
-                capabilities.get("arguments", {}).get(command, {}), args
+                self.get_command_arguments(instrument, command), args
             )
             message = Command(command, priority, arguments, number)
             self._send_message(instrument, message)
