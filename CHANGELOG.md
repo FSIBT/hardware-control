@@ -69,6 +69,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `App.zmq_publisher_address` is gone
 
 ### Added
+- The program `hc-data-browser <file or directory>` shows saved data: a tab with a plot for
+  each dataset, daily files put together, export of the visible part, and Python
 - Interactive Python tab: instruments by their name, e.g. `psu.CH1_V_SET = 5`, with tab
   completion, and an error for a misspelled parameter. `data["main"]` is a pandas
   table, `plot("main")` opens a plot, `wait(2)` waits without stopping the program, and

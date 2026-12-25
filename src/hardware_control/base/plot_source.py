@@ -2,7 +2,7 @@
 
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Hashable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import logging
 import math
 import time
@@ -208,12 +208,7 @@ def _join(
         count = np.searchsorted(old.times, new.times[0], "left")
         old = Series(old.times[:count], old.values[:count], old.complete)
     series = join([old, new])
-    if len(series) <= 2 * max_points:
-        return series
-    complete = series.complete
-    series = reduce(series.times, {"": series.values}, start, end, max_points)[""]
-    series.complete = series.complete and complete
-    return series
+    return limit_points({"": series}, start, end, max_points)[""]
 
 
 def _with_length(values: np.ndarray, length: int) -> np.ndarray:
@@ -240,6 +235,20 @@ def channels_of(columns: Iterable[storage.Column]) -> list[Channel]:
         for column in columns
         if column.key != TIME and column.type not in NOT_NUMBERS
     ]
+
+
+def limit_points(
+    series: dict[str, Series], start: float, end: float, max_points: int
+) -> dict[str, Series]:
+    """Reduce lines again that were put together from many parts."""
+    result = {}
+    for key, line in series.items():
+        if len(line) > 2 * max_points:
+            complete = line.complete
+            line = reduce(line.times, {"": line.values}, start, end, max_points)[""]
+            line.complete = line.complete and complete
+        result[key] = line
+    return result
 
 
 class FileSource(PlotSource):
@@ -297,9 +306,7 @@ class FileSource(PlotSource):
                 times = sqlite.time_range(self.path)
                 begin = first_time(None if times is None else times[1])
                 return read_files([self.path], keys, begin, end, max_points)
-            if self._loaded[0] != version or version is None:
-                self._loaded = (version, self._load())
-            times, columns = self._loaded[1]
+            times, columns = self._times_and_columns()
             begin = first_time(times[-1] if len(times) else None)
             wanted = {key: columns[key] for key in keys if key in columns}
             runs = [run.get("started") for run in self.info.runs]
@@ -309,9 +316,94 @@ class FileSource(PlotSource):
 
         return get
 
+    def time_range(self) -> tuple[float, float] | None:
+        """Return the time of the first and the last row. This can take a while."""
+        if self.is_sqlite:
+            return sqlite.time_range(self.path)
+        times = self._times_and_columns()[0]
+        return (float(times[0]), float(times[-1])) if len(times) else None
+
+    def _times_and_columns(self) -> tuple[np.ndarray, dict[str, np.ndarray]]:
+        """Return all data, and read the file again only if it has changed."""
+        version = self.version()
+        if self._loaded[0] != version or version is None:
+            self._loaded = (version, self._load())
+        return self._loaded[1]
+
     def _load(self) -> tuple[np.ndarray, dict[str, np.ndarray]]:
         """Read all columns with numbers."""
         table = storage.load(self.path)
         wanted = {channel.key for channel in channels_of(table.info.columns)}
         columns = {k: to_numbers(v) for k, v in table.data.items() if k in wanted}
         return _sorted(to_numbers(table.data.get(TIME, [])), columns)
+
+
+class FilesSource(PlotSource):
+    """The data of several files, e.g. one for each day, as if it were one.
+
+    Parameters
+    ----------
+    sources
+        The files, all from the same dataset
+    """
+
+    def __init__(self, sources: Iterable[FileSource]) -> None:
+        self.sources = list(sources)
+        self.name = self.sources[-1].name
+        # this unit has its own axis on the right
+        self.right_unit: str | None = None
+
+    @property
+    def paths(self) -> list[Path]:
+        return [source.path for source in self.sources]
+
+    def version(self) -> Hashable:
+        return tuple(source.version() for source in self.sources)
+
+    def channels(self) -> list[Channel]:
+        # the latest name and unit, in the order of the first file
+        found = {c.key: c for source in self.sources for c in source.channels()}
+        return [
+            replace(c, axis=2) if c.unit == self.right_unit else c
+            for c in found.values()
+        ]
+
+    def columns(self) -> list[storage.Column]:
+        """Return all columns, also those that cannot be plotted."""
+        found = {c.key: c for source in self.sources for c in source.info.columns}
+        return list(found.values())
+
+    def time_range(self) -> tuple[float, float] | None:
+        """Return the time of the first and the last row. This can take a while."""
+        ranges = [r for source in self.sources if (r := source.time_range())]
+        if not ranges:
+            return None
+        return min(r[0] for r in ranges), max(r[1] for r in ranges)
+
+    def request(self, keys, start=None, end=None, seconds=None, max_points=MAX_POINTS):
+        keys = list(keys)
+        start = -math.inf if start is None else start
+        end = math.inf if end is None else end
+
+        def get() -> dict[str, Series]:
+            ranges = []
+            for source in self.sources:
+                try:
+                    if (times := source.time_range()) is not None:
+                        ranges.append((*times, source))
+                except (OSError, ValueError) as e:
+                    logger.error(f"Cannot read {source.path}: {e}")
+            first = start
+            if seconds is not None and ranges:
+                first = max(r[1] for r in ranges) - seconds
+            parts: dict[str, list[Series]] = {key: [] for key in keys}
+            for begin, stop, source in sorted(ranges, key=lambda r: r[:2]):
+                if stop < first or begin > end:
+                    continue
+                found = source.request(keys, first, end, None, max_points)()
+                for key, series in found.items():
+                    parts[key].append(series)
+            lines = {key: join(series) for key, series in parts.items()}
+            return limit_points(lines, first, end, max_points)
+
+        return get

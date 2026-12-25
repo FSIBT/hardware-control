@@ -91,7 +91,7 @@ class MatplotlibCanvas(PlotCanvas):
         self._margins = {
             "left": min(0.4, 0.75 / width),
             "right": max(0.6, 1 - 0.7 / width),
-            "bottom": min(0.4, 0.75 / height),
+            "bottom": min(0.4, 0.9 / height),
             "top": max(0.6, 1 - 0.15 / height),
         }
         self.fig.subplots_adjust(**self._margins)

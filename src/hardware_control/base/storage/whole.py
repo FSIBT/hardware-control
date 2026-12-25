@@ -78,7 +78,9 @@ def _from_dict(content: Any, path: Path) -> Table:
         if TIME in data:
             data[TIME] = [float(t) for t in data[TIME]]
     lengths = {len(v) if isinstance(v, list) else None for v in data.values()}
-    if len(lengths) > 1 or None in lengths:
+    if None in lengths:
+        raise FormatError(f"{path} is not a dataset of hardware-control")
+    if len(lengths) > 1:
         raise FormatError(f"{path}: the columns do not have the same length")
     return Table(info, data)
 

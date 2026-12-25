@@ -56,6 +56,9 @@ the settings of the instruments at the start of the program.
 
 ## Reading a file
 
+To look at it, use `hc-data-browser oven.sqlite`, see "Looking at saved data" in the how-to
+list. In Python:
+
 ```python
 dataset = hc.Dataset.load("oven.sqlite")
 frame = dataset.to_pandas()
