@@ -189,6 +189,15 @@ hour while data arrives. ``hc-web cleanup`` does it right away, and
 What the pages show
 -------------------
 
+.. image:: /images/web_overview.webp
+   :class: hc-shot
+   :alt: Cards of three experiments with their values. One has a red border and an active alarm.
+
+.. image:: /images/web_experiment.webp
+   :class: hc-shot
+   :width: 75%
+   :alt: The page of an experiment with a camera picture and plots of the last hours
+
 * **Overview**: a card per experiment with online or offline state, when it
   was last heard from, its current values and latched alarms, and a banner for the
   latched alarms of the experiments that are online. The button *Enable notifications* asks the browser for

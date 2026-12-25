@@ -64,7 +64,12 @@
   // A number with at most 6 significant digits; unknown (null) is "unknown".
   function formatValue(v) {
     if (v === null || v === undefined) return "unknown";
-    if (typeof v === "number") return String(Number(v.toPrecision(6)));
+    if (typeof v === "number") {
+      const short = Number(v.toPrecision(6));
+      const size = Math.abs(short);
+      // e.g. 2.076e-6 for a pressure, not 0.000002076
+      return size > 0 && size < 1e-3 ? short.toExponential() : String(short);
+    }
     return String(v);
   }
 

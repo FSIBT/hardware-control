@@ -173,7 +173,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Documentation: a searchable table of all instruments, tables with the parameters and
   commands of each driver, and pictures of all controls and widgets
 - Docs: a tutorial that writes a complete program, and galleries of all widgets and
-  all examples with pictures and short videos
+  all examples with pictures and short videos, help to choose the right widget or function, and a
+  page for problems
 - Examples `first_program.py` and `small_lab.py`, a complete program with simulated
   instruments
 
@@ -238,6 +239,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An alarm with a `Path` as the action was ignored. It now plays the sound
 - The package can be used without an audio library. Only alarms with a sound need it
 - Controls that are made larger keep their rows together at the top
+- Web monitor: small values such as a pressure are shown as `2.1e-6` and not `0.0000021`
 - The App forgets widgets that Qt deleted, for example with their window. Before,
   each new value raised an error
 - The example `remote_instrument` failed at the start, and `alarm.py` and

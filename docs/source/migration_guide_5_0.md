@@ -3,6 +3,9 @@
 This guide lists what you may have to change in your program when you go from
 version 4.2 to 5.0. The [changelog](CHANGELOG.md) has all changes.
 
+Read the first three parts before you start an old program with version 5: here, a program can
+run without an error and still do something else than before.
+
 ## First: programs with a Keysight E36300 power supply
 
 The control `KeysightPowerSupply` no longer changes settings when your program starts.
@@ -33,11 +36,26 @@ app.on_online("supply", setup_supply)
 - `CH<X>_I_PROT` is now on or off (`True` or `False`). The current at which it switches
   off is `CH<X>_I_SET`.
 
-## Installation
+## Second: update all computers together
 
 Programs with version 4 and 5 cannot talk to each other. If you use remote
 instruments, update all computers at the same time. A program that is still on
 version 4 is reported in the log.
+
+## Third: hooks that compare with text
+
+- Hooks get numbers, `True` and `False`, and no longer text. This also applies
+  to `ONLINE`: change `if value == "True"` to `if value`.
+- The program logs a warning at the start for a hook that still compares with the
+  text "True" or "False".
+- `make_negative` and `scaling_converter` return a float, `format_int` an int.
+  Before, the result was text.
+- `format_bool` accepts `True`, `1`, "True", "ON" and the same for off, and
+  raises an error for anything else. Before, everything except the text "True"
+  switched off.
+- To react to a value without changing it, the new `app.on_change` is easier: it is only
+  called for a new value, and you don't have to return anything. `app.on_online` replaces a
+  hook for `ONLINE`.
 
 ## Remote instruments
 
@@ -120,22 +138,6 @@ self.add_parameter(
   then gets what the program or the widget has sent, e.g. `5.0`, and no longer
   always text.
 - To return an array, use `type=numpy.ndarray` and not text in the JSON format.
-
-## Hooks
-
-- Hooks get numbers, `True` and `False`, and no longer text. This also applies
-  to `ONLINE`: change `if value == "True"` to `if value`.
-- The program logs a warning at the start for a hook that still compares with the
-  text "True" or "False".
-- `make_negative` and `scaling_converter` return a float, `format_int` an int.
-  Before, the result was text.
-- `format_bool` accepts `True`, `1`, "True", "ON" and the same for off, and
-  raises an error for anything else. Before, everything except the text "True"
-  switched off.
-
-- To react to a value without changing it, the new `app.on_change` is easier: it is only
-  called for a new value, and you don't have to return anything. `app.on_online` replaces a
-  hook for `ONLINE`.
 
 ## Names
 

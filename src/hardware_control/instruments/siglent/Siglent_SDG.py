@@ -1,6 +1,6 @@
 """Siglent SDG Series.
 
-.. image:: /images/SDG1000X.png
+.. image:: /images/SDG1000X.webp
   :height: 200
 
 See class definition for details.

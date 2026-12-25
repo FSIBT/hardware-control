@@ -4,21 +4,28 @@
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/charliermarsh/ruff/main/assets/badge/v0.json)](https://github.com/charliermarsh/ruff)
 [![DOI](https://joss.theoj.org/papers/10.21105/joss.02688/status.svg)](https://doi.org/10.21105/joss.02688)
 
-## What is this repository for?
+# Hardware Control
 
-The goal is to provide reusable code for hardware control using python and Qt.
+Build a program for your experiment in Python: controls, live plots, alarms, scans, and
+saved data for all your instruments, in one window.
 
-Documentation can be found at [Read the Docs](https://readthedocs.org/projects/hardware-control/).
+![A program with controls for a heater, a camera picture, and two plots](https://raw.githubusercontent.com/FSIBT/hardware-control/main/docs/source/images/landing/small_lab.webp)
 
-A web monitor (`uv add "hardware-control[server]"`, then `hc-web`) shows the
-state, plots and alarms of your experiments in a browser, from anywhere. See
-the "Web monitor" page of the documentation.
+- Drivers for almost 30 [instruments](https://hardware-control.readthedocs.io/en/latest/supported_instruments.html),
+  and widgets that know the units and limits
+- Everything is saved from the start: SQLite, HDF5, Parquet, or CSV
+- The program runs without an instrument that is offline, and connects as soon as it is back
+- Instruments on several computers, a web monitor, and access for scripts and AI assistants
 
-## How do I get set up?
+Read the [documentation](https://hardware-control.readthedocs.io/en/latest/), or start with
+the [tutorial](https://hardware-control.readthedocs.io/en/latest/using_hardware_control.html).
 
-The easiest way is to use [uv](https://docs.astral.sh/uv/) in the folder of your project:
+## Installation
 
-    uv init
+We recommend [uv](https://docs.astral.sh/uv/):
+
+    uv init my-experiment
+    cd my-experiment
     uv add hardware-control
     uv run my_program.py
 
@@ -28,22 +35,22 @@ Or use pip:
 
 ## Examples
 
-If you want to have a quick look at some basic functionality, you can
-run the demos in the example directory. If you have the same hardware
-that is used in the example, you will have to update the connection
-address, e.g. ip address. Otherwise, you can still run the examples by
-providing the `--dummy` command line argument that will simulate
-instrument output. The logging level can also be redirected to the
-terminal using `--console` and the log-level changed by providing
-`--info` or `--debug` options on the command line.
+All examples run without hardware, since `--dummy` simulates the instruments:
+
+    git clone https://github.com/FSIBT/hardware-control.git
+    cd hardware-control
+    uv run --extra camera examples/small_lab.py --dummy
+
+The [example gallery](https://hardware-control.readthedocs.io/en/latest/examples.html) shows
+them all.
 
 ## Tests
 
 We use `pytest` to provide some simple tests for some of the
-functionallity of the package. However, to check if an instrument is
+functionality of the package. However, to check if an instrument is
 really working, one needs to have the instrument connected, which
 makes testing harder. When the instruments are not available some
-functionallity, such as the Qt layout, can still be tested using
+functionality, such as the Qt layout, can still be tested using
 "--dummy" mode. In this mode instrument parameters can return a
 predefined value or the result of a function.
 

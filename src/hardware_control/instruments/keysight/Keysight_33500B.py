@@ -1,5 +1,5 @@
 """
-.. image:: /images/Keysight33500B.png
+.. image:: /images/Keysight33500B.webp
   :height: 200
 
 """

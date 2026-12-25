@@ -5,11 +5,13 @@ How To
    :maxdepth: 1
    :caption: Build your program
 
+   which_one.md
    widget_gallery.md
    virtual_instruments.md
    plots_and_alarms.md
    pictures_and_traces.md
    after_a_crash.md
+   troubleshooting.md
 
 .. toctree::
    :maxdepth: 1

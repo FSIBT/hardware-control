@@ -1,6 +1,6 @@
 """Stanford Research Systems CIS200.
 
-.. image:: /images/SRS_CIS.jpg
+.. image:: /images/SRS_CIS.webp
   :height: 200
 
 See class definition for details.
