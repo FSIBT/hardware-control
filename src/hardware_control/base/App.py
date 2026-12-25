@@ -33,6 +33,7 @@ from .Instrument import Instrument
 from .messages import (
     Answer,
     Command,
+    Data,
     FromInstrument,
     FromRemote,
     Get,
@@ -42,6 +43,8 @@ from .messages import (
 )
 from .parameter import check_arguments, is_change, Parameter, to_json, to_number
 from .result import Result, Status
+from .stream import MODES, RemoteStream, Stream, ask_remote_streams
+from .stream_receivers import FunctionReceiver, GuiReceiver, ThreadReceiver
 from .ZMQAdapter import ZMQAdapter
 from .ZMQRemoteAdapter import ZMQRemoteAdapter
 from .hooks import (
@@ -74,6 +77,10 @@ OUTPUT_SWITCH = re.compile(r"(^|_)(ENABLE|ACTIVE|RUN|ON|ON_OFF)$")
 ANSWER_TIMEOUT = 30.0
 # seconds that other programs wait for the result of a value or command
 REPLY_TIMEOUT = 5.0
+# milliseconds between two checks for streams of remote instruments
+REMOTE_STREAM_INTERVAL = 15
+# seconds to save what is still waiting when the App is closed
+STREAM_FINISH_TIME = 60.0
 # the status that other programs get
 WAITING = "waiting"
 REPLY_STATUS = {
@@ -293,6 +300,11 @@ class App(QApplication):
         self.zmq_timer.timeout.connect(self.handle_ipc_request)
         self.zmq_timer.start(100)
 
+        # A faster timer, only used if there are streams from other programs
+        self.remote_stream_timer = QTimer(self)
+        self.remote_stream_timer.setInterval(REMOTE_STREAM_INTERVAL)
+        self.remote_stream_timer.timeout.connect(self._check_remote_streams)
+
         # a timer to requests updates from instruments
         self.update_instrument_timer = QTimer(self)
         self.update_instrument_timer.timeout.connect(self.update_instruments)
@@ -317,6 +329,11 @@ class App(QApplication):
         self._names: dict[tuple, str] = {}
         self._units: dict[tuple, str] = {}
         self._limits: dict[tuple, Parameter] = {}
+        # Streams of the instruments in this program and in others, by instrument and
+        # name, and the functions that use them
+        self._streams: dict[str, dict[str, Stream]] = {}
+        self._remote_streams: dict[str, dict[str, RemoteStream]] = {}
+        self._stream_receivers: list[FunctionReceiver] = []
 
     def stop(self) -> None:
         """Stop all threads and wait until they return."""
@@ -329,6 +346,12 @@ class App(QApplication):
             self.zmq_timer.stop()
         if hasattr(self, "update_instrument_timer"):
             self.update_instrument_timer.stop()
+        if hasattr(self, "remote_stream_timer"):
+            self.remote_stream_timer.stop()
+        # a driver must not wait for a function in this thread anymore
+        for receiver in self._stream_receivers:
+            if not isinstance(receiver, ThreadReceiver):
+                receiver.close()
         # wait for all threads to end with timeout
         timeout_seconds = 5.0
         deadline = time.monotonic() + timeout_seconds
@@ -344,6 +367,10 @@ class App(QApplication):
                     t.join()
                 except Exception as e:
                     logger.warning(f"Error stopping remote adapter '{t.name}': {e}")
+        # now no new data can come, save the last one
+        deadline = time.monotonic() + STREAM_FINISH_TIME
+        for receiver in list(self._stream_receivers):
+            receiver.finish(deadline)
 
     def handle_request(self) -> None:
         """Handle requests from other programs.
@@ -614,6 +641,8 @@ class App(QApplication):
             instrument.command_arguments,
         )
 
+        self._streams[instrument.name] = instrument.streams
+
         # register an ignore flag for the instrument
         self._data[zmq_instrument.name]["IGNORE"] = ignore_flag
 
@@ -669,6 +698,7 @@ class App(QApplication):
         self._data[name]["IGNORE"] = False
         self._unknown_parameters[name] = []
         self._remote_instruments[name] = remote
+        self._remote_streams[name] = {}
         # save somewhere to be able to call close, this works, since
         # we add a .join() method to the ZMQ remote instrument
         self.threads.append(remote)
@@ -705,6 +735,8 @@ class App(QApplication):
         self.register_parameters_and_commands(
             name, *remote.parameters, remote.descriptions, remote.arguments
         )
+        for stream in self._remote_streams[name].values():
+            stream.connected()
         waiting = self._unknown_parameters.pop(name, None)
         # also after a restart, since the program can be a new version
         self._tell_widgets("update_description", name)
@@ -760,52 +792,177 @@ class App(QApplication):
         Also check alarms.
 
         """
-        for name, sub in self.zmq_subscribers.items():
-            # handle all messages in queue
-            while True:
-                try:
-                    inst_name, parts = messages.receive(sub)
-                except zmq.ZMQError:
-                    break
-                self.last_messages[name] = time.monotonic()
-                remote = self._remote_instruments.get(name)
-                try:
-                    message = messages.decode(
-                        parts, FromInstrument if remote is None else FromRemote
-                    )
-                except MessageError as e:
-                    if name not in self._unreadable:
-                        logger.error(f"Cannot read a message from '{name}': {e}")
-                        self._unreadable.add(name)
-                    continue
-                self._unreadable.discard(name)
-                logger.debug("App got %s from '%s'", message, name)
-
-                if inst_name != name:
-                    logger.error(
-                        f"Message topic mismatch: expected '{name}', got '{inst_name}'"
-                    )
-                    continue
-
-                if name not in self._data:
-                    logger.error(f"{name} not available in data model")
-                    continue
-
-                if not isinstance(message, FromInstrument):
-                    remote.handle(message)
-                    continue
-
-                if isinstance(message, Answer):
-                    self._handle_answer(message.number, message.status, message.message)
-                    continue
-
-                parameter = message.parameter
-                if parameter not in self._data[name]:
-                    logger.error(f"{parameter} not available for instrument {name}")
-                    continue
-
-                self._handle_value(name, parameter, message.value)
+        # a function of the user can add an instrument
+        for name, sub in list(self.zmq_subscribers.items()):
+            self._read_messages(name, sub)
         self._check_answers()
+
+    def _read_messages(self, name: str, sub: zmq.Socket) -> None:
+        """Handle all messages of an instrument that are waiting."""
+        while True:
+            try:
+                inst_name, parts = messages.receive(sub)
+            except zmq.ZMQError:
+                break
+            self.last_messages[name] = time.monotonic()
+            remote = self._remote_instruments.get(name)
+            try:
+                message = messages.decode(
+                    parts, FromInstrument if remote is None else FromRemote
+                )
+            except MessageError as e:
+                if name not in self._unreadable:
+                    logger.error(f"Cannot read a message from '{name}': {e}")
+                    self._unreadable.add(name)
+                continue
+            self._unreadable.discard(name)
+
+            if inst_name != name:
+                logger.error(
+                    f"Message topic mismatch: expected '{name}', got '{inst_name}'"
+                )
+                continue
+
+            if name not in self._data:
+                logger.error(f"{name} not available in data model")
+                continue
+
+            if isinstance(message, Data):
+                stream = self._remote_streams[name].get(message.stream)
+                if stream is not None:
+                    stream.handle(message)
+                continue
+
+            logger.debug("App got %s from '%s'", message, name)
+            if not isinstance(message, FromInstrument):
+                remote.handle(message)
+                continue
+
+            if isinstance(message, Answer):
+                self._handle_answer(message.number, message.status, message.message)
+                continue
+
+            parameter = message.parameter
+            if parameter not in self._data[name]:
+                logger.error(f"{parameter} not available for instrument {name}")
+                continue
+
+            self._handle_value(name, parameter, message.value)
+
+    def _check_remote_streams(self) -> None:
+        """Get new data of the streams of other programs, and ask for more."""
+        if self.stop_threads_event.is_set():
+            return
+        for name, streams in self._remote_streams.items():
+            if not streams:
+                continue
+            if name in self.zmq_subscribers:
+                self._read_messages(name, self.zmq_subscribers[name])
+            ask_remote_streams(self._remote_instruments[name], list(streams.values()))
+
+    def list_streams(self, instrument: str) -> list[str]:
+        """The names of the streams of an instrument, see :meth:`on_data`."""
+        if instrument in self._remote_instruments:
+            return list(self._remote_instruments[instrument].streams)
+        return list(self._streams.get(instrument, {}))
+
+    def get_dropped_data(self, instrument: str) -> int:
+        """How many arrays of all streams were dropped, since a function was slow."""
+        streams = self._remote_streams.get(instrument) or self._streams.get(instrument)
+        return sum(stream.dropped for stream in (streams or {}).values())
+
+    def on_data(
+        self,
+        instrument: str,
+        stream: str,
+        function: Callable[[Any], Any],
+        mode: str = "latest",
+        in_thread: bool = False,
+        max_waiting: int = 2,
+    ) -> FunctionReceiver:
+        """Call a function with every new array of a stream, e.g. a picture or a trace.
+
+        The data is not stored in the App or in datasets. The function decides what
+        happens with it. Several functions can use the same stream, also in different
+        modes. They get the same array, which is read-only.
+
+        Parameters
+        ----------
+        instrument
+           The name of the instrument
+        stream
+           The name of the stream
+        function
+           A function that takes the array. An error in it is logged.
+        mode
+           What happens if the function is slower than the instrument. With "latest" it
+           gets the newest array and the ones before are dropped, for example for a live
+           picture. With "every" nothing is dropped. Instead the instrument waits, and
+           its other values are not updated during this time.
+        in_thread
+           If False, the function runs in the GUI thread: it can use widgets, but must
+           not take long. If True it runs in its own thread, for example to save the
+           data. It must then not use any widgets.
+        max_waiting
+           How many arrays can wait for the function with "every", a larger number needs
+           more memory
+
+        Returns
+        -------
+        FunctionReceiver
+            Its method ``stop()`` ends the calls, ``dropped`` counts the arrays that the
+            function did not get
+
+        Raises
+        ------
+        ValueError
+            If the instrument does not have this stream, or for an unknown mode
+
+        Examples
+        --------
+        .. code-block:: python
+
+            app.on_data("camera", "IMAGE", view.show_image)
+            app.on_data("scope", "TRACE", save_trace, mode="every", in_thread=True)
+        """
+        if mode not in MODES:
+            raise ValueError(f"unknown mode '{mode}', use one of {', '.join(MODES)}")
+        if instrument not in self._data:
+            raise ValueError(f"unknown instrument '{instrument}'")
+        is_known = self.parameters_known(instrument)
+        if is_known and stream not in self.list_streams(instrument):
+            raise ValueError(f"'{instrument}' has no stream '{stream}'")
+
+        where = f"stream '{stream}' of '{instrument}'"
+        kind = ThreadReceiver if in_thread else GuiReceiver
+        receiver = kind(function, where, mode == "every", max_waiting)
+        if instrument in self._remote_instruments:
+            source = self._remote_streams[instrument].setdefault(
+                stream, RemoteStream(stream)
+            )
+            self.remote_stream_timer.start()
+        else:
+            source = self._streams[instrument][stream]
+
+        def remove() -> None:
+            source.remove(receiver)
+            if receiver in self._stream_receivers:
+                self._stream_receivers.remove(receiver)
+
+        def check() -> None:
+            if stream not in self.list_streams(instrument):
+                logger.error(
+                    f"Remote instrument '{instrument}' has no stream '{stream}'"
+                )
+                receiver.stop()
+                self._remote_streams[instrument].pop(stream, None)
+
+        receiver.on_stop = remove
+        self._stream_receivers.append(receiver)
+        source.add(receiver)
+        if not is_known:
+            self.when_parameters_known(instrument, check)
+        return receiver
 
     def _handle_answer(self, number: int, status: Status, message: str) -> None:
         """Report the result of a value or command that was sent."""

@@ -5,7 +5,8 @@ A message is sent as several ZMQ parts:
 - the topic (only for publishers): the name of the instrument and a zero byte,
 - one byte with the version of the format,
 - the content, one of the classes in this file, in the msgpack format,
-- the memory of every array in the content, one part each.
+- the memory of every array in the content, one part each, or several for large arrays
+  that are sent to another program.
 
 Numbers, text, True and False, lists, dictionaries and numpy arrays arrive as what
 they were sent; only a tuple becomes a list. Nothing in a message can run code when
@@ -104,6 +105,7 @@ class Welcome(msgspec.Struct, tag="welcome"):
     commands: list[str]
     descriptions: dict[str, dict] = {}
     arguments: dict[str, dict[str, dict]] = {}
+    streams: list[str] = []
 
 
 class Descriptions(msgspec.Struct, tag="descriptions"):
@@ -123,9 +125,31 @@ class Stop(msgspec.Struct, tag="stop"):
     """The App was closed."""
 
 
+class Subscribe(msgspec.Struct, tag="subscribe"):
+    """The App wants the data of a stream. The mode is "latest", "every" or "off"."""
+
+    stream: str
+    mode: str
+
+
+class More(msgspec.Struct, tag="more"):
+    """The App has room for more arrays of a stream."""
+
+    stream: str
+    count: int
+
+
+class Data(msgspec.Struct, tag="data"):
+    """An array of a stream. ``dropped`` counts all that were dropped until now."""
+
+    stream: str
+    value: Any
+    dropped: int = 0
+
+
 FromInstrument = Value | Answer
-FromRemote = FromInstrument | Welcome | Descriptions | Refused
-ToRemote = Get | Set | Command | Hello | Stop
+FromRemote = FromInstrument | Data | Welcome | Descriptions | Refused
+ToRemote = Get | Set | Command | Subscribe | More | Hello | Stop
 Message = FromRemote | ToRemote
 
 
@@ -138,7 +162,9 @@ def topic(name: str) -> bytes:
     return name.encode() + b"\x00"
 
 
-def encode(message: Message, copy_arrays: bool = True) -> list:
+def encode(
+    message: Message, copy_arrays: bool = True, part_size: int | None = None
+) -> list:
     """Convert a message to the parts to send, without a topic.
 
     Parameters
@@ -148,13 +174,16 @@ def encode(message: Message, copy_arrays: bool = True) -> list:
     copy_arrays
        If False, the memory of an array is sent, or for a receiver in the same
        program shared, as it is. The sender must then never change it again.
+    part_size
+       Send larger arrays in parts of this many bytes. ZMQ checks between two parts if
+       the other end is still there.
 
     Raises
     ------
     MessageError
         If a value in the message cannot be sent
     """
-    arrays = []
+    memory = []
 
     def convert(value: Any) -> Any:
         if isinstance(value, np.ndarray):
@@ -162,8 +191,12 @@ def encode(message: Message, copy_arrays: bool = True) -> list:
                 raise TypeError(f"arrays of type {value.dtype} cannot be sent")
             if copy_arrays or not value.flags.c_contiguous:
                 value = np.array(value, order="C")
-            arrays.append(value)
-            info = (value.dtype.str, value.shape, len(arrays) - 1)
+            # as bytes, since memoryview does not know all types, e.g. dates
+            data = value.reshape(-1).view(np.uint8)
+            size = part_size or max(1, data.size)
+            parts = [data[i : i + size] for i in range(0, max(1, data.size), size)]
+            info = (value.dtype.str, value.shape, len(memory), len(parts))
+            memory.extend(parts)
             return msgspec.msgpack.Ext(EXT_ARRAY, msgspec.msgpack.encode(info))
         if isinstance(value, np.generic):
             return value.item()
@@ -176,12 +209,7 @@ def encode(message: Message, copy_arrays: bool = True) -> list:
         content = msgspec.msgpack.encode(message, enc_hook=convert)
     except (TypeError, ValueError, OverflowError, RecursionError) as e:
         raise MessageError(f"cannot send this value: {e}") from e
-    # as bytes, since memoryview does not know all types, e.g. dates
-    return [
-        bytes([VERSION]),
-        content,
-        *(array.reshape(-1).view(np.uint8) for array in arrays),
-    ]
+    return [bytes([VERSION]), content, *memory]
 
 
 def decode(parts: list, message_type: Any = Message) -> Any:
@@ -208,12 +236,17 @@ def decode(parts: list, message_type: Any = Message) -> Any:
 
     def convert(code: int, data: memoryview) -> Any:
         if code == EXT_ARRAY:
-            dtype, shape, index = msgspec.msgpack.decode(
-                data, type=tuple[str, tuple[int, ...], int]
+            dtype, shape, index, count = msgspec.msgpack.decode(
+                data, type=tuple[str, tuple[int, ...], int, int]
             )
-            part = parts[2:][index]
-            part = part.buffer if isinstance(part, zmq.Frame) else part
-            array = np.frombuffer(part, dtype=np.dtype(dtype)).reshape(shape)
+            memory = [
+                part.buffer if isinstance(part, zmq.Frame) else part
+                for part in parts[2:][index : index + count]
+            ]
+            if len(memory) != count or count < 1:
+                raise ValueError("a part of an array is missing")
+            memory = memory[0] if count == 1 else b"".join(memory)
+            array = np.frombuffer(memory, dtype=np.dtype(dtype)).reshape(shape)
             array.flags.writeable = False
             return array
         if code == EXT_COMPLEX:
@@ -240,8 +273,9 @@ def send(
     MessageError
         If a value in the message cannot be sent
     """
+    parts = encode(message, copy_arrays, getattr(socket, "part_size", None))
     # ZMQ copies small parts anyway, the others are not copied again
-    socket.send_multipart([topic(name), *encode(message, copy_arrays)], copy=False)
+    socket.send_multipart([topic(name), *parts], copy=False)
 
 
 def receive(socket: zmq.Socket) -> tuple[str, list]:

@@ -25,5 +25,6 @@ write instrument drivers and so on.
    base/hooks
    base/zmq_helper
    base/messages
+   base/stream
    base/alarm
    base/alarm_manager

@@ -8,6 +8,7 @@ import time
 from typing import Any
 import warnings
 
+import numpy as np
 import pyvisa
 from pyvisa.constants import StopBits
 from pymodbus.client import ModbusTcpClient as ModbusClient
@@ -15,6 +16,7 @@ from pymodbus.client import ModbusTcpClient as ModbusClient
 from .hooks import create_converter, call_hooks
 from .parameter import check_arguments, Parameter
 from .result import Status
+from .stream import Stream, UserFunction
 from .error_handling import (
     handle_connection_error,
     handle_communication_error,
@@ -169,6 +171,9 @@ class Instrument:
         self.problem: tuple[Status, str] | None = None
         # parameters with a value of the wrong type, to log this only once
         self._wrong_type = set()
+
+        # pictures and traces that are sent without a request
+        self.streams: dict[str, Stream] = {}
 
         self.pre_hooks = {}
         self.post_hooks = {}
@@ -397,6 +402,90 @@ class Instrument:
             name: kind if isinstance(kind, Parameter) else Parameter(kind)
             for name, kind in (arguments or {}).items()
         }
+
+    def add_stream(
+        self,
+        name: str,
+        read: Callable[[], Any] | None = None,
+        interval: float = 0.01,
+        dummy_return: Any | None = None,
+    ) -> None:
+        """Add a stream for large data, such as pictures or traces.
+
+        The data goes directly to the functions of
+        :meth:`~hardware_control.base.App.App.on_data` and is not stored anywhere.
+
+        Parameters
+        ----------
+        name
+           The name of the stream
+        read
+           A function that returns the next array, or None if there is none yet. It is
+           called again and again while the instrument is online and something uses the
+           stream. Other requests are handled in between, so it must not wait for
+           long. Leave it out if the driver calls :meth:`send_stream` itself, for
+           example in a command or in its own thread.
+        interval
+           The shortest time between two calls of ``read`` in seconds. With 0 it is called
+           as often as possible. If it then returns without waiting for the instrument,
+           this keeps the computer busy and slows the program down.
+        dummy_return
+           An array, or a function that returns one, to send in dummy mode every
+           ``interval``. A driver without ``read`` sends it every second.
+        """
+        if name in self.streams:
+            logger.error(f"Stream '{name}' already exists in instrument {self.name}.")
+            return
+        self.streams[name] = Stream(name, read, interval, dummy_return)
+
+    def _get_stream(self, name: str) -> Stream:
+        if name not in self.streams:
+            raise ValueError(f"'{self.name}' has no stream '{name}'")
+        return self.streams[name]
+
+    def is_stream_used(self, name: str) -> bool:
+        """Return False if nothing needs the data, so that it need not be read."""
+        return self._get_stream(name).is_used
+
+    def send_stream(self, name: str, data: Any) -> None:
+        """Send an array to all functions that use the stream.
+
+        This can be called from any thread. It waits if a function wants every array and
+        has not finished with the last ones.
+
+        The array is not copied: create a new one each time, or send a copy.
+        """
+        stream = self._get_stream(name)
+        for function in stream.functions:
+            data = function(data)
+            if data is None:
+                return
+        if isinstance(data, np.ndarray):
+            # several functions get the same memory
+            data = data.view()
+            data.flags.writeable = False
+        for receiver in stream.receivers:
+            receiver.put(data)
+
+    def on_data(self, stream: str, function: Callable[[Any], Any]) -> None:
+        """Change or save the data of a stream before it is sent.
+
+        The function runs in the program of the instrument, also if this is on another
+        computer. So it can save the full data there, and only send a small part.
+
+        Parameters
+        ----------
+        stream
+           The name of the stream
+        function
+           A function that takes an array and returns what to send instead: a smaller
+           array, another value such as the name of a file, or None for nothing. If there
+           are several functions, each gets what the one before returned. It runs in the
+           thread that sends the data, which is usually the one of the instrument.
+        """
+        used = self._get_stream(stream)
+        where = f"stream '{stream}' of '{self.name}'"
+        used.functions = (*used.functions, UserFunction(function, where))
 
     def report_problem(self, message: str, status: Status = Status.FAILED) -> None:
         """Log why a value was not set, or a command did not work.

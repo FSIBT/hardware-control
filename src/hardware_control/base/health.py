@@ -33,6 +33,8 @@ class InstrumentHealth:
     """Number of requests that wait for the instrument"""
     cpu: float | None
     """CPU usage of the thread since the last call, in percent of one core"""
+    dropped: int = 0
+    """Number of arrays of streams that a function did not get, since it was slow"""
 
 
 @dataclass(frozen=True)
@@ -120,12 +122,15 @@ class HealthMonitor:
         age = None if last is None else now - last
         state = "online" if self.app.is_online(name) else "offline"
         remote = name in self.app._remote_instruments
+        dropped = self.app.get_dropped_data(name)
         if remote or adapter is None:
-            return InstrumentHealth(name, remote, state, age, None, None)
+            return InstrumentHealth(name, remote, state, age, None, None, dropped)
 
         if not adapter.is_alive():
             state = "stopped"
         elif age is not None and age > NOT_RESPONDING_TIME:
             state = "not responding"
         queue = sum(len(messages) for messages in adapter.priority_queue.values())
-        return InstrumentHealth(name, False, state, age, queue, cpu(adapter.native_id))
+        return InstrumentHealth(
+            name, False, state, age, queue, cpu(adapter.native_id), dropped
+        )

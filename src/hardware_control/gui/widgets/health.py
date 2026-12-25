@@ -72,7 +72,7 @@ class HealthWidget(QWidget):
         Seconds between two updates
     """
 
-    COLUMNS = ("Instrument", "State", "Last message", "Queue", "CPU")
+    COLUMNS = ("Instrument", "State", "Last message", "Queue", "CPU", "Dropped")
 
     def __init__(self, app, interval: float = 2.0, parent=None) -> None:
         super().__init__(parent)
@@ -91,6 +91,7 @@ class HealthWidget(QWidget):
         for column, text in (
             (3, "Requests that wait for the instrument"),
             (4, "CPU usage of the thread of the instrument, in percent of one core"),
+            (5, "Pictures and traces that were dropped, since a function was slow"),
         ):
             self.table.horizontalHeaderItem(column).setToolTip(text)
 
@@ -141,6 +142,7 @@ class HealthWidget(QWidget):
             self._set(row, 2, _seconds(instrument.last_message))
             self._set(row, 3, queue)
             self._set(row, 4, _percent(instrument.cpu))
+            self._set(row, 5, str(instrument.dropped))
 
     def _set(self, row: int, column: int, text: str) -> QTableWidgetItem:
         item = self.table.item(row, column)

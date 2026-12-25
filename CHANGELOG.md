@@ -69,6 +69,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `App.zmq_publisher_address` is gone
 
 ### Added
+- Streams for pictures and traces: `App.on_data()` calls a function with every new array,
+  or only with the newest one, also in its own thread. Drivers use `add_stream()` and
+  `send_stream()`. Only a few arrays wait at any time, and the `HealthWidget` shows how
+  many were dropped
+- `Instrument.on_data()` saves or reduces the data of a stream in the program where the
+  instrument runs, before it is sent to the App
+- An oscilloscope or camera on another computer can send arrays of any size without losing
+  the connection
 - The program `hc-data-browser <file or directory>` shows saved data: a tab with a plot for
   each dataset, daily files put together, export of the visible part, and Python
 - Interactive Python tab: instruments by their name, e.g. `psu.CH1_V_SET = 5`, with tab

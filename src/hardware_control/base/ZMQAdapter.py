@@ -8,6 +8,7 @@ from setproctitle import setthreadtitle
 from . import messages
 from .messages import MessageError
 from .zmq_helper import (
+    POLL_TIMEOUT_MS,
     add_ZMQ_message_to_queue,
     adapter_step,
     check_adapter_online,
@@ -28,6 +29,8 @@ class ZMQAdapter(threading.Thread):
     The run function gets executed when calling .start() on the thread
     and therefore hosts the custom event loop.
     """
+
+    max_poll_timeout = POLL_TIMEOUT_MS
 
     def __init__(
         self, instrument: Any, stopevent: Any, context: Any, publisher: str

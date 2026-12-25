@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 import logging
+import math
 import time
 from typing import Any
 
@@ -10,6 +11,7 @@ import zmq
 from . import messages
 from .messages import Answer, Command, Get, Message, MessageError, Set, Value
 from .result import Status
+from .stream import Stream
 
 logger = logging.getLogger(__name__)
 
@@ -20,6 +22,12 @@ CONNECTION_CHECK_INTERVAL = 5.0
 POLL_TIMEOUT_MS = 100
 # seconds to handle the requests that are waiting when the App is closed
 FINISH_TIME = 3.0
+# seconds between two arrays of a stream in dummy mode, if the driver does not read them
+DUMMY_INTERVAL = 1.0
+# seconds until a stream is read again if there was no data
+NO_DATA_INTERVAL = 0.005
+# seconds until a stream is read again after an error
+READ_ERROR_INTERVAL = 1.0
 
 
 def check_adapter_online(adapter: Any, repeat: bool = False) -> None:
@@ -54,16 +62,62 @@ def adapter_step(adapter: Any, poller: zmq.Poller) -> None:
         check_adapter_online(adapter, repeat=True)
         adapter.next_connection_check = time.monotonic() + CONNECTION_CHECK_INTERVAL
 
-    # don't wait for new messages while there is still work to do
-    timeout = 0 if any(adapter.priority_queue.values()) else POLL_TIMEOUT_MS
-    if poller.poll(timeout=timeout):
+    if poller.poll(timeout=poll_timeout(adapter)):
         adapter.read_messages()
 
     try:
         handle_ZMQ_message_from_app(adapter)
     except Exception:
         logger.exception(f"'{adapter.name}': error while handling a message")
+    read_streams(adapter.instrument)
     check_adapter_online(adapter)
+
+
+def poll_timeout(adapter: Any) -> int:
+    """Milliseconds to wait for new messages, 0 while there is still work to do."""
+    if any(adapter.priority_queue.values()):
+        return 0
+    longest = adapter.max_poll_timeout
+    instrument = adapter.instrument
+    due = [s.next_read for s in instrument.streams.values() if is_read(instrument, s)]
+    if not due:
+        return longest
+    wait = math.ceil(1000 * (min(due) - time.monotonic()))
+    return min(max(0, wait), longest)
+
+
+def is_read(instrument: Any, stream: Stream) -> bool:
+    """Return True if we have to read the data of a stream now and then."""
+    if not stream.is_used or not instrument._online:
+        return False
+    if instrument._dummy and stream.dummy_return is not None:
+        return True
+    return stream.read is not None
+
+
+def read_streams(instrument: Any) -> None:
+    """Read and send the next data of all streams where it is time to do so."""
+    for stream in instrument.streams.values():
+        now = time.monotonic()
+        if not is_read(instrument, stream) or now < stream.next_read:
+            continue
+        interval = DUMMY_INTERVAL if stream.read is None else stream.interval
+        read = stream.dummy_return if instrument._dummy else stream.read
+        stream.next_read = now + interval
+        try:
+            if read is None:
+                raise ValueError("it has no dummy_return")
+            data = read() if callable(read) else read
+            if data is None:
+                stream.next_read = now + max(interval, NO_DATA_INTERVAL)
+            else:
+                instrument.send_stream(stream.name, data)
+            stream.read_failed = False
+        except Exception:
+            if not stream.read_failed:
+                logger.exception(f"'{instrument.name}': cannot read '{stream.name}'")
+            stream.read_failed = True
+            stream.next_read = now + max(interval, READ_ERROR_INTERVAL)
 
 
 def finish_requests(adapter: Any) -> None:
