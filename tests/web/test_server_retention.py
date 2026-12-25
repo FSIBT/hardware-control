@@ -213,6 +213,7 @@ def test_returns_count_per_table_and_is_idempotent(conn, exp):
         "points": 1,
         "events": 0,
         "coverage": 1,
+        "pictures": 0,
         "warnings": 0,
         "invites": 0,
         "challenges": 0,

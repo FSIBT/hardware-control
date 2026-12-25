@@ -12,7 +12,8 @@ then run
 
 A virtual instrument produces a sampled channel ("hv", in kV) and a state
 channel ("mode"). A WebPublisher sends both to the server, and an HCWebServer
-driver pulls them back, like another experiment would. Open the server in a
+driver pulls them back, like another experiment would. With --dummy there is also
+a simulated camera, and the server shows its newest picture. Open the server in a
 browser to see the experiment "demo". With --alarm-after the high voltage
 jumps over its limit and an alarm fires, which shows up as a banner on the
 server.
@@ -23,8 +24,7 @@ Usage:
                       [--interval=<s>] [--seconds=<s>] [--alarm-after=<s>]
 
 Options:
-  --dummy               no hardware is used by this demo; accepted like in the
-                        other examples
+  --dummy               add a simulated camera
   --debug               allow debug print statements
   --info                allow info print statements
   --console             Print logger output to console
@@ -90,6 +90,11 @@ class Demo(hc.HCMainWindow):
         self.publisher.publish("source", "hv", channel="hv")
         # we don't have a driver that tells that this is a text
         self.publisher.publish("source", "mode", channel="mode", kind="state")
+        if dummy:
+            self.app.add_instrument(hc.instruments.Camera("camera"))
+            self.publisher.publish_picture(
+                "camera", "IMAGE", channel="camera", label="Camera", interval=interval
+            )
         self.app.alarm_manager.add_alarm(
             hc.Alarm("source", "hv", "HV high", ">", HV_LIMIT, action=self.alarm_action)
         )

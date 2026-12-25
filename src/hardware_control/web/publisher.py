@@ -22,6 +22,7 @@ from pathlib import Path
 from platformdirs import user_data_dir
 from PyQt6.QtCore import QLockFile, QObject, QTimer, pyqtSignal
 
+from ..base.images import to_jpeg
 from .backlog import Backlog, Batch
 from hc_web.client import WebClient, WebClientConflict, WebClientError
 
@@ -74,6 +75,28 @@ def _state_value(raw) -> str | None:
     return str(raw)
 
 
+class _Picture:
+    """The newest picture of a stream that waits to be sent."""
+
+    def __init__(self, name: str, label: str | None, interval: float) -> None:
+        self.name = name
+        self.label = label
+        self.interval = interval
+        # (array, monotonic time): a thread of the App adds, the worker takes
+        self.newest: collections.deque = collections.deque(maxlen=1)
+        self.due = 0.0  # monotonic
+        self.error = ""  # the last one, to report it only once
+
+    def add(self, data) -> None:
+        """Remember a picture. This is called for every one, so it has to be fast."""
+        self.newest.append((data, time.monotonic()))
+
+    def failed(self, error: Exception) -> None:
+        if str(error) != self.error:
+            self.error = str(error)
+            logger.warning(f"cannot send the picture {self.name!r}: {error}")
+
+
 class _Worker:
     """What the worker thread does. Owns the backlog; no Qt except ``emit``."""
 
@@ -87,8 +110,10 @@ class _Worker:
         items: queue.Queue,
         stopping: threading.Event,
         emit,
+        pictures: list[_Picture] | None = None,
     ) -> None:
         self.client = client
+        self.pictures = [] if pictures is None else pictures  # shared, see channels
         self.backlog_file = backlog_file
         self.run_id = run
         self.interval = interval
@@ -193,6 +218,7 @@ class _Worker:
                     self._flush()
                 elif ok:
                     self.failures = 0  # nothing waits: no failure to retry
+                self._send_pictures()
             if now >= next_prune:
                 if self._guard(self.backlog.prune, time.time())[0]:
                     next_prune = now + PRUNE_INTERVAL
@@ -403,6 +429,31 @@ class _Worker:
             else:
                 self._emit("connected", count, f"Connected to {self.client.url}")
 
+    def _send_pictures(self) -> None:
+        """Send the pictures that are due, if the server accepts our data.
+
+        Old ones are not kept: if this fails, the newest one is sent later.
+        """
+        for picture in list(self.pictures):
+            if self.failures or self.stopping.is_set():
+                return
+            now = time.monotonic()
+            if now < picture.due or not picture.newest:
+                continue
+            data, taken = item = picture.newest.popleft()
+            picture.due = now + picture.interval
+            try:
+                jpeg = to_jpeg(data)
+                age = time.monotonic() - taken
+                self.client.send_picture(picture.name, jpeg, picture.label, age)
+                picture.error = ""
+            except WebClientError as e:
+                picture.failed(e)
+                if e.status is None and not picture.newest:
+                    picture.newest.append(item)  # no answer: try it again
+            except Exception as e:  # e.g. the array is not a picture
+                picture.failed(e)
+
     def _failed(self, error: Exception) -> None:
         count = self._count()
         self._backoff()
@@ -498,6 +549,7 @@ class WebPublisher(QObject):
         self._channels: list[dict] = []  # declared to the server, read by the worker
         # per channel: instrument, parameter, and what the user chose for it
         self._sources: list[tuple[str, str, dict]] = []
+        self._pictures: list[_Picture] = []
         self._latched: tuple = ()
         self._queue: queue.Queue | None = None
         self._thread: threading.Thread | None = None
@@ -592,6 +644,52 @@ class WebPublisher(QObject):
                 # a new dictionary: the worker may be reading the old one
                 self._channels[i] = channel
 
+    def publish_picture(
+        self,
+        instrument: str,
+        stream: str,
+        channel: str | None = None,
+        label: str | None = None,
+        interval: float = 60.0,
+    ) -> None:
+        """Send the newest picture of a stream now and then, e.g. of a camera.
+
+        The server only keeps the newest one. It is sent as a JPEG with at most
+        1600 pixels in width and height. Nothing is sent if there is no new picture.
+
+        Parameters
+        ----------
+        instrument
+            The name of the instrument
+        stream
+            The name of the stream, see :meth:`~hardware_control.base.App.App.on_data`
+        channel
+            The name of the picture on the server, by default
+            ``<instrument>_<stream>``
+        label
+            What the web pages show, by default the name of the picture
+        interval
+            Seconds between two pictures. They are sent together with the other
+            data, so not more often than with the ``interval`` of the publisher.
+        """
+        if channel is None:
+            channel = f"{instrument}_{stream}"
+        if not CHANNEL_PATTERN.fullmatch(channel):
+            raise ValueError(
+                f"channel name {channel!r} must be 1-64 characters of "
+                "A-Z a-z 0-9 _ . -; pass channel= to choose another one"
+            )
+        if label is not None and not isinstance(label, str):
+            raise TypeError(f"label must be a string or None, got {label!r}")
+        if not interval > 0:
+            raise ValueError("interval must be positive")
+        if any(p.name == channel for p in self._pictures):
+            raise ValueError(f"the picture {channel!r} is already published")
+        picture = _Picture(channel, label, interval)
+        # not in the GUI thread, which has nothing to do for this
+        self.app.on_data(instrument, stream, picture.add, in_thread=True)
+        self._pictures.append(picture)
+
     def start(self) -> None:
         """Start the timer and the worker thread, with a new run id."""
         if self._thread is not None:
@@ -614,6 +712,7 @@ class WebPublisher(QObject):
             self._queue,
             self._stopping,
             self.status_changed.emit,
+            self._pictures,
         )
         self._thread = threading.Thread(
             target=self._worker.run, name="web-publisher", daemon=True

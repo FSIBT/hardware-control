@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 from unittest.mock import MagicMock
 
+import numpy as np
 import pytest
 
 pytest.importorskip("flask")
@@ -19,6 +20,7 @@ from PyQt6.QtWidgets import QApplication  # noqa: E402
 
 from hardware_control.base.alarm import Alarm  # noqa: E402
 from hardware_control.base.alarm_manager import AlarmManager  # noqa: E402
+from hardware_control.base.images import to_jpeg  # noqa: E402
 from hardware_control.base.parameter import Parameter  # noqa: E402
 from hardware_control.web import WebClient, WebClientError, WebPublisher  # noqa: E402
 from hardware_control.web.backlog import Backlog  # noqa: E402
@@ -65,6 +67,7 @@ class FakeApp:
         self.alarm_manager = AlarmManager(app=self)
         self.names = {}
         self.descriptions = {}
+        self.streams = {}  # (instrument, stream) -> function
 
     def get_instrument_parameter(self, instrument, parameter, return_set_value=False):
         self.reads.append((instrument, parameter))
@@ -82,6 +85,10 @@ class FakeApp:
 
     def get_parameter_description(self, instrument, parameter):
         return self.descriptions.get((instrument, parameter), Parameter())
+
+    def on_data(self, instrument, stream, function, in_thread=False):
+        assert in_thread  # never in the GUI thread
+        self.streams[(instrument, stream)] = function
 
     def add_auto_update_instrument_parameter(self, instrument, parameter):
         self.auto_updates.append((instrument, parameter))
@@ -1147,3 +1154,111 @@ def test_an_alarm_without_a_name_uses_the_name_of_the_parameter(app, make_publis
     app.names[("psu", "V")] = "Heater voltage"
     assert pub._alarm_name(alarm) == "Heater voltage"
     assert pub._alarm_name(Alarm("psu", "V", "too hot", ">", 1)) == "too hot"
+
+
+# -- pictures ----------------------------------------------------------------------
+
+
+def pictures_on_server(web):
+    return {p["name"]: p for p in web.status()["experiments"]["B"]["pictures"]}
+
+
+def test_the_newest_picture_of_a_stream_is_sent(app, live_server, make_publisher):
+    url, write, _read = live_server
+    pub = make_publisher(url, write)
+    pub.publish_picture("camera", "IMAGE", label="Beam", interval=3600)
+    pub.publish_picture("camera", "IMAGE", channel="again", interval=0.001)
+    add = app.streams[("camera", "IMAGE")]  # of the second one
+    first = pub._pictures[0].add
+    web = reader(live_server)
+    for value in (0, 100, 200):  # before the start: only the newest one counts
+        first(np.full((20, 30, 3), value, np.uint8))
+        add(np.full((20, 30, 3), value, np.uint8))
+    start_manual(pub)
+    tick(pub)
+    assert wait_until(lambda: len(pictures_on_server(web)) == 2)
+    pictures = pictures_on_server(web)
+    assert pictures["camera_IMAGE"]["label"] == "Beam"
+    assert pictures["again"]["label"] is None
+    assert abs(pictures["camera_IMAGE"]["t"] - time.time()) < 30
+    jpeg = web.picture("B/camera_IMAGE")
+    assert jpeg.startswith(b"\xff\xd8\xff")
+    assert jpeg == to_jpeg(np.full((20, 30, 3), 200, np.uint8))
+
+    # a new one, but only one of the two is due
+    first(np.zeros((20, 30, 3), np.uint8))
+    add(np.zeros((20, 30, 3), np.uint8))
+    tick(pub)
+    black = to_jpeg(np.zeros((20, 30, 3), np.uint8))
+    assert wait_until(lambda: web.picture("B/again") == black)
+    assert web.picture("B/camera_IMAGE") == jpeg
+
+
+def test_a_picture_is_sent_when_the_server_is_back(
+    app, restartable_server, make_publisher
+):
+    server, write, read = restartable_server
+    server.stop()
+    pub = make_publisher(server.url, write, interval=0.05)
+    pub.publish_picture("camera", "IMAGE", interval=0.01)
+    pub.start()
+    app.streams[("camera", "IMAGE")](np.zeros((4, 4), np.uint8))
+    assert wait_until(lambda: pub.status[0] == "buffering" and pub.status[1] > 0)
+    server.start()
+    web = WebClient(server.url, read)
+    assert wait_until(lambda: "camera_IMAGE" in pictures_on_server(web), timeout=20)
+
+
+def test_a_picture_without_an_answer_is_tried_again(app, make_publisher, caplog):
+    pub = make_publisher("http://127.0.0.1:1", "token")
+    pub.publish_picture("camera", "IMAGE", interval=0.001)
+    picture = pub._pictures[0]
+    worker = _Worker(
+        pub.client, pub.backlog, "run", 1, [], queue.Queue(), threading.Event(),
+        lambda *args: None, pub._pictures,
+    )  # fmt: skip
+    picture.add(np.zeros((4, 4), np.uint8))
+    for _ in range(3):
+        time.sleep(0.002)
+        worker._send_pictures()
+    assert len(picture.newest) == 1
+    assert caplog.text.count("cannot send the picture 'camera_IMAGE'") == 1
+
+    # while the data waits, pictures wait too
+    worker.failures = 1
+    picture.due = 0
+    worker._send_pictures()
+    assert picture.due == 0
+
+
+def test_an_array_that_is_not_a_picture_does_not_stop_the_data(
+    app, live_server, make_publisher, caplog
+):
+    url, write, _read = live_server
+    app.values = {("psu", "V"): 1.5}
+    pub = make_publisher(url, write)
+    pub.publish("psu", "V")
+    pub.publish_picture("scope", "TRACE", interval=0.001)
+    start_manual(pub)
+    web = reader(live_server)
+    for value in (1.5, 2.5):
+        app.values = {("psu", "V"): value}
+        app.streams[("scope", "TRACE")](np.arange(10.0))
+        tick(pub)
+        assert wait_until(lambda value=value: last_values(web).get("psu_V") == value)
+    assert wait_until(lambda: "is not a picture" in caplog.text)
+    assert pictures_on_server(web) == {}
+
+
+def test_publish_picture_checks(app, make_publisher):
+    pub = make_publisher("http://127.0.0.1:1", "token")
+    pub.publish_picture("camera", "IMAGE")
+    with pytest.raises(ValueError, match="already"):
+        pub.publish_picture("camera", "IMAGE")
+    with pytest.raises(ValueError, match="channel name"):
+        pub.publish_picture("my camera", "IMAGE")
+    with pytest.raises(ValueError, match="interval"):
+        pub.publish_picture("camera", "IMAGE", channel="b", interval=0)
+    with pytest.raises(TypeError, match="label"):
+        pub.publish_picture("camera", "IMAGE", channel="b", label=3)
+    assert len(pub._pictures) == 1

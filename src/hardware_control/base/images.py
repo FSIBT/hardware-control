@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 import datetime
+import io
 import logging
 import os
 from pathlib import Path
@@ -68,6 +69,57 @@ def save_image(filename: str | Path, data: np.ndarray) -> Path:
             np.save(file, data)
     os.replace(temporary, path)
     return path
+
+
+def to_jpeg(data: np.ndarray, max_size: int = 1600, quality: int = 85) -> bytes:
+    """Convert a picture to a small JPEG file, for example for a web page.
+
+    Values that are not 8 bit are scaled: the smallest one is black and the largest
+    one white.
+
+    Parameters
+    ----------
+    data
+        An array with the shape (height, width) or (height, width, 3 or 4)
+    max_size
+        A picture that is wider or higher, in pixels, is made smaller
+    quality
+        The quality of the JPEG file, up to 95
+
+    Raises
+    ------
+    ValueError
+        If the array is not a picture
+    """
+    from PIL import Image
+
+    data = np.asarray(data)
+    is_color = data.ndim == 3 and data.shape[2] in (3, 4)
+    if (
+        not data.size
+        or not (data.ndim == 2 or is_color)
+        or data.dtype.kind not in "biuf"
+    ):
+        raise ValueError(
+            f"an array of the type {data.dtype} with the shape {data.shape} is not a "
+            "picture"
+        )
+    # there is no need to convert pixels that are not used
+    step = max(1, max(data.shape[:2]) // (2 * max_size))
+    data = data[::step, ::step]
+    if is_color:
+        data = data[:, :, :3]
+    if data.dtype != np.uint8:
+        values = data.astype(np.float32)
+        good = np.isfinite(values)
+        low, high = (values[good].min(), values[good].max()) if good.any() else (0, 0)
+        values = np.where(good, values - low, 0) * (255 / (high - low or 1))
+        data = np.clip(values, 0, 255).astype(np.uint8)
+    picture = Image.fromarray(np.ascontiguousarray(data))
+    picture.thumbnail((max_size, max_size))
+    file = io.BytesIO()
+    picture.save(file, format="JPEG", quality=quality)
+    return file.getvalue()
 
 
 def save_every(folder: str | Path, seconds: float = 0.0) -> Callable[[Any], Any]:

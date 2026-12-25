@@ -1,5 +1,6 @@
 """Tests for the camera driver, the image view, and saving pictures."""
 
+import io
 import logging
 import os
 import subprocess
@@ -12,6 +13,7 @@ from PyQt6.QtWidgets import QApplication
 
 import hardware_control as hc
 from hardware_control.base import images
+from hardware_control.base.images import to_jpeg
 from hardware_control.base.stream import Receiver
 from hardware_control.gui.widgets.image import ImageWidget
 from hardware_control.instruments import Camera
@@ -275,3 +277,40 @@ def test_view_reads_only_while_visible():
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "done" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "data, mean",
+    [
+        (np.full((40, 60, 3), 100, np.uint8), 100),
+        (np.full((40, 60, 4), 100, np.uint8), 100),
+        (np.full((40, 60), 100, np.uint8), 100),
+        # scaled: half of it is the smallest and half the largest value
+        (np.repeat([[1000, 5000]], 30, axis=1).repeat(40, axis=0), 127.5),
+        (np.repeat([[-1.0, 1.0]], 30, axis=1).repeat(40, axis=0), 127.5),
+        (np.repeat([[False, True]], 30, axis=1).repeat(40, axis=0), 127.5),
+        (np.full((40, 60), 7.0), 0),
+        (np.full((40, 60), np.nan), 0),
+        (np.repeat([[np.nan, 0.0, 1.0, 1.0]], 15, axis=1).repeat(40, axis=0), 127.5),
+    ],
+)
+def test_to_jpeg(data, mean):
+    picture = Image.open(io.BytesIO(to_jpeg(data)))
+    assert picture.format == "JPEG"
+    assert picture.size == (60, 40)
+    assert np.asarray(picture).mean() == pytest.approx(mean, abs=3)
+
+
+def test_to_jpeg_makes_large_pictures_smaller():
+    data = np.zeros((3000, 5000), np.uint16)
+    picture = Image.open(io.BytesIO(to_jpeg(data)))
+    assert picture.size == (1600, 960)
+    assert Image.open(io.BytesIO(to_jpeg(data[:50], max_size=100))).size == (100, 1)
+
+
+@pytest.mark.parametrize(
+    "data", [np.arange(5.0), np.zeros((0, 4)), np.zeros((4, 4, 2)), np.array([["a"]])]
+)
+def test_to_jpeg_needs_a_picture(data):
+    with pytest.raises(ValueError, match="not a picture"):
+        to_jpeg(data)

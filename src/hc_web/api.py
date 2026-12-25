@@ -17,11 +17,11 @@ from flask import (
     request,
 )
 
-from . import auth, db, query
+from . import auth, db, pictures, query
 from .app import get_db
 from .ingest import PushError, ingest_push
 from .retention import maybe_cleanup
-from .tokens import TokenInfo, check_token
+from .tokens import TokenInfo, check_token, valid_name
 
 log = logging.getLogger(__name__)
 
@@ -105,6 +105,62 @@ def push():
     except PushError as e:
         return jsonify(e.answer), e.status
     return jsonify({"ok": True, "now": now})
+
+
+def _rejected(status: int, message: str):
+    """An error for something that will never be accepted."""
+    return jsonify({"error": message, "permanent": True}), status
+
+
+@bp.post("/pictures/<name>")
+def push_picture(name: str):
+    """Store the newest picture ``name`` of the experiment of a write token.
+
+    The body is the PNG or JPEG file. ``age`` is how many seconds ago the picture
+    was taken, so that the clock of the sender does not matter.
+    """
+    token = require_token("write")
+    if not valid_name(name):
+        return _rejected(400, "the name must be 1-64 of A-Z a-z 0-9 _ . -")
+    age = _number_arg("age", default=0.0)
+    if age < 0:
+        return _rejected(400, "age must not be negative")
+    label = request.args.get("label")
+    if label is not None and len(label) > pictures.MAX_LABEL_LENGTH:
+        return _rejected(
+            400, f"the label has more than {pictures.MAX_LABEL_LENGTH} characters"
+        )
+    limit = current_app.config["HC"].max_picture_mb
+    data = request.get_data(cache=False)
+    if len(data) > limit * 1024 * 1024:
+        return _rejected(413, f"the picture is larger than {limit:g} MiB")
+    if pictures.picture_type(data) is None:
+        return _rejected(400, "only PNG and JPEG pictures are accepted")
+    now = time.time()
+    try:
+        pictures.store_picture(
+            get_db(), token.experiment_id, name, data, now - age, label
+        )
+    except pictures.TooManyPictures:
+        return _rejected(
+            400, f"an experiment can have at most {pictures.MAX_PICTURES} pictures"
+        )
+    return jsonify({"ok": True, "now": now})
+
+
+@bp.get("/pictures/<experiment>/<name>")
+def picture(experiment: str, name: str):
+    """The newest picture as a PNG or JPEG file."""
+    require_reader()
+    found = pictures.get_picture(get_db(), experiment, name)
+    if found is None:
+        return _error(404, f"unknown picture {experiment}/{name}")
+    data, mime_type = found
+    response = Response(data, mimetype=mime_type)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 def _data_params() -> tuple[list[str], float, float | None]:

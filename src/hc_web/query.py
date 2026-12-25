@@ -6,6 +6,8 @@ This module must not import ``ingest`` (``ingest`` imports it).
 import math
 import sqlite3
 
+from .pictures import list_pictures
+
 DEFAULT_INTERVAL = 60.0
 OFFLINE_FACTOR = 3
 
@@ -259,6 +261,7 @@ def get_status(conn: sqlite3.Connection, now: float) -> dict:
             "timeout": timeout(exp["interval"]),
             "latched": _latched(conn, exp["id"]),
             "channels": channels,
+            "pictures": list_pictures(conn, exp["id"]),
         }
     return {"now": now, "experiments": experiments}
 

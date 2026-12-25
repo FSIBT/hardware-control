@@ -68,6 +68,39 @@
     return String(v);
   }
 
+  // The images by their address. They are used again when a page is drawn again:
+  // a picture is only loaded if there is a new one.
+  const images = new Map();
+
+  // The newest pictures of an experiment, each with its name and age.
+  function pictures(experiment, list, live, now) {
+    const box = el("div", null, live ? "pictures" : "pictures offline");
+    list.forEach(function (p) {
+      const path =
+        "/api/v1/pictures/" + encodeURIComponent(experiment) + "/" + encodeURIComponent(p.name);
+      let image = images.get(path);
+      if (!image) {
+        image = document.createElement("img");
+        images.set(path, image);
+      }
+      const address = path + "?t=" + p.t;
+      if (image.dataset.address !== address) {
+        image.dataset.address = address;
+        image.src = address;
+      }
+      image.alt = p.label || p.name;
+      const link = el("a");
+      link.href = path;
+      link.append(image);
+      const caption = el("figcaption", (p.label || p.name) + ", " + ago(now - p.t));
+      caption.title = formatTime(p.t);
+      const figure = el("figure");
+      figure.append(link, caption);
+      box.append(figure);
+    });
+    return box;
+  }
+
   window.hc = {
     el: el,
     showError: showError,
@@ -76,5 +109,6 @@
     formatTime: formatTime,
     ago: ago,
     formatValue: formatValue,
+    pictures: pictures,
   };
 })();

@@ -12,7 +12,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -73,6 +73,17 @@ CREATE TABLE IF NOT EXISTS latched (
     experiment_id INTEGER NOT NULL REFERENCES experiments(id) ON DELETE CASCADE,
     alarm TEXT NOT NULL,
     PRIMARY KEY (experiment_id, alarm)
+);
+
+CREATE TABLE IF NOT EXISTS pictures (
+    id INTEGER PRIMARY KEY,
+    experiment_id INTEGER NOT NULL REFERENCES experiments(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    label TEXT,
+    t REAL NOT NULL,
+    type TEXT NOT NULL,
+    data BLOB NOT NULL,
+    UNIQUE (experiment_id, name)
 );
 
 CREATE TABLE IF NOT EXISTS warnings (
@@ -215,6 +226,11 @@ def _upgrade_v2(conn: sqlite3.Connection) -> None:
         )
 
 
+def _upgrade_v3(conn: sqlite3.Connection) -> None:
+    """Version 3 to 4: the table ``pictures``."""
+    conn.execute(_statement("pictures"))
+
+
 def _statements() -> list[str]:
     return [part.strip() for part in SCHEMA.split(";") if part.strip()]
 
@@ -248,6 +264,8 @@ def _migrate(conn: sqlite3.Connection, path: Path) -> None:
             _upgrade_v1(conn)
         if version < 3:
             _upgrade_v2(conn)
+        if version < 4:
+            _upgrade_v3(conn)
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         conn.commit()
     except BaseException:

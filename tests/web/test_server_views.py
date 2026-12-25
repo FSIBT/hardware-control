@@ -152,13 +152,14 @@ def test_plotly_404_when_the_file_is_missing(client, no_plotly, tmp_path):
 
 
 def test_page_scripts_served(client):
-    for name in ("overview.js", "plots.js"):
+    for name in ("overview.js", "plots.js", "pictures.js"):
         with client.get(f"/static/{name}") as r:
             assert r.status_code == 200, name
 
 
 def test_page_scripts_do_not_use_innerhtml_or_eval(client):
-    for name in ("common.js", "overview.js", "plots.js", "notify.js"):
+    names = ("common.js", "overview.js", "plots.js", "notify.js", "pictures.js")
+    for name in names:
         with client.get(f"/static/{name}") as r:
             assert r.status_code == 200, name
             text = r.get_data(as_text=True)

@@ -36,6 +36,9 @@ def cleanup(
             "DELETE FROM coverage WHERE end < ?", (cutoff,)
         ).rowcount
         conn.execute("UPDATE coverage SET start = ? WHERE start < ?", (cutoff, cutoff))
+        deleted["pictures"] = conn.execute(
+            "DELETE FROM pictures WHERE t < ?", (cutoff,)
+        ).rowcount
         deleted["warnings"] = conn.execute(
             "DELETE FROM warnings WHERE t < ?", (cutoff,)
         ).rowcount

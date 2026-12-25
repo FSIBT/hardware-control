@@ -338,6 +338,7 @@ def test_status_lists_channels_with_last(client, conn, exp, clock):
                 "last": [20.0, 2.5],
             },
         ],
+        "pictures": [],
     }
     assert body["experiments"]["Empty"] == {
         "online": False,
@@ -345,6 +346,7 @@ def test_status_lists_channels_with_last(client, conn, exp, clock):
         "timeout": 180.0,
         "latched": [],
         "channels": [],
+        "pictures": [],
     }
 
 

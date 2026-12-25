@@ -26,6 +26,7 @@ proxy_hops = 1
 
 # Limits of a single request. A larger one is refused with HTTP 413.
 max_body_mb = 16          # size of a push
+max_picture_mb = 10       # size of a picture (max_body_mb applies too)
 max_push_points = 100000  # points, ticks and events of a push together
 max_data_points = 500000  # points in an answer of /data (the CSV has no limit)
 

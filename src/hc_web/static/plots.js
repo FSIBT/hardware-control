@@ -640,7 +640,8 @@
     model.clockOffset = status.now - Date.now() / 1000;
     const info = status.experiments[experiment];
     const channels = info ? info.channels : [];
-    document.getElementById("empty").hidden = channels.length > 0;
+    document.getElementById("empty").hidden =
+      channels.length > 0 || Boolean(info && info.pictures.length);
     channels.forEach(function (c) {
       const ch = {
         name: c.name,

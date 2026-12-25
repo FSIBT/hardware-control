@@ -162,17 +162,25 @@ class WebClient:
     # -- requests -----------------------------------------------------------
 
     def _request(self, path: str, body: dict | None = None) -> dict:
+        """Send a request, with ``body`` as JSON, and return the JSON answer."""
         data = None
-        headers = {
-            "Authorization": f"Bearer {self._token}",
-            "Accept": "application/json",
-        }
         if body is not None:
             try:
                 data = json.dumps(body, allow_nan=False).encode()
             except (TypeError, ValueError) as e:
                 raise WebClientError(f"body cannot be sent as JSON: {e}") from None
-            headers["Content-Type"] = "application/json"
+        return self._json(*self._open(path, data, "application/json"))
+
+    def _open(
+        self, path: str, data: bytes | None = None, content_type: str = ""
+    ) -> tuple[bytes, int]:
+        """Send a request and return the answer and its HTTP status."""
+        headers = {
+            "Authorization": f"Bearer {self._token}",
+            "Accept": "application/json, image/*",
+        }
+        if data is not None:
+            headers["Content-Type"] = content_type
         request = urllib.request.Request(self.url + path, data=data, headers=headers)
         try:
             try:
@@ -208,6 +216,10 @@ class WebClient:
             raise WebClientError(f"bad or incomplete answer from {self.url}") from None
         except (OSError, ValueError) as e:  # timeouts, resets
             raise WebClientError(f"request to {self.url} failed: {e}") from None
+        return raw, status
+
+    @staticmethod
+    def _json(raw: bytes, status: int) -> dict:
         try:
             result = json.loads(raw)
         except ValueError:
@@ -241,8 +253,27 @@ class WebClient:
             query.append(("until", repr(float(until))))
         return self._request("/api/v1/data?" + urllib.parse.urlencode(query, safe="/,"))
 
+    def send_picture(
+        self, name: str, data: bytes, label: str | None = None, age: float = 0.0
+    ) -> dict:
+        """Send a PNG or JPEG file as the newest picture ``name`` (a write token).
+
+        The server keeps only the newest one. ``age`` is how many seconds ago it
+        was taken. A picture above the limit of the server is rejected with 413.
+        """
+        query = {"age": repr(float(age))}
+        if label is not None:
+            query["label"] = label
+        path = f"/api/v1/pictures/{urllib.parse.quote(name, safe='')}?"
+        path += urllib.parse.urlencode(query)
+        return self._json(*self._open(path, data, "application/octet-stream"))
+
+    def picture(self, name: str) -> bytes:
+        """The newest picture ``"<experiment>/<name>"`` as a PNG or JPEG file."""
+        return self._open("/api/v1/pictures/" + urllib.parse.quote(name))[0]
+
     def status(self) -> dict:
-        """Online state, latest values and latched alarms of all experiments."""
+        """Online state, latest values, alarms and pictures of all experiments."""
         return self._request("/api/v1/status")
 
     def events(self, since: float, after_id: int | None = None) -> dict:

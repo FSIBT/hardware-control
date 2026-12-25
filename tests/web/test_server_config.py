@@ -76,6 +76,8 @@ def test_a_refused_origin_does_not_print_a_password(tmp_path):
     "line",
     [
         "max_body_mb = 0",
+        "max_picture_mb = 0",
+        "max_picture_mb = true",
         'max_body_mb = "16"',
         "max_body_mb = inf",
         "max_push_points = 0",

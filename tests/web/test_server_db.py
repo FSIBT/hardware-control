@@ -76,7 +76,7 @@ def columns(conn, table):
 def test_fresh_database_has_the_current_version(tmp_path):
     conn = db.connect(tmp_path / "new.sqlite")
     try:
-        assert user_version(conn) == db.SCHEMA_VERSION == 3
+        assert user_version(conn) == db.SCHEMA_VERSION == 4
         assert "last_heard" in columns(conn, "experiments")
         sql = conn.execute(
             "SELECT sql FROM sqlite_master WHERE name = 'events'"
@@ -91,7 +91,7 @@ def test_v0_database_is_migrated(tmp_path):
     make_v0(path)
     conn = db.connect(path)
     try:
-        assert user_version(conn) == 3
+        assert user_version(conn) == 4
         assert "last_heard" in columns(conn, "experiments")
         heard = {
             r["name"]: r["last_heard"]
@@ -118,7 +118,7 @@ def test_v0_database_is_migrated(tmp_path):
     # connecting again changes nothing
     conn = db.connect(path)
     try:
-        assert user_version(conn) == 3
+        assert user_version(conn) == 4
         assert conn.execute("SELECT COUNT(*) FROM coverage").fetchone()[0] == 3
     finally:
         conn.close()
@@ -146,7 +146,7 @@ def test_a_newer_database_is_refused(tmp_path):
     # and it was left alone
     raw = sqlite3.connect(path)
     try:
-        assert raw.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert raw.execute("PRAGMA user_version").fetchone()[0] == 5
         assert not raw.execute("SELECT name FROM sqlite_master").fetchall()
     finally:
         raw.close()
@@ -200,7 +200,7 @@ def test_concurrent_connects_migrate_once(tmp_path, monkeypatch):
     for t in threads:
         t.join(30)
         assert not t.is_alive()
-    assert results == [3, 3, 3, 3]
+    assert results == [4, 4, 4, 4]
     assert len(calls) == 1
 
 
@@ -223,7 +223,7 @@ def test_concurrent_connects_to_a_new_file(tmp_path):
         t.start()
     for t in threads:
         t.join(30)
-    assert results == [3, 3, 3, 3]
+    assert results == [4, 4, 4, 4]
 
 
 def test_connecting_a_current_database_does_not_write(tmp_path):
@@ -288,7 +288,7 @@ def test_v1_users_get_a_session_key(tmp_path):
     raw.close()
     conn = db.connect(path)
     try:
-        assert user_version(conn) == 3
+        assert user_version(conn) == 4
         keys = [r[0] for r in conn.execute("SELECT session_key FROM users")]
         assert len(set(keys)) == 2 and all(len(k) == 32 for k in keys)
     finally:
@@ -307,10 +307,46 @@ def test_v2_channels_belong_to_the_last_run(tmp_path):
     raw.close()
     conn = db.connect(path)
     try:
-        assert user_version(conn) == 3
+        assert user_version(conn) == 4
         assert tuple(conn.execute("SELECT run, last_t FROM channels").fetchone()) == (
             "r",
             7.0,
         )
+    finally:
+        conn.close()
+
+
+def without_pictures(schema):
+    """The schema of 4.2, version 3."""
+    start = schema.index("CREATE TABLE IF NOT EXISTS pictures")
+    return schema[:start] + schema[schema.index(";", start) + 1 :]
+
+
+def test_v3_database_of_4_2_keeps_everything(tmp_path):
+    path = tmp_path / "v3.sqlite"
+    raw = sqlite3.connect(path)
+    raw.executescript(without_pictures(db.SCHEMA))
+    assert not columns(raw, "pictures")
+    raw.execute("INSERT INTO experiments (id, name, current_run) VALUES (1, 'B', 'r')")
+    raw.execute(
+        "INSERT INTO channels (id, experiment_id, name, kind, unit, label) "
+        "VALUES (1, 1, 'hv', 'sampled', 'kV', 'HV')"
+    )
+    raw.execute("INSERT INTO points VALUES (1, 5.0, 1.0), (1, 7.0, 2.0)")
+    raw.execute("INSERT INTO tokens (id, experiment_id, hash) VALUES (1, 1, 'h')")
+    raw.execute("INSERT INTO users (id, name, session_key) VALUES (1, 'ann', 'key')")
+    raw.execute("PRAGMA user_version = 3")
+    raw.commit()
+    before = list(raw.iterdump())
+    raw.close()
+
+    conn = db.connect(path)
+    try:
+        assert user_version(conn) == 4
+        after = [line for line in conn.iterdump() if "pictures" not in line]
+        kept = [line for line in before if line.startswith("INSERT")]
+        assert len(kept) == 6
+        assert set(kept) <= set(after)
+        assert conn.execute("SELECT COUNT(*) FROM pictures").fetchone()[0] == 0
     finally:
         conn.close()

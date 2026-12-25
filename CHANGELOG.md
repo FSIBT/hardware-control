@@ -75,6 +75,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `App.zmq_publisher_address` is gone
 
 ### Added
+- Web monitor: `WebPublisher.publish_picture()` shows the newest picture of a camera. The
+  server keeps one picture for each channel, up to 10 MB (`max_picture_mb`), and rejects
+  larger ones. The database is updated when the server starts; after that, an
+  older version cannot read it
 - Web monitor: the pages show the names from `App.set_name()` and the units of the
   drivers, and `HCWebServer` knows the units of its channels
 - Settings can be restored after a crash of the program, see the menu "Settings". This is off

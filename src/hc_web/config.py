@@ -65,6 +65,7 @@ class Config:
     proxy_hops: int = 1
     # Limits of a single request; a larger one gets a 413
     max_body_mb: float = 16
+    max_picture_mb: float = 10
     max_push_points: int = 100_000  # points, ticks and events together
     max_data_points: int = 500_000  # in an answer of /data; the CSV has no limit
     # Login and registration requests per minute of one client address; 0: no
@@ -109,16 +110,17 @@ class Config:
             "a whole number, 0 or more",
             rate,
         )
-        size = self.max_body_mb
-        _check(
-            "max_body_mb",
-            isinstance(size, int | float)
-            and not isinstance(size, bool)
-            and math.isfinite(size)
-            and size > 0,
-            "a number of megabytes greater than zero",
-            size,
-        )
+        for name in ("max_body_mb", "max_picture_mb"):
+            size = getattr(self, name)
+            _check(
+                name,
+                isinstance(size, int | float)
+                and not isinstance(size, bool)
+                and math.isfinite(size)
+                and size > 0,
+                "a number of megabytes greater than zero",
+                size,
+            )
         for name in ("max_push_points", "max_data_points"):
             limit = getattr(self, name)
             _check(

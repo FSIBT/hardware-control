@@ -94,8 +94,11 @@
       const table = el("table");
       table.append(channelRows(exp));
       card.append(table);
-    } else {
+    } else if (exp.pictures.length === 0) {
       card.append(el("p", "No channels yet."));
+    }
+    if (exp.pictures.length > 0) {
+      card.append(window.hc.pictures(name, exp.pictures, live, now));
     }
     return card;
   }

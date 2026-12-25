@@ -60,7 +60,7 @@ passkey login or registration is logged as a warning that shows the origin
 the server expected next to the origin the browser reported, which is the
 usual way to find a wrong ``origin``.
 
-``max_body_mb``, ``max_push_points`` and ``max_data_points`` limit what a
+``max_body_mb``, ``max_picture_mb``, ``max_push_points`` and ``max_data_points`` limit what a
 single request may send or ask for. A larger request is refused with HTTP 413.
 The defaults are generous; the publisher and the plots split what is too large
 by themselves.
@@ -262,6 +262,27 @@ alarms of the App. Use a write token of the experiment:
 * Network problems are logged as warnings. They never raise an exception into
   the program or open a dialog.
 
+Pictures
+~~~~~~~~
+
+The pages can show the newest picture of a camera, or of any other
+stream with pictures (see :meth:`~hardware_control.base.App.App.on_data`):
+
+.. code-block:: python
+
+   app.add_instrument(hc.instruments.Camera("camera", 0))
+   publisher.publish_picture("camera", "IMAGE", label="Target chamber", interval=60)
+
+The server keeps only the newest picture and shows how old it is; there is no
+history. It is made smaller, to at most 1600 pixels, and sent as a JPEG. Values
+that are not 8 bit are scaled from black for the smallest to white for the largest
+one. Everybody who can log in, and every token, can see the pictures.
+
+To keep pictures, save them on your computer with ``save_every()``.
+
+Derived values
+~~~~~~~~~~~~~~
+
 A derived value, for example an indicator that is on when the microwave is on,
 the high voltage is above 30 kV and the pressure is above 1 mTorr, is
 calculated in your program and published through a virtual instrument:
@@ -402,6 +423,13 @@ The endpoints (``/api/v1/``), for tokens of any scope except where noted:
   ``label``, and ``"active": false`` for one that is no longer published),
   ``run``, ``sent_at``, ``interval``, ``ticks``, ``events``,
   ``latched`` and ``shutdown``, which the App publisher uses.
+* ``POST /pictures/<name>[?label=<text>&age=<seconds>]``: write token. The body
+  is a PNG or JPEG file, which replaces the picture with this name. Other files
+  are refused with 400 and pictures above ``max_picture_mb`` (10 MiB) with 413. An
+  experiment can have up to 20 pictures. ``age`` is how many seconds ago the
+  picture was taken. With curl: ``curl -H "Authorization: Bearer $TOKEN"
+  --data-binary @beam.jpg $URL/api/v1/pictures/beam``
+* ``GET /pictures/<experiment>/<name>``: the newest picture.
 * ``GET /data?channels=B/hv,B/ng_on&since=<t>[&until=<t>]``: points, periods
   when the experiment was offline (``gaps``) and the online state. An answer
   with more than ``max_data_points`` (500,000) points is refused with 413: ask
@@ -409,8 +437,8 @@ The endpoints (``/api/v1/``), for tokens of any scope except where noted:
 * ``GET /data.csv?channels=...&since=<t>``: the same points as a CSV download,
   of any size. ``experiment=<name>`` instead of ``channels`` gives all channels
   of an experiment.
-* ``GET /status``: online state, newest values and latched alarms of all
-  experiments.
+* ``GET /status``: online state, newest values, latched alarms and the names of
+  the pictures of all experiments.
 * ``GET /events?since=<t>[&after_id=<n>]``: alarm events, each with an ``id``.
   The ids grow in the order the events reach the server. To follow the events
   without missing late ones, remember ``last_id`` of the answer and ask for
@@ -436,6 +464,7 @@ library:
        print("push failed:", e, "status:", e.status)  # status None: no answer
    web.data(["B/temp"], since=time.time() - 3600)  # needs a read token or a write token
    web.status()
+   web.send_picture("beam", open("beam.jpg", "rb").read(), label="Beam")
 
 ``examples/web_client_standalone.py`` is a complete script that only imports
 that file. It runs from the repository as it is; in your own project, copy

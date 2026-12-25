@@ -19,6 +19,7 @@ TABLES = {
     "coverage",
     "events",
     "latched",
+    "pictures",
     "warnings",
     "tokens",
     "users",
