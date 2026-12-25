@@ -205,6 +205,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   MHz like the set value, `CH<X>_OFFSET` returned the amplitude,
   `CH<X>_IMPEDANCE` returns "50-OHM" or "Hi-Z", and `CH<X>_VOLTS_DIV` can be used
   (not tested on hardware)
+- `GP_356`: reading sent the text "{self.ins_add}" instead of the address, and
+  its readings can no longer be set. `VQM835`: setting a parameter did not send
+  the value (not tested on hardware)
 
 ## [4.1.2] 2026-11-01
 

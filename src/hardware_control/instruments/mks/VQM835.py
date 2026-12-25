@@ -63,7 +63,7 @@ class VQM835(Instrument):
         self.add_parameter(
             "FILAMENT_EMISSION",
             read_command="INST FIL\rMEAS:CURR?",
-            set_command="INST FIL\rSOUR:MOD ADJ\rSOUR:CURR",
+            set_command="INST FIL\rSOUR:MOD ADJ\rSOUR:CURR {}",
             dummy_return="",
         )
 
@@ -71,21 +71,21 @@ class VQM835(Instrument):
         self.add_parameter(
             "REPELLER",
             read_command="INST REP\rMEAS:VOLT?",
-            set_command="INST REP\rSOUR:VOLT",
+            set_command="INST REP\rSOUR:VOLT {}",
             dummy_return="",
         )
 
         self.add_parameter(
             "RF_APM",
             read_command="INST CUPS\rMEAS:VOLT?",
-            set_command="INST CUPS\rSOUR:VOLT",
+            set_command="INST CUPS\rSOUR:VOLT {}",
             dummy_return="",
         )
 
         self.add_parameter(
             "EXIT_PLATE",
             read_command="INST EXIT\rMEAS:VOLT?",
-            set_command="INST EXIT\rSOUR:VOLT",
+            set_command="INST EXIT\rSOUR:VOLT {}",
             dummy_return="",
         )
 
@@ -93,21 +93,21 @@ class VQM835(Instrument):
         self.add_parameter(
             "EM_VOLTAGE",
             read_command="INST EMUL\rMEAS:VOLT?",
-            set_command="INST EMUL\rSOUR:VOLT",
+            set_command="INST EMUL\rSOUR:VOLT {}",
             dummy_return="",
         )
 
         self.add_parameter(
             "MASS_RANGE",
             read_command="INST MSP\rCONF:AMU?",
-            set_command="INST MSP\rCONF:AMU",
+            set_command="INST MSP\rCONF:AMU {}",
             dummy_return="",
         )
 
         self.add_parameter(
             "MASS_CAL",
             read_command="INST MSP\rCAL:VAL?",
-            set_command="INST MSP\rCAL:VAL",
+            set_command="INST MSP\rCAL:VAL {}",
             dummy_return="6.076e5",
         )
 

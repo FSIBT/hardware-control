@@ -39,35 +39,30 @@ class GP_356(Instrument):
 
         self.add_parameter(
             "READ_STATE",
-            read_command="{self.ins_add}IGS",
-            set_command="",
+            read_command=f"{self.ins_add}IGS",
             dummy_return="",
         )
         self.add_parameter(
             "READ_PRESSURE",
-            read_command="{self.ins_add}RD",
-            set_command="",
+            read_command=f"{self.ins_add}RD",
             dummy_return="",
         )
 
         self.add_parameter(
             "READ_EMISSION",
-            read_command="{self.ins_add}RE",
-            set_command="",
+            read_command=f"{self.ins_add}RE",
             dummy_return="",
         )
 
         self.add_parameter(
             "READ_FILAMENT",
-            read_command="{self.ins_add}RF",
-            set_command="",
+            read_command=f"{self.ins_add}RF",
             dummy_return="",
         )
 
         self.add_parameter(
             "READ_UNIT",
-            read_command="{self.ins_add}SU",
-            set_command="",
+            read_command=f"{self.ins_add}SU",
             dummy_return="",
         )
 
