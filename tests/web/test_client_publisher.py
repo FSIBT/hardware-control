@@ -68,7 +68,7 @@ class FakeApp:
         if parameter == "ONLINE" and (instrument, parameter) not in self.values:
             if instrument in self.virtual_instruments:
                 raise KeyError("virtual instruments have no ONLINE parameter")
-            return "True"
+            return True
         return self.values[(instrument, parameter)]
 
     def add_auto_update_instrument_parameter(self, instrument, parameter):
@@ -230,21 +230,21 @@ def test_offline_instrument_publishes_unknown(app, offline_pub):
     pub = offline_pub
     pub.tick()
     assert queued_points(pub) == {"psu_V": 12.5, "ng_on": "1"}
-    app.values[("psu", "ONLINE")] = "False"
+    app.values[("psu", "ONLINE")] = False
     pub.tick()
     assert queued_points(pub) == {"psu_V": None, "ng_on": "1"}
-    app.values[("ng", "ONLINE")] = "False"
+    app.values[("ng", "ONLINE")] = False
     pub.tick()
     assert queued_points(pub) == {"psu_V": None, "ng_on": None}
-    app.values[("psu", "ONLINE")] = "True"
-    app.values[("ng", "ONLINE")] = "True"
+    app.values[("psu", "ONLINE")] = True
+    app.values[("ng", "ONLINE")] = True
     pub.tick()
     assert queued_points(pub) == {"psu_V": 12.5, "ng_on": "1"}
 
 
 def test_offline_flag_is_ignored_in_dummy_mode(app, offline_pub):
     app.dummy = True
-    app.values[("psu", "ONLINE")] = "False"
+    app.values[("psu", "ONLINE")] = False
     offline_pub.tick()
     assert queued_points(offline_pub) == {"psu_V": 12.5, "ng_on": "1"}
 

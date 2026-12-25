@@ -160,6 +160,8 @@ class Instrument:
 
         # type, unit, limits, and choices of all parameters
         self.descriptions: dict[str, Parameter] = {}
+        # parameters with arrays that the App gets without a copy
+        self.shared_arrays: set[str] = set()
         # parameters with a value of the wrong type, to log this only once
         self._wrong_type = set()
 
@@ -242,6 +244,7 @@ class Instrument:
         maximum: float | None = None,
         choices: Iterable | None = None,
         restore: bool = False,
+        copy: bool = True,
     ) -> None:
         """Add a new parameter to the instrument.
 
@@ -279,6 +282,10 @@ class Instrument:
         restore
            If the App can set the last value again after a crash of the
            program. Don't use this for parameters that turn something on.
+        copy
+           If False, the App gets the memory of an array that was read, not a
+           copy. This is faster for large arrays, but the driver must then
+           create a new array for every read, and never change an old one.
         """
         if parameter in ["ONLINE", "IGNORE"]:
             logger.error(
@@ -312,6 +319,8 @@ class Instrument:
             logger.error(f"Parameter '{parameter}' in instrument {self.name}: {e}")
             description = Parameter()
         self.descriptions[parameter] = description
+        if not copy:
+            self.shared_arrays.add(parameter)
 
         if set_command is not None:
             if parameter in self.set_commands:
@@ -343,12 +352,6 @@ class Instrument:
             if parameter in self.dummy_returns:
                 logger.error(
                     f"Dummy return for parameter '{parameter}' already exists in instrument {self.name}."
-                )
-                return
-
-            if isinstance(dummy_return, str) and " " in dummy_return:
-                logger.error(
-                    f"Dummy return '{dummy_return}' for parameter '{parameter}' in instrument {self.name} should not include a whitespace. Not adding it."
                 )
                 return
 
@@ -456,8 +459,14 @@ class Instrument:
         """
         if value is None or parameter not in self.descriptions:
             return value
+        description = self.descriptions[parameter]
         try:
-            value = self.descriptions[parameter].convert(value)
+            if isinstance(value, str):
+                # e.g. the end of a line
+                value = value.strip()
+                if not value and description.type is None:
+                    raise ValueError("it is empty")
+            value = description.convert(value)
         except (ValueError, TypeError) as e:
             if parameter not in self._wrong_type:
                 logger.error(f"{self.name}: wrong value for {parameter}: {e}")

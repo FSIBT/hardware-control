@@ -8,6 +8,7 @@ from typing import Any
 import zmq
 from setproctitle import setproctitle
 
+from . import messages
 from .error_handling import safe_cleanup
 from .Instrument import Instrument
 from .zmq_helper import CONNECTION_CHECK_INTERVAL, adapter_step, check_adapter_online
@@ -85,7 +86,6 @@ class ZMQSingleInstrument:
             f"Setting up ZMQ publisher at {ipaddress}:{self.zmq_publisher_port}"
         )
 
-        self.zmq_topic_length = len(self.name) + 1
         self.zmq_subscriber = None
         self.app_publisher = ""
         self.poller = zmq.Poller()
@@ -164,8 +164,7 @@ class ZMQSingleInstrument:
         except zmq.ZMQError:
             subscriber.close()
             raise
-        # ZMQ matches prefixes: without the space "PSU" also gets messages for "PSU2"
-        subscriber.subscribe(f"{self.name} ")
+        subscriber.subscribe(messages.topic(self.name))
         if self.zmq_subscriber is not None:
             logger.warning(
                 f"'{self.name}': another app connected, no longer listening to the first one"

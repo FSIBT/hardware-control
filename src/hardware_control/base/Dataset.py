@@ -14,6 +14,8 @@ import numpy as np
 
 from PyQt6.QtCore import QObject, QTimer
 
+from .parameter import to_json
+
 if TYPE_CHECKING:
     import pandas as pd
 
@@ -301,8 +303,10 @@ class Dataset(QObject):
             length = len(self)
             while self.autosave_next_row < length:
                 # Write line
+                # without the spaces in a value, since they separate the columns
                 line = " ".join(
-                    [str(self.data[key][self.autosave_next_row]) for key in self.data]
+                    "".join(str(self.data[key][self.autosave_next_row]).split())
+                    for key in self.data
                 )
                 outfile.write(line + "\n")
 
@@ -335,7 +339,7 @@ class Dataset(QObject):
             filename = filename.with_suffix(".json")
 
         with replace_file(filename, encoding="utf-8") as outfile:
-            json.dump(self.data, outfile, ensure_ascii=False, indent=4)
+            json.dump(self.data, outfile, ensure_ascii=False, indent=4, default=to_json)
 
     def save_pickle(self, filename: Path) -> None:
         """Save data as a pickle file."""
@@ -407,7 +411,7 @@ class Dataset(QObject):
         """Virtual instruments are never offline."""
         if instrument in self.app.virtual_instruments:
             return False
-        return self.app.get_instrument_parameter(instrument, "ONLINE") == "False"
+        return self.app.get_instrument_parameter(instrument, "ONLINE") is False
 
     def get_columns(self, columns: list) -> dict:
         """Return a subset of columns. Columns that don't exist are left out.
@@ -460,9 +464,13 @@ class Dataset(QObject):
 
         df = pd.DataFrame.from_dict(data)
 
-        # convert from strings to numeric type
+        def is_scalar(value):
+            return not isinstance(value, np.ndarray | dict | list)
+
+        # what is not a number, e.g. text or an array, has no value here
         for key in df.columns:
-            df[key] = pd.to_numeric(df[key], errors="coerce")
+            column = df[key].where(df[key].map(is_scalar), None)
+            df[key] = pd.to_numeric(column, errors="coerce")
 
         if cleanup:
             df = df.dropna()

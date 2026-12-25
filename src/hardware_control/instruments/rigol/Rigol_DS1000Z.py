@@ -8,7 +8,6 @@ See class definition for details.
 """
 
 from functools import partial
-import json
 import logging
 
 import numpy as np
@@ -236,6 +235,8 @@ class Rigol_DS1000Z(Instrument):
                 f"CH{ch}_WAVEFORM",
                 read_command=partial(self._read_waveform, ch),
                 dummy_return=self._read_waveform_dummy,
+                type=np.ndarray,
+                copy=False,
             )
 
         self.add_command("SINGLE_TRIGGER", ":SING")
@@ -243,7 +244,7 @@ class Rigol_DS1000Z(Instrument):
         self.add_command("STOP", ":STOP")
 
     def _read_waveform(self, channel: int):
-        """Read the waveform from the scope"""
+        """Read the times and the voltages, with the shape (2, number of points)."""
 
         self.write(f"WAV:SOUR CHAN{channel}")  # Specify channel to read
         self.write("WAV:MODE NORM")  # Specify to read data displayed on screen
@@ -251,7 +252,7 @@ class Rigol_DS1000Z(Instrument):
         data = self.query("WAV:DATA?")  # Request data
 
         if data is None:
-            return "[[],[]]"
+            return np.empty((2, 0))
 
         # Split string into ASCII voltage values
         volts = data[11:].split(",")
@@ -263,19 +264,10 @@ class Rigol_DS1000Z(Instrument):
         xincr = float(self.query("WAV:XINC?"))
 
         # Get time values
-        t = list(xorigin + np.linspace(0, xincr * (len(volts) - 1), len(volts)))
+        t = xorigin + np.linspace(0, xincr * (len(volts) - 1), len(volts))
 
-        out = [t, volts]
-        return json.dumps(out)
+        return np.array([t, volts])
 
     def _read_waveform_dummy(self):
-        """Returns a dummy waveform.
-
-        Returns
-        -------
-        waveform : str
-            A string that contains a list of times and a list of random waveform values (between 0 and 10) embedded in another list.
-        """
-
-        dummy_return = str(np.random.uniform(0.0, 10.0, 10).tolist()).replace(" ", "")
-        return f"[[1,2,3,4,5,6,7,8,9,10],{dummy_return}]"
+        """Return random values between 0 and 10, in the same form as a real waveform."""
+        return np.array([np.arange(1.0, 11.0), np.random.uniform(0.0, 10.0, 10)])

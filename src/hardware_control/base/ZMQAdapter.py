@@ -5,6 +5,7 @@ from typing import Any
 import zmq
 from setproctitle import setthreadtitle
 
+from . import messages
 from .zmq_helper import adapter_step, check_adapter_online
 from .error_handling import safe_cleanup
 
@@ -40,31 +41,20 @@ class ZMQAdapter(threading.Thread):
         # subscribe to main app
         self.zmq_subscriber = context.socket(zmq.SUB)
         self.zmq_subscriber.connect(publisher)
-        # ZMQ matches prefixes: without the space "PSU" also gets messages for "PSU2"
-        self.zmq_subscriber.subscribe(f"{instrument.name} ")
-        # +1 for extra whitespace after topic name
-        self.zmq_topic_length = len(instrument.name) + 1
+        self.zmq_subscriber.subscribe(messages.topic(instrument.name))
 
-        # create our own publisher
-        self.zmq_publisher_address = "tcp://" + self.get_address(publisher)
+        # Create our own publisher. It is only for the App in this program, so that
+        # large arrays don't need to be copied.
+        self.zmq_publisher_address = f"inproc://instrument/{instrument.name}"
         self.zmq_publisher = context.socket(zmq.PUB)
         # time to deliver the last message, e.g. that the instrument is offline
         self.zmq_publisher.linger = 1000
-        self.zmq_publisher_port = self.zmq_publisher.bind_to_random_port(
-            self.zmq_publisher_address, min_port=4000, max_port=8000
-        )
+        self.zmq_publisher.bind(self.zmq_publisher_address)
 
         logger.info(
             f"Set up ZMQ adapter for '{self.name}'. "
-            f"listen to: {publisher} publishing at: {self.zmq_publisher_address}:{self.zmq_publisher_port}"
+            f"listen to: {publisher} publishing at: {self.zmq_publisher_address}"
         )
-
-    def get_address(self, ip_and_port: str) -> str:
-        """Parses the ip address from the zmq connection string."""
-        # strip 'tcp://'
-        ip_and_port = ip_and_port[6:]
-        ip, _ = ip_and_port.split(":")
-        return ip
 
     def run(self) -> None:
         """Run custom event loop.

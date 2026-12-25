@@ -9,7 +9,6 @@ Currently supports 2000, 5000, and 6000 Picoscopes.
 """
 
 from functools import partial, wraps
-import json
 import logging
 import numpy as np
 
@@ -191,6 +190,8 @@ class Picoscope(Instrument):
                 read_command=partial(self._read_waveform, channel),
                 set_command=None,
                 dummy_return=self._read_waveform_dummy,
+                type=np.ndarray,
+                copy=False,
             )
 
         self.add_command("SINGLE_TRIGGER", self._trigger)
@@ -353,21 +354,17 @@ class Picoscope(Instrument):
 
         Returns
         -------
-        t : list
-            List of the time stamps
-        volts : list
-            List of the function values in Volts
-
+        waveform : numpy.ndarray
+            The times and the voltages, with the shape (2, number of points)
         """
 
         try:
             data = self.ps.getDataV(channel)
-            volts = list(data)
+            volts = np.asarray(data)
 
             # Get time values
             t = np.linspace(0, self.ps.sampleInterval * self.ps.noSamples, len(volts))
             t = t - t[-1] * self.offset_position / self.timebase
-            t = list(t)
         except OSError as e:
             if "PICO_NO_SAMPLES_AVAILABLE" in e.args[0]:
                 logger.error(
@@ -389,16 +386,8 @@ class Picoscope(Instrument):
                 logger.error("Failed to read waveform data from scope", exc_info=True)
             return
 
-        return json.dumps([t, volts], separators=(",", ":"))
+        return np.array([t, volts])
 
     def _read_waveform_dummy(self):
-        """Returns a dummy waveform.
-
-        Returns
-        -------
-        waveform : str
-            A string that contains a list of times and a list of random waveform values (between 0 and 10) embedded in another list.
-        """
-
-        dummy_return = str(np.random.uniform(0.0, 10.0, 10).tolist()).replace(" ", "")
-        return f"[[1,2,3,4,5,6,7,8,9,10],{dummy_return}]"
+        """Return random values between 0 and 10, in the same form as a real waveform."""
+        return np.array([np.arange(1.0, 11.0), np.random.uniform(0.0, 10.0, 10)])

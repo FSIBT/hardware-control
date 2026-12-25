@@ -1,4 +1,3 @@
-import json
 import pyqtgraph as pg
 import numpy as np
 
@@ -13,6 +12,8 @@ from PyQt6.QtWidgets import (
 )
 
 import logging
+
+from ...base.parameter import to_array
 
 logger = logging.getLogger(__name__)
 
@@ -209,21 +210,25 @@ class TracePlotter(QGroupBox):
     def create_load_waveform_hook(self, channel):
         """Create a hook that returns trace info from instrument."""
 
-        def load_waveform_hook(trace_string):
-            return self.load_waveform(channel, trace_string)
+        def load_waveform_hook(trace):
+            return self.load_waveform(channel, trace)
 
         return load_waveform_hook
 
-    def load_waveform(self, channel, trace_string):
-        """Load waveform from the instrument and plot."""
-        if trace_string is None:
+    def load_waveform(self, channel, trace):
+        """Plot the times and voltages from the instrument.
+
+        This is an array with the shape (2, number of points). Lists, also as a
+        text in the JSON format, work too.
+        """
+        if trace is None:
             logger.warning(
                 f"Scope {self.instrument}: no trace data available for channel {channel}"
             )
             return
 
         # Load data
-        t, wave = json.loads(trace_string)
+        t, wave = to_array(trace)
         # Execute all loading hooks on data
         for function in self.loading_hooks:
             t, wave = function(self, channel, t, wave)
@@ -236,7 +241,7 @@ class TracePlotter(QGroupBox):
         elif self.auto_range_btn.isChecked():
             self.automate_resize(wave, channel)
 
-        return json.dumps([t, wave], separators=(",", ":"))
+        return np.array([t, wave])
 
     def user_resize(self):
         """Resize channel ranges accoridng to user inputs."""

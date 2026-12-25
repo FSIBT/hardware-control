@@ -21,7 +21,10 @@ from setproctitle import setproctitle
 import zmq
 
 from .Dataset import Dataset
+from . import messages
 from .Instrument import Instrument
+from .messages import Command, Get, MessageError, Set, Value
+from .parameter import Parameter, to_json
 from .ZMQAdapter import ZMQAdapter
 from .ZMQRemoteAdapter import ZMQRemoteAdapter
 from .hooks import call_hooks, call_hooks_traced, list_hook_names
@@ -148,6 +151,8 @@ class App(QApplication):
         self._online_states = {}
         # when the last message of every instrument arrived (monotonic time)
         self.last_messages: dict[str, float] = {}
+        # instruments with messages that we cannot read, to log this only once
+        self._unreadable: set[str] = set()
         # instruments that run in another program, by name
         self._remote_instruments = {}
         # remote instruments that never connected, so that we don't know their
@@ -174,8 +179,11 @@ class App(QApplication):
         self.zmq_context = zmq.Context()
         # don't wait for messages that nobody receives when closing the app
         self.zmq_context.linger = 0
-        # to talk to all the instruments
+        # to talk to all the instruments: the ones in this program are reached
+        # directly, so that large arrays don't need to be copied
         self.zmq_publisher = self.zmq_context.socket(zmq.PUB)
+        self.zmq_local_address = "inproc://app"
+        self.zmq_publisher.bind(self.zmq_local_address)
 
         port = self.zmq_publisher.bind_to_random_port(self.zmq_publisher_address)
         self.zmq_publisher_address = f"{self.zmq_publisher_address}:{port}"
@@ -316,7 +324,12 @@ class App(QApplication):
 
     @ensure_instrument_exists
     def register_parameters_and_commands(
-        self, instrument: str, read_parameters, set_parameters, commands
+        self,
+        instrument: str,
+        read_parameters,
+        set_parameters,
+        commands,
+        descriptions: dict[str, Parameter] | None = None,
     ) -> None:
         """Adds all parameter names to a data dictionary and sets default values.
 
@@ -328,6 +341,8 @@ class App(QApplication):
             "read_parameters": list(read_parameters),
             "set_parameters": list(set_parameters),
             "commands": list(commands),
+            # not a copy, since a driver can change its limits
+            "descriptions": {} if descriptions is None else descriptions,
         }
 
         for name in [*read_parameters, *set_parameters]:
@@ -346,8 +361,8 @@ class App(QApplication):
 
         # Offline until the instrument reports otherwise. This is not a change,
         # so no hooks are called.
-        self._data[instrument]["ONLINE"]["read_value"] = "False"
-        self._online_states[instrument] = "False"
+        self._data[instrument]["ONLINE"]["read_value"] = False
+        self._online_states[instrument] = False
 
     def set_remote_access(
         self,
@@ -451,7 +466,7 @@ class App(QApplication):
         parameter : str
             Parameter name
         value : Any
-            New value (will be converted to string after hooks)
+            New value
         """
         # Validate it's a virtual instrument
         if instrument not in self.virtual_instruments:
@@ -466,7 +481,7 @@ class App(QApplication):
 
         # Apply hooks
         post_read_hooks = self._data[instrument][parameter]["post_read_hooks"]
-        value = call_hooks(post_read_hooks, str(value))
+        value = call_hooks(post_read_hooks, value)
 
         if value is not None:
             # Update value
@@ -504,16 +519,14 @@ class App(QApplication):
             instrument,
             self.stop_threads_event,
             self.zmq_context,
-            publisher=self.zmq_publisher_address,
+            publisher=self.zmq_local_address,
         )
 
         # subscribe to the instrument
         # there might be an option to only use one subscriber and
         # subscribe to multiple publisher for now we create multiple subscribers
         subscriber = self.zmq_context.socket(zmq.SUB)
-        subscriber.connect(
-            f"tcp://{self.ipaddress}:{zmq_instrument.zmq_publisher_port}"
-        )
+        subscriber.connect(zmq_instrument.zmq_publisher_address)
         subscriber.subscribe("")
         self.zmq_subscribers[instrument.name] = subscriber
 
@@ -523,7 +536,7 @@ class App(QApplication):
 
         reads, sets, commands = zmq_instrument.instrument.list_parameters()
         self.register_parameters_and_commands(
-            zmq_instrument.name, reads, sets, commands
+            zmq_instrument.name, reads, sets, commands, instrument.descriptions
         )
 
         # register an ignore flag for the instrument
@@ -611,7 +624,7 @@ class App(QApplication):
         if not remote.connected:
             logger.warning(f"Lost the connection to remote instrument '{name}'")
             self.zmq_subscribers.pop(name, None)
-            self._handle_value(name, "ONLINE", "False")
+            self._handle_value(name, "ONLINE", False)
             return
 
         logger.info(f"Connected to remote instrument '{name}'")
@@ -674,21 +687,23 @@ class App(QApplication):
             # handle all messages in queue
             while True:
                 try:
-                    msg = sub.recv_string(flags=zmq.NOBLOCK)
+                    inst_name, parts = messages.receive(sub)
                 except zmq.ZMQError:
                     break
-                logger.debug(f"App got '{msg}' from '{name}'")
                 self.last_messages[name] = time.monotonic()
                 if name in self._remote_instruments:
                     self._remote_instruments[name].seen()
 
                 try:
-                    inst_name, parameter, value = msg.split()
-                except ValueError:
-                    logger.error(
-                        f"{msg.split()} has too few or too many values (expected 3)."
-                    )
+                    message = messages.decode(parts, Value)
+                except MessageError as e:
+                    if name not in self._unreadable:
+                        logger.error(f"Cannot read a message from '{name}': {e}")
+                        self._unreadable.add(name)
                     continue
+                self._unreadable.discard(name)
+                logger.debug("App got %s from '%s'", message, name)
+                parameter = message.parameter
 
                 if inst_name != name:
                     logger.error(
@@ -704,9 +719,9 @@ class App(QApplication):
                     logger.error(f"{parameter} not available for instrument {name}")
                     continue
 
-                self._handle_value(name, parameter, value)
+                self._handle_value(name, parameter, message.value)
 
-    def _handle_value(self, name: str, parameter: str, value: str) -> None:
+    def _handle_value(self, name: str, parameter: str, value: Any) -> None:
         """Store a value from an instrument: call the hooks, alarms and widgets."""
         if parameter == "ONLINE":
             # instruments repeat this value, only a change is news
@@ -736,8 +751,7 @@ class App(QApplication):
                 continue
             if instrument in self.virtual_instruments:
                 continue  # nothing to query, and they have no ONLINE parameter
-            online = self.get_instrument_parameter(instrument, "ONLINE")
-            if online is None or online == "False":
+            if not self.is_online(instrument):
                 continue
             if callable(parameter_or_function):
                 parameter_or_function()
@@ -779,8 +793,7 @@ class App(QApplication):
         if self.stop_threads_event.is_set():
             return
         for instrument, command, status in self.continuous_commands:
-            online = self.get_instrument_parameter(instrument, "ONLINE")
-            if online is None or online == "False" or status == False:
+            if not self.is_online(instrument) or not status:
                 continue
             self.call_instrument_command(instrument, command, priority)
 
@@ -891,7 +904,8 @@ class App(QApplication):
         parameter
            The name of the parameter
         value
-           The value to be set (needs to be able to be converted to a string)
+           The value to be set: a number, text, True, False, a list, a
+           dictionary or a numpy array
         priority
            The priority of the message. See: :func:`.base.zmq_helper.add_ZMQ_message_to_queue`
         skip_hooks
@@ -900,12 +914,20 @@ class App(QApplication):
         """
         self._send_set_request(instrument, parameter, value, priority, skip_hooks)
 
+    def get_parameter_description(self, instrument: str, parameter: str) -> Parameter:
+        """Return the type, unit, limits, and choices that the driver declares.
+
+        Everything is empty if they are not known.
+        """
+        capabilities = self._data.get(instrument, {}).get("__capabilities__", {})
+        return capabilities.get("descriptions", {}).get(parameter) or Parameter()
+
     def is_online(self, instrument: str) -> bool:
         """Return True if the instrument reported that it is online.
 
         Unlike the parameter ``ONLINE`` this does not depend on any hooks.
         """
-        return self._online_states.get(instrument) == "True"
+        return self._online_states.get(instrument) is True
 
     def _is_disconnected(self, instrument: str) -> bool:
         """Return True for a remote instrument whose program is not available."""
@@ -959,10 +981,15 @@ class App(QApplication):
         if value is None:
             logger.info(f"Hook blocked setting of parameter '{instrument}-{parameter}'")
             return "error", "No value to set"
+        try:
+            value = self.get_parameter_description(instrument, parameter).check(value)
+            messages.send(
+                self.zmq_publisher, instrument, Set(parameter, value, priority)
+            )
+        except (ValueError, TypeError) as e:
+            logger.error(f"'{instrument}-{parameter}' was not set: {e}")
+            return "error", str(e)
         self._data[instrument][parameter]["set_value"] = value
-        self.zmq_publisher.send_string(
-            f"{instrument} {priority} set {parameter} {value}"
-        )
         return "success", "Sent to instrument"
 
     @ensure_parameter_and_instrument_exists
@@ -984,7 +1011,7 @@ class App(QApplication):
         """
         if self.stop_threads_event.is_set() or self.zmq_publisher.closed:
             return
-        self.zmq_publisher.send_string(f"{instrument} {priority} get {parameter}")
+        messages.send(self.zmq_publisher, instrument, Get(parameter, priority))
 
     @ensure_parameter_and_instrument_exists
     def call_instrument_command(
@@ -1029,7 +1056,7 @@ class App(QApplication):
             value = str(command)
 
         if value:
-            self.zmq_publisher.send_string(f"{instrument} {priority} command {command}")
+            messages.send(self.zmq_publisher, instrument, Command(command, priority))
             return "success", "Sent to instrument"
         if hook is not None:
             return "error", f"Blocked by pre-call hook '{list_hook_names([hook])[0]}'"
@@ -1038,10 +1065,12 @@ class App(QApplication):
     @ensure_parameter_and_instrument_exists
     def get_instrument_parameter(
         self, instrument: str, parameter: str, return_set_value: bool = False
-    ) -> str | None:
+    ) -> Any:
         """Return the last value read back for the given instrument parameter.
 
-        This function does not communicate with the instrument.
+        This function does not communicate with the instrument. The value has the
+        type that the driver declares for the parameter, and is None as long as
+        nothing was read. ``ONLINE`` is True or False.
         """
         # Some parameters are boolean
         if parameter == "IGNORE":
@@ -1289,7 +1318,7 @@ class App(QApplication):
                 }
 
             # Send response
-            response_json = json.dumps(response, default=str)
+            response_json = json.dumps(response, default=to_json)
             self.zmq_ipc.send_string(response_json)
 
         except zmq.ZMQError:
@@ -1393,9 +1422,7 @@ class App(QApplication):
         """Return why a parameter cannot be set, or None if it can.
 
         This is only used for requests from other programs, which should get
-        an error instead of having the request silently dropped. Instrument
-        messages are whitespace separated, so a value with whitespace would
-        be ignored by the instrument thread.
+        an error instead of having the request silently dropped.
         """
         if instrument not in self._data:
             return f"Unknown instrument '{instrument}'"
@@ -1408,12 +1435,10 @@ class App(QApplication):
             if parameter in reads:
                 return f"'{parameter}' is read-only"
             return f"Unknown parameter '{parameter}' for instrument '{instrument}'"
-        if len(str(value).split()) != 1:
-            return f"Value '{value}' is empty or contains whitespace"
         if (
             not self.dummy
             and "ONLINE" in self._data[instrument]
-            and self.get_instrument_parameter(instrument, "ONLINE") == "False"
+            and not self.is_online(instrument)
         ):
             return f"Instrument '{instrument}' is offline"
         return None
@@ -1430,7 +1455,7 @@ class App(QApplication):
         if (
             not self.dummy
             and "ONLINE" in self._data[instrument]
-            and self.get_instrument_parameter(instrument, "ONLINE") == "False"
+            and not self.is_online(instrument)
         ):
             return f"Instrument '{instrument}' is offline"
         return None
@@ -1763,7 +1788,7 @@ class App(QApplication):
                     app_settings[instrument][parameter] = value
 
         with open(filename, "w") as file:
-            json.dump(app_settings, file)
+            json.dump(app_settings, file, default=to_json)
             logger.info(f"Saved all settings to file '{filename}'")
 
     @ensure_instrument_exists
@@ -1845,7 +1870,7 @@ class App(QApplication):
         load_settings = self.load_settings_hook(instrument, filename, skip_hooks=False)
 
         def load_settings_when_online(value):
-            return load_settings(value) if str(value) == "True" else value
+            return load_settings(value) if value is True else value
 
         self.add_hook(
             instrument, "ONLINE", "post_read_hooks", load_settings_when_online

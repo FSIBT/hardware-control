@@ -527,8 +527,8 @@ Each entry in a ``set_parameters`` response has a ``status``:
 * ``deferred``: a hook, e.g. a ramp, will set the value later.
 * ``skipped``: the App is running in dummy mode and nothing was set.
 * ``error``: nothing was set and ``error`` gives the reason, e.g. an unknown
-  or read-only parameter, an offline instrument, a value that contains
-  whitespace, or a pre-set hook that rejected the value.
+  or read-only parameter, an offline instrument, a value that is not possible
+  for this parameter, or a pre-set hook that rejected the value.
 
 ``hc-query`` exits with 1 if any entry has the status ``error``, also with
 ``hc-query config``.

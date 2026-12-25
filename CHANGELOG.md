@@ -25,8 +25,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   "FALSE"
 - Rigol DS1000Z: the `TRIGGER_EDGE` for both edges is "BOTH"; the old "RFALI"
   was a typing error that the scope does not know
+- The App and the instruments exchange values with their type instead of text.
+  `App.get_instrument_parameter()`, hooks, and Datasets get numbers, `True`,
+  and `False`. `ONLINE` is `True` or `False`, also in hooks, and values of
+  virtual instruments are no longer converted to text
+- Programs with version 4 and 5 cannot talk to each other: update all
+  computers with remote instruments at the same time. A message from version 4
+  is reported in the log
+- `CH<X>_WAVEFORM` of the oscilloscopes is a numpy array and not text
+- The new dependency `msgspec`
 
 ### Added
+- Parameters can be numpy arrays, lists, dictionaries, and text with spaces.
+  Large arrays are not copied between a driver and the App if the parameter is
+  added with `copy=False`
+- `App.get_parameter_description()` returns the type, unit, limits, and choices
+  of a parameter
 - `Instrument.add_parameter()` has the new options `type`, `unit`, `minimum`,
   `maximum`, `choices`, and `restore`. Values are converted to the type, and a
   value that is not allowed is rejected with an error in the log before
@@ -37,6 +51,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - All drivers have types, units, and, where known, limits and choices for their
   parameters. Upper and lower case do not matter for choices
 - Simulated values for the drivers that had none
+
+### Changed
+- A value that the driver does not allow is already rejected in the App, so that
+  other programs get an error as the reply
+- On/off buttons and indicators understand all forms of on and off, e.g. "ON"
+  and 1, and show an unclear value as unknown. A click on a button that shows
+  unknown turns off
 
 ### Fixed
 - Outputs of the Keysight 36300, Keysight 33500B, TDKL GenH, and TPI were

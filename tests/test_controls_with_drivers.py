@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 
+import numpy as np
 import pytest
 
 import hardware_control.gui.controls as controls_package
@@ -150,7 +151,8 @@ def test_optional_widgets_are_hidden_and_not_updated(app):
     scope = Oscilloscope(app, name, [1], ["V"], instrument_type="rigol")
     # the plot also works with a single channel
     scope.disp.user_range_btn.setChecked(True)
-    assert scope.disp.load_waveform(1, "[[0, 1], [2, 3]]") == "[[0,1],[2,3]]"
+    for trace in ("[[0, 1], [2, 3]]", np.array([[0, 1], [2, 3]])):
+        assert scope.disp.load_waveform(1, trace).tolist() == [[0, 1], [2, 3]]
     channel = scope.channel_widgets[0]
     assert not channel.impedance._visible and channel.BW_lim._visible
     updated = {p for n, p in app.request_updates if n == name}
@@ -173,7 +175,7 @@ def test_two_channels_need_an_instrument_with_two_channels(app):
 def test_parameters_that_can_only_be_set_are_not_read(app, monkeypatch):
     app._data["W"] = {}
     app.register_parameters_and_commands("W", ["ONLINE", "R"], ["W"], [])
-    app._data["W"]["ONLINE"]["read_value"] = "True"
+    app._online_states["W"] = True
     requests = []
     monkeypatch.setattr(app, "request_updates", {("W", "R"), ("W", "W")})
     monkeypatch.setattr(

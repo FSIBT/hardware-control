@@ -7,6 +7,7 @@ import time
 
 import pytest
 
+from hardware_control.base.messages import Command
 from hardware_control.base.remote_access import (
     AccessMode,
     format_duration,
@@ -253,7 +254,7 @@ def test_commands_need_full_access(app):
 def test_call_command(app):
     app.remote_access.configure("full")
     assert call(app)["data"][0]["status"] == "success"
-    assert app.zmq_publisher.messages == ["PSU 1 command ON"]
+    assert app.zmq_publisher.messages == [("PSU", Command("ON"))]
 
 
 @pytest.mark.parametrize(
@@ -274,7 +275,7 @@ def test_call_command_rejected(app, kwargs, reason):
 
 def test_call_command_offline(app):
     app.remote_access.configure("full")
-    app._data["PSU"]["ONLINE"]["read_value"] = "False"
+    app._online_states["PSU"] = False
     assert "offline" in call(app)["data"][0]["error"]
 
 
@@ -290,4 +291,4 @@ def test_call_command_blocked_by_hook(app):
 
 def test_public_call_is_unchanged(app):
     assert app.call_instrument_command("PSU", "ON") is None
-    assert app.zmq_publisher.messages == ["PSU 1 command ON"]
+    assert app.zmq_publisher.messages == [("PSU", Command("ON"))]

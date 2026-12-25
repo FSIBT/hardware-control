@@ -5,7 +5,6 @@
 """
 
 from functools import partial
-import json
 import logging
 import numpy as np
 
@@ -231,6 +230,8 @@ class Keysight_4000X(Instrument):
                 f"CH{channel}_WAVEFORM",
                 read_command=partial(self._read_waveform, channel),
                 dummy_return=self._read_waveform_dummy,
+                type=np.ndarray,
+                copy=False,
             )
 
             self.add_parameter(
@@ -278,13 +279,13 @@ class Keysight_4000X(Instrument):
 
         Returns
         -------
-        waveform : str
-            A string that contains a list of times and a list of waveform values embedded in another list.
+        waveform : numpy.ndarray
+            The times and the voltages, with the shape (2, number of points)
         """
 
         channel_active = self.query(f"CHAN{channel}:DISP?")
         if not channel_active:
-            return "[[],[]]"
+            return np.empty((2, 0))
 
         # switch to correct channel and request ASCII output
         self.write(f":WAV:SOUR CHAN{channel}")
@@ -302,8 +303,8 @@ class Keysight_4000X(Instrument):
         x_incr = self.query(":WAV:XINC?")
 
         if None in [x_orig, x_ref, x_incr]:
-            logger.info(f"Did not receive trace from {self.instrumemt_name}.")
-            return "[[],[]]"
+            logger.info(f"Did not receive trace from {self.name}.")
+            return np.empty((2, 0))
 
         try:
             # Convert X Origin
@@ -311,11 +312,9 @@ class Keysight_4000X(Instrument):
             x_ref = float(x_ref)
             x_incr = float(x_incr)
         except (ValueError, TypeError):
-            logger.error(
-                f"Received bad origin from {self.instrument_name}.", exc_info=True
-            )
+            logger.error(f"Received bad origin from {self.name}.", exc_info=True)
 
-            return "[[],[]]"
+            return np.empty((2, 0))
 
         try:
             # Trim block header from packet & remove newline character from end
@@ -326,26 +325,12 @@ class Keysight_4000X(Instrument):
             # Calculate time values
             t = np.linspace(start=0, stop=len(fmt), num=len(fmt), endpoint=False)
             t = (t - x_ref) * x_incr + x_orig
-            t = t.tolist()
         except Exception:
             logger.error("Failed to calculate V & t.", exc_info=True)
-            return "[[],[]]"
+            return np.empty((2, 0))
 
-        if " " in t:
-            t = t.replace(" ", "")
-        if " " in fmt:
-            fmt = fmt.replace(" ", "")
-        out = json.dumps([t, fmt])
-        return out
+        return np.array([t, fmt])
 
     def _read_waveform_dummy(self):
-        """Returns a dummy waveform.
-
-        Returns
-        -------
-        waveform : str
-            A string that contains a list of times and a list of random waveform values (between 0 and 10) embedded in another list.
-        """
-
-        dummy_return = str(np.random.uniform(0.0, 10.0, 10).tolist()).replace(" ", "")
-        return f"[[1,2,3,4,5,6,7,8,9,10],{dummy_return}]"
+        """Return random values between 0 and 10, in the same form as a real waveform."""
+        return np.array([np.arange(1.0, 11.0), np.random.uniform(0.0, 10.0, 10)])

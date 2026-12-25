@@ -110,6 +110,13 @@ def to_dict(value: Any) -> dict:
     return value
 
 
+def to_json(value: Any) -> Any:
+    """Convert values that JSON does not know, for the ``default`` of ``json.dumps``."""
+    if isinstance(value, np.ndarray | np.generic):
+        return value.tolist()
+    return str(value)
+
+
 CONVERTERS = {
     float: lambda value: float(to_number(value)),
     int: to_int,
@@ -197,6 +204,8 @@ class Parameter:
         ValueError
             If the value cannot be converted, or is not allowed
         """
+        if self.type is not str and isinstance(value, str) and not value.strip():
+            raise ValueError("the value is empty")
         if self.type is float or (self.type is None and self.has_limits()):
             value = to_number(value)
             if math.isnan(value):

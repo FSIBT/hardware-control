@@ -4,6 +4,7 @@ import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+import numpy as np
 import pytest
 from PyQt6.QtCore import Qt
 from PyQt6.QtTest import QTest
@@ -16,9 +17,13 @@ from hardware_control.gui.widgets import (
     HCComboBox,
     HCDoubleSpinBox,
     HCDoubleSpinComboBox,
+    HCFixedLabel,
+    HCLabel,
     HCOnOffButton,
+    HCOnOffIndicator,
     HCSpinBox,
 )
+from hardware_control.gui.widgets.hc_widgets import is_same
 from hardware_control.instruments.keysight import Keysight_4000X
 
 
@@ -150,7 +155,7 @@ def test_double_spin_box_step_is_sent_when_finished(app):
     QTest.keyClick(w, Qt.Key.Key_Down)
     assert app.sent == []
     enter(w)
-    assert app.sent == [("P", "-1.50")]
+    assert app.sent == [("P", -1.5)]
 
 
 class TestUnits:
@@ -207,6 +212,13 @@ class TestOnOffButton:
             ("True", False),
             ("TRUE", False),
             ("False", True),
+            (True, False),
+            (False, True),
+            ("ON", False),
+            (0, True),
+            # it is not clear what this means
+            ("?", False),
+            (5.0, False),
         ],
     )
     def test_click(self, state, sent):
@@ -226,6 +238,82 @@ class TestOnOffButton:
         for _ in range(3):
             w.click()
         assert [v for _, v in app.sent] == [False, True, False]
+
+
+@pytest.mark.parametrize(
+    "value, text",
+    [(True, "On"), ("ON", "On"), (1, "On"), (False, "Off"), ("0", "Off")]
+    + [("?", "unknown"), ({"a": 1}, "unknown")],
+)
+def test_on_and_off_are_displayed(value, text):
+    app = FakeApp({"P": value})
+    for widget in (
+        HCOnOffButton(app, "i", "P"),
+        HCOnOffIndicator(app, "i", "P", show_text=True),
+    ):
+        widget.hc_update()
+        assert widget.text().strip().casefold() == text.casefold()
+
+
+@pytest.mark.parametrize(
+    "value, option, same",
+    [
+        ("SINE", "Sine", True),
+        (5, "5", True),
+        (5.0, "5", True),
+        ("+5.0E+00", 5, True),
+        (True, "ON", True),
+        (True, "True", True),
+        (True, "OFF", False),
+        (False, "OFF", True),
+        (False, "", False),
+        (True, "Sine", False),
+        ("a", "b", False),
+        (5, "a", False),
+        ({"a": 1}, "a", False),
+        (np.arange(3), "a", False),
+    ],
+)
+def test_is_same(value, option, same):
+    assert is_same(value, option) is same
+
+
+def test_combo_box_with_other_types():
+    app = FakeApp({"P": 2.0, "Q": True, "R": 20e6, "S": "?"})
+    number = HCComboBox(app, "i", "P", "P", ["1", "2"])
+    switch = HCComboBox(app, "i", "Q", "Q", ["OFF", "ON"])
+    table = HCComboBox(
+        app,
+        "i",
+        "R",
+        "R",
+        ["Off", "20 MHz"],
+        lookuptable={"Off": 0, "20 MHz": 20000000},
+    )
+    unknown = HCComboBox(app, "i", "S", "S", ["a", "b"])
+    for w in (number, switch, table, unknown):
+        w.hc_update()
+    texts = [w.currentText() for w in (number, switch, table, unknown)]
+    assert texts == ["2", "ON", "20 MHz", "a"]
+
+
+@pytest.mark.parametrize(
+    "value, unit, text",
+    [
+        (0.5, "V", "500.0 mV"),
+        (3, "", "3"),
+        (True, "V", "True V"),
+        ([1, 2], "V", "[1, 2] V"),
+        (True, "", "True"),
+    ],
+)
+def test_labels_accept_all_types(value, unit, text):
+    app = FakeApp({"P": value})
+    label = HCLabel(app, "i", "P", "P", unit)
+    fixed = HCFixedLabel(app, "i", "P", unit=unit)
+    for w in (label, fixed):
+        w.hc_update()
+        assert w.text().strip() == text
 
 
 @pytest.mark.parametrize(
@@ -253,7 +341,7 @@ def test_digital_input_display(value, expected):
 
 
 @pytest.mark.parametrize(
-    "method, value", [("enable_all", "True"), ("disable_all", "False")]
+    "method, value", [("enable_all", True), ("disable_all", False)]
 )
 def test_all_channels_are_switched_even_if_one_fails(app, method, value):
     w = MultiPowerSupply(app, "psu", [1, 2, 3], enable_power_buttons="both")

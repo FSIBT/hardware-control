@@ -27,6 +27,7 @@ dependencies = [
     "certifi",  # CA bundle for the web monitor client on Pythons without one
     "docopt-ng",
     "matplotlib",
+    "msgspec >= 0.20",
     "nidaqmx >= 0.6.4",
     "numpy",
     "pandas",

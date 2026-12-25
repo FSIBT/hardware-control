@@ -7,7 +7,9 @@ import time
 import pytest
 import zmq
 
+from hardware_control.base import messages
 from hardware_control.base.Instrument import Instrument
+from hardware_control.base.messages import Set, Value
 from hardware_control.base.ZMQRemoteAdapter import ZMQRemoteAdapter, ZMQSingleInstrument
 from hardware_control.remote import HardwareControlClient
 
@@ -60,6 +62,9 @@ class FakeApp:
             name, address, context, f"tcp://127.0.0.1:{port}"
         )
 
+    def send(self, name, message):
+        messages.send(self.publisher, name, message)
+
     def connect(self):
         assert wait_for(lambda: self.remote.check() or self.remote.connected)
         time.sleep(0.3)
@@ -80,29 +85,30 @@ def test_remote_instrument(context, remote):
     app = FakeApp(context, address).connect()
     assert app.remote.parameters == (["ONLINE"], ["V"], [])
     # the online state arrives without waiting for the next connection check
-    assert app.remote.subscriber.recv_string(zmq.NOBLOCK) == "PSU ONLINE True"
-    app.publisher.send_string("PSU 1 set V 5")
-    app.publisher.send_string("PSU2 1 set V 6")
+    name, parts = messages.receive(app.remote.subscriber)
+    assert (name, messages.decode(parts)) == ("PSU", Value("ONLINE", True))
+    app.send("PSU", Set("V", 5))
+    app.send("PSU2", Set("V", 6))
     assert wait_for(lambda: driver.calls)
     app.remote.join()
     thread.join(timeout=5)
     assert not thread.is_alive()
-    assert driver.calls == ["5"]
+    assert driver.calls == [5]
     assert driver.closed
 
 
 def test_app_can_connect_again_after_a_crash(context, remote):
     driver, address, thread = remote
     first = FakeApp(context, address).connect()
-    first.publisher.send_string("PSU 1 set V 1")
-    assert wait_for(lambda: driver.calls == ["1"])
+    first.send("PSU", Set("V", 1))
+    assert wait_for(lambda: driver.calls == [1])
     # the first one did not send STOP
     second = FakeApp(context, address).connect()
-    second.publisher.send_string("PSU 1 set V 2")
-    assert wait_for(lambda: driver.calls == ["1", "2"])
-    first.publisher.send_string("PSU 1 set V 3")
+    second.send("PSU", Set("V", 2))
+    assert wait_for(lambda: driver.calls == [1, 2])
+    first.send("PSU", Set("V", 3))
     time.sleep(0.3)
-    assert driver.calls == ["1", "2"]
+    assert driver.calls == [1, 2]
     second.remote.join()
     thread.join(timeout=5)
     assert not thread.is_alive()
@@ -135,17 +141,17 @@ def test_slow_program_loses_the_connection_and_comes_back(context, remote, monke
     app = FakeApp(context, address).connect()
     slow = threading.Event()
     driver.add_parameter("SLOW", set_command=lambda value: slow.wait(10))
-    app.publisher.send_string("PSU 1 set SLOW 1")
-    app.publisher.send_string("PSU 1 set V 7")
+    app.send("PSU", Set("SLOW", 1))
+    app.send("PSU", Set("V", 7))
     assert wait_for(app.remote.check)
     assert not app.remote.connected
     slow.set()
     app.connect()
     assert "SLOW" in app.remote.parameters[1]
     # the same app connected again, so its requests are not dropped
-    assert wait_for(lambda: driver.calls == ["7"])
-    app.publisher.send_string("PSU 1 set V 8")
-    assert wait_for(lambda: driver.calls == ["7", "8"])
+    assert wait_for(lambda: driver.calls == [7])
+    app.send("PSU", Set("V", 8))
+    assert wait_for(lambda: driver.calls == [7, 8])
     app.remote.join()
     thread.join(timeout=5)
     assert not thread.is_alive()

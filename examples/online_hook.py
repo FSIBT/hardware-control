@@ -162,14 +162,14 @@ class Demo(hc.HCMainWindow):
         online status is updated during connection attempts.
 
         Args:
-            online_status: String "True" or "False"
+            online_status: True or False
 
         Returns:
             The online_status unchanged (required for hooks)
         """
         timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
 
-        if online_status == "True":
+        if online_status:
             # Instrument just came online
             self.connection_count += 1
             self.last_online_time = timestamp
@@ -185,7 +185,7 @@ class Demo(hc.HCMainWindow):
 
             logger.info(f"Instrument came online at {timestamp}")
 
-        elif online_status == "False":
+        else:
             # Instrument went offline
             self.last_offline_time = timestamp
 

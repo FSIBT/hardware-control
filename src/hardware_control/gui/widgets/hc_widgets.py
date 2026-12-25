@@ -34,9 +34,8 @@ from PyQt6.QtGui import (
 )
 from PyQt6 import QtCore
 
-from rich import print
-
 from ...base.hooks import call_hooks
+from ...base.parameter import to_bool
 from .digit_steps import DigitStepMixin, pad_number, step_text, strip_padding
 
 
@@ -60,12 +59,37 @@ def icon_filename(name: str):
         return str(p)
 
 
+def is_on(value: Any) -> bool | None:
+    """Return True or False, or None if it is not clear what the value means."""
+    try:
+        return to_bool(value)
+    except ValueError:
+        return None
+
+
+def is_same(value: Any, option: Any) -> bool:
+    """Compare a value with an option of a widget, where the type does not matter.
+
+    For example, True is the same as "ON", 5.0 as "5", and "sine" as "SINE".
+    """
+    if isinstance(value, bool):
+        return is_on(option) is value
+    if str(value).casefold() == str(option).casefold():
+        return True
+    try:
+        return float(value) == float(option)
+    except (ValueError, TypeError):
+        return False
+
+
 def convert_prefix(value: str, decimals: int = 3) -> list[str]:
     """Handle units prefix conversions."""
     try:
+        if isinstance(value, bool):
+            return [str(value), ""]
         value = float(value)
-    except ValueError:
-        return [value, ""]
+    except (TypeError, ValueError):
+        return [str(value), ""]
     if abs(value) < 1e-9:
         return [f"{round(value * 1e12, decimals)}", "p"]
     if abs(value) < 1e-6:
@@ -407,7 +431,7 @@ class HCLineEdit(HCMixin, DigitStepMixin, QLineEdit):
         self.app.set_instrument_parameter(self.instrument, self.parameter, value)
 
     def widget_update(self, value) -> None:
-        self.setText(value)
+        self.setText(str(value))
 
 
 class UserEditMixin(DigitStepMixin):
@@ -517,7 +541,8 @@ class HCDoubleSpinBox(HCMixin, UserEditMixin, QDoubleSpinBox):
     def value_change(self) -> None:
         if not self.take_edit():
             return
-        value = f"{self.value():.{self.decimals()}f}"
+        # without the digits after the ones that are displayed
+        value = float(f"{self.value():.{self.decimals()}f}")
         self.app.set_instrument_parameter(self.instrument, self.parameter, value)
 
     def widget_update(self, value) -> None:
@@ -626,28 +651,25 @@ class HCOnOffButton(HCMixin, QPushButton):
         if self.show_text:
             self.setText(self.text_unknown)
 
-    def is_true(self, value: bool | str) -> bool:
-        """Handle multiple versions (of different data type and case) of the option 'True'."""
-        if isinstance(value, bool):
-            return value
-        if isinstance(value, str):
-            if value in ["True", "TRUE"]:
-                return True
-        return False
-
     def set_btn_state(self, value):
         """Change the icon and/or text display."""
+        state = is_on(value)
         if self.show_icon:
-            if self.is_true(value):
-                self.setIcon(self.icon_checked)
-            elif not self.is_true(value):
-                self.setIcon(self.icon_unchecked)
-
+            self.setIcon(
+                self.icon_unknown
+                if state is None
+                else self.icon_checked
+                if state
+                else self.icon_unchecked
+            )
         if self.show_text:
-            if self.is_true(value):
-                self.setText(self.text_checked)
-            elif not self.is_true(value):
-                self.setText(self.text_unchecked)
+            self.setText(
+                self.text_unknown
+                if state is None
+                else self.text_checked
+                if state
+                else self.text_unchecked
+            )
 
     def value_change(self) -> None:
         """Change value to opposite of current value.
@@ -664,13 +686,14 @@ class HCOnOffButton(HCMixin, QPushButton):
                 value = self.app.get_instrument_parameter(
                     self.instrument, self.parameter, return_set_value=True
                 )
-        if value in (None, "None"):
+        state = is_on(value)
+        if state is None:
             logger.warning(
                 f"The state of '{self.instrument}:{self.parameter}' is not known, turning it off"
             )
             new_value = False
         else:
-            new_value = not self.is_true(value)
+            new_value = not state
         self.app.set_instrument_parameter(self.instrument, self.parameter, new_value)
         if self.show_set_text:
             self.set_btn_state(new_value)
@@ -740,7 +763,7 @@ class HCOnOffIndicator(HCMixin, QLabel):
         if self.show_icon:
             self.setPixmap(self.icon_unknown)
         if self.show_text:
-            self.setText("unkown")
+            self.setText("unknown")
 
         self.setMouseTracking(True)
         self.setToolTip(tooltip)
@@ -752,28 +775,25 @@ class HCOnOffIndicator(HCMixin, QLabel):
             return QtCore.QSize(10, 20)
         return super().sizeHint()
 
-    def is_true(self, value: bool | str) -> bool:
-        """Handle multiple versions (of different data type and case) of the option 'True'."""
-        if isinstance(value, bool):
-            return value
-        if isinstance(value, str):
-            if value in ["True", "TRUE"]:
-                return True
-        return False
-
     def set_state(self, value):
         """Change the icon and/or text display."""
+        state = is_on(value)
         if self.show_icon:
-            if value == "True":
-                self.setPixmap(self.icon_checked)
-            elif value == "False":
-                self.setPixmap(self.icon_unchecked)
-
+            self.setPixmap(
+                self.icon_unknown
+                if state is None
+                else self.icon_checked
+                if state
+                else self.icon_unchecked
+            )
         if self.show_text:
-            if value == "True":
-                self.setText(self.text_checked)
-            elif value == "False":
-                self.setText(self.text_unchecked)
+            self.setText(
+                "unknown"
+                if state is None
+                else self.text_checked
+                if state
+                else self.text_unchecked
+            )
 
     def widget_update(self, value):
         self.set_state(value)
@@ -836,34 +856,21 @@ class HCComboBox(HCMixin, QComboBox):
 
     def widget_update(self, value) -> None:
         if self.lookuptable:
-            ret = self.inverse_lookuptable.get(value)
-            if ret is None:
-                print(
-                    f"[red]Error[/] Cannot find reverse lookup for {self.instrument} and value {value}"
-                )
-            else:
-                value = ret
-        for i in self.items:
-            if value.casefold() == i.casefold():
-                self.setCurrentText(i)
-                break
-        else:
-            # try float values
-            try:
-                float(value)
-            except (ValueError, TypeError):
-                logger.error(
-                    f"HCComboBox for '{self.parameter}': could not find '{value}' in item list and cannot test for float number."
-                )
-                return
-            for i in self.items:
-                if float(value) == float(i):
-                    self.setCurrentText(i)
+            for item, sent in self.lookuptable.items():
+                if is_same(value, sent):
+                    value = item
                     break
             else:
                 logger.error(
-                    f"HCComboBox for '{self.parameter}': could not find '{value}' in item list."
+                    f"HCComboBox for '{self.parameter}': could not find '{value}' in the lookup table."
                 )
+        for item in self.items:
+            if is_same(value, item):
+                self.setCurrentText(item)
+                return
+        logger.error(
+            f"HCComboBox for '{self.parameter}': could not find '{value}' in item list."
+        )
 
 
 class _UnitSpinBox(UserEditMixin, QDoubleSpinBox):
@@ -1065,4 +1072,4 @@ class HCFixedLabel(HCMixin, QLabel):
                     text = f"{float(text):.3g} {self.unit}"
                 except (TypeError, ValueError):
                     text = f"{text} {self.unit}"
-        super().setText(text)
+        super().setText(str(text))

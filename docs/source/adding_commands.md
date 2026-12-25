@@ -82,8 +82,8 @@ class Demo(hc.HCMainWindow):
 
     def on_instrument_online(self, online_status):
         """Called whenever the online status changes."""
-        # online_status is "True" or "False" (as string)
-        if online_status == "True":
+        # online_status is True or False
+        if online_status:
             print("Power supply is now online!")
             # You could send initialization commands here
             # Or update GUI elements
@@ -99,7 +99,7 @@ class Demo(hc.HCMainWindow):
 **Important Notes:**
 
 - The `ONLINE` parameter is updated automatically by the framework during connection attempts
-- Your hook function receives the online status as a string: `"True"` or `"False"`
+- Your hook function receives the online status, `True` or `False`
 - **Always return the value** from your hook to allow the framework to continue processing
 - The hook is called every time the parameter is read, which happens during connection checks
 - For one-time initialization, you may want to track whether you've already initialized:
@@ -112,7 +112,7 @@ def __init__(self, dummy):
 
 def on_instrument_online(self, online_status):
     """Only run initialization once when first coming online."""
-    if online_status == "True" and not self.initialized:
+    if online_status and not self.initialized:
         print("First time online - running initialization")
         # Send initialization commands
         self.app.set_instrument_parameter("ps1", "VOLTAGE", 5.0)

@@ -271,7 +271,7 @@ calculated in your program and published through a virtual instrument:
 
    def update_derived():
        try:
-           mw_on = self.app.get_instrument_parameter("mw", "ON") == "True"
+           mw_on = self.app.get_instrument_parameter("mw", "ON")
            hv = float(self.app.get_instrument_parameter("psu", "VOLTAGE")) / 1000
            pressure = float(self.app.get_instrument_parameter("gauge", "PRESSURE")) * 1000
        except (TypeError, ValueError):

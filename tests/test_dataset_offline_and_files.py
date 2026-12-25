@@ -20,7 +20,7 @@ class FakeApp:
         self.birth_time = datetime.datetime.now(datetime.UTC)
         self.values = {
             ("psu", "V"): "5.0",
-            ("psu", "ONLINE"): "True",
+            ("psu", "ONLINE"): True,
             ("weather", "T"): "20",
         }
 
@@ -37,10 +37,10 @@ def ds():
 
 def test_offline_values_are_not_recorded(ds):
     ds.update_data()
-    ds.app.values["psu", "ONLINE"] = "False"  # the App keeps the last value
+    ds.app.values["psu", "ONLINE"] = False  # the App keeps the last value
     ds.update_data()
     assert ds.data["psu:V"] == ["5.0", None]
-    assert ds.data["psu:ONLINE"] == ["True", "False"]
+    assert ds.data["psu:ONLINE"] == [True, False]
     assert ds.data["weather:T"] == ["20", "20"]
     df = ds.to_pandas(["time:time", "psu:V"])
     assert list(df["psu:V"]) == [5.0]
@@ -54,6 +54,30 @@ def test_columns_added_later_have_the_same_length(ds):
     ds.update_data()
     assert ds.data["weather:T"] == [None, None, "20"]
     assert len(ds.to_pandas(cleanup=False)) == 3
+
+
+def test_all_types_can_be_saved_and_plotted(ds, tmp_path):
+    ds.instruments = [("psu", p, 1) for p in ("ONLINE", "TRACE", "TEXT", "STATUS")]
+    trace = np.arange(6.0).reshape(2, 3)
+    ds.app.values |= {
+        ("psu", "TRACE"): trace,
+        ("psu", "TEXT"): "two words",
+        ("psu", "STATUS"): {"OVP": False},
+    }
+    ds.update_data()
+    ds.app.values["psu", "ONLINE"] = False
+    ds.update_data()
+    for file_format in ("json", "pickle", "npy", "txt"):
+        ds.save(tmp_path / f"data.{file_format}", file_format)
+    data = json.loads((tmp_path / "data.json").read_text())
+    assert data["psu:TRACE"] == [trace.tolist(), None]
+    assert data["psu:TEXT"] == ["two words", None]
+    lines = (tmp_path / "data.txt").read_text().splitlines()
+    assert [len(line.split()) for line in lines[-2:]] == [5, 5]
+    df = ds.to_pandas(cleanup=False)
+    assert list(df["psu:ONLINE"]) == [1, 0]
+    assert df["psu:TRACE"].isna().all()
+    assert df["psu:TEXT"].isna().all() and df["psu:STATUS"].isna().all()
 
 
 def test_get_columns_without_data(ds, caplog):

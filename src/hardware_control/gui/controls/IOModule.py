@@ -327,7 +327,7 @@ class DigitalInputChannel(QGroupBox):
                 self.instrument_name, f"CH{self.channel}_DIGITAL"
             )
 
-            # Update label; the value is a text, e.g. "False"
+            # Update label; the value is True or False, or a text, e.g. "HIGH"
             text = str(truth_val).strip().casefold()
             if text == "none":  # nothing read yet
                 self.measurement_label.setPixmap(self.na_indicator)

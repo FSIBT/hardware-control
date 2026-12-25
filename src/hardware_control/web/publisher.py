@@ -657,7 +657,7 @@ class WebPublisher(QObject):
         if app.dummy or instrument in app.virtual_instruments:
             return False
         try:
-            return app.get_instrument_parameter(instrument, "ONLINE") == "False"
+            return app.get_instrument_parameter(instrument, "ONLINE") is False
         except Exception as e:
             logger.debug(f"cannot read {instrument}:ONLINE: {e}")
             return False

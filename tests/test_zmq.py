@@ -1,228 +1,125 @@
-"""Test ZMQ related functions"""
+"""Tests for the queues of an adapter and how it handles a message."""
 
+import numpy as np
+import pytest
+
+from hardware_control.base.messages import Command, Get, Set, Value, decode, topic
 from hardware_control.base.zmq_helper import (
     add_ZMQ_message_to_queue,
     handle_ZMQ_message_from_app,
 )
 
 
-class ZMQ_publisher:
-    """A mock class for a zmq publisher that saves the zmq message in the adapter."""
-
-    def __init__(self, adapter: "Adapter") -> None:
-        self.adapter = adapter
-
-    def send_string(self, msg: str) -> None:
-        self.adapter.message = msg
-
-
 class Instrument:
-    """A mock class for an instrument."""
+    """Records what it is asked to do."""
 
-    def __init__(self, adapter: "Adapter") -> None:
-        self.adapter = adapter
-        self.name = "test_instrument"
-        self.read_commands = {
-            "TEST_A": 1,
-            "TEST_B": 2,
-            "TEST_C": "space in return",
-        }
+    name = "PSU"
+    shared_arrays = ("SHARED",)
 
-    def command(self, cmd: str) -> None:
-        self.adapter.message = cmd
+    def __init__(self):
+        self.calls = []
+        self.values = {"A": 1, "NONE": None, "BAD": object()}
+        self.values["COPY"] = self.values["SHARED"] = np.arange(3)
+        self.read_commands = self.values
 
-    def get_value(self, parameter: str) -> int:
-        return self.read_commands[parameter]
+    def command(self, name):
+        self.calls.append(name)
 
-    def __setitem__(self, parameter: str, value: str) -> None:
-        self.adapter.message = f"{parameter} {value}"
+    def get_value(self, parameter):
+        return self.values[parameter]
+
+    def __setitem__(self, parameter, value):
+        self.calls.append((parameter, value))
 
 
 class Adapter:
-    """Mock adapter class"""
-
-    def __init__(self) -> None:
-        self.name = "Test_Adapater"
-        self.zmq_topic_length = len(self.name) + 1
+    def __init__(self, messages=()):
+        self.name = "PSU"
         self.priority_queue = {0: [], 1: [], 2: []}
+        self.instrument = Instrument()
+        self.zmq_publisher = self
+        self.sent = []
+        for message in messages:
+            add_ZMQ_message_to_queue(self, message)
 
-        self.instrument = Instrument(self)
-        self.zmq_publisher = ZMQ_publisher(self)
+    def send_multipart(self, parts, copy):
+        assert parts[0] == topic("PSU")
+        self.sent.append(parts[1:])
 
-        self.message = ""
 
-
-class TestHelper:
-    def test_handle_ZMQ_message_from_app_get_value(self):
-        adapter = Adapter()
-
-        # test requesting a value in different queues
-        adapter.priority_queue[0] = ["get TEST_A"]
-        adapter.priority_queue[1] = []
-        adapter.priority_queue[2] = []
+def test_highest_priority_first():
+    adapter = Adapter([Command("low", 0), Command("middle", 1), Command("high", 2)])
+    for _ in range(4):  # once with nothing to do
         handle_ZMQ_message_from_app(adapter)
-        assert adapter.message == "test_instrument TEST_A 1"
+    assert adapter.instrument.calls == ["high", "middle", "low"]
 
-        adapter.priority_queue[0] = []
-        adapter.priority_queue[1] = ["get TEST_A"]
-        adapter.priority_queue[2] = []
-        handle_ZMQ_message_from_app(adapter)
-        assert adapter.message == "test_instrument TEST_A 1"
 
-        adapter.priority_queue[0] = []
-        adapter.priority_queue[1] = []
-        adapter.priority_queue[2] = ["get TEST_A"]
-        handle_ZMQ_message_from_app(adapter)
-        assert adapter.message == "test_instrument TEST_A 1"
+@pytest.mark.parametrize("value", ["two words", 3, 1.5, True, "", [1, 2]])
+def test_set_keeps_the_type(value):
+    adapter = Adapter([Set("A", value)])
+    handle_ZMQ_message_from_app(adapter)
+    assert adapter.instrument.calls == [("A", value)]
+    assert type(adapter.instrument.calls[0][1]) is type(value)
 
-        # test that no spaces are returned
-        adapter.priority_queue[0] = []
-        adapter.priority_queue[1] = []
-        adapter.priority_queue[2] = ["get TEST_C"]
-        handle_ZMQ_message_from_app(adapter)
-        assert adapter.message == "test_instrument TEST_C spaceinreturn"
 
-        # if multiple commands are in different queues, test that the correct one gets excuted
-        adapter.priority_queue[0] = ["get TEST_A"]
-        adapter.priority_queue[1] = ["get TEST_B"]
-        adapter.priority_queue[2] = []
-        handle_ZMQ_message_from_app(adapter)
-        assert adapter.message == "test_instrument TEST_B 2"
+def test_get():
+    adapter = Adapter([Get("A")])
+    handle_ZMQ_message_from_app(adapter)
+    assert decode(adapter.sent[0]) == Value("A", 1)
 
-        adapter.priority_queue[0] = ["get TEST_A"]
-        adapter.priority_queue[1] = []
-        adapter.priority_queue[2] = ["get TEST_C"]
-        handle_ZMQ_message_from_app(adapter)
-        assert adapter.message == "test_instrument TEST_C spaceinreturn"
 
-    def test_handle_ZMQ_message_from_app_set_value(self):
-        adapter = Adapter()
+@pytest.mark.parametrize("parameter, shared", [("COPY", False), ("SHARED", True)])
+def test_arrays_are_copied_unless_the_driver_says_otherwise(parameter, shared):
+    adapter = Adapter([Get(parameter)])
+    handle_ZMQ_message_from_app(adapter)
+    result = decode(adapter.sent[0]).value
+    assert np.shares_memory(result, adapter.instrument.values[parameter]) is shared
 
-        # test requesting a value in different queues
-        adapter.priority_queue[0] = ["set TEST_A 3"]
-        adapter.priority_queue[1] = []
-        adapter.priority_queue[2] = []
-        handle_ZMQ_message_from_app(adapter)
-        assert adapter.message == "TEST_A 3"
 
-        adapter.priority_queue[0] = []
-        adapter.priority_queue[1] = ["set TEST_A 3"]
-        adapter.priority_queue[2] = []
-        handle_ZMQ_message_from_app(adapter)
-        assert adapter.message == "TEST_A 3"
+@pytest.mark.parametrize(
+    "parameter, error", [("NONE", ""), ("BAD", "cannot send"), ("X", "not available")]
+)
+def test_get_without_a_value(parameter, error, caplog):
+    adapter = Adapter([Get(parameter)])
+    handle_ZMQ_message_from_app(adapter)
+    assert adapter.sent == []
+    assert error in caplog.text and bool(caplog.text) is bool(error)
 
-        adapter.priority_queue[0] = []
-        adapter.priority_queue[1] = []
-        adapter.priority_queue[2] = ["set TEST_A 3"]
-        handle_ZMQ_message_from_app(adapter)
-        assert adapter.message == "TEST_A 3"
 
-        # if multiple commands are in different queues, test that the correct one gets excuted
-        adapter.priority_queue[0] = ["set TEST_A 3"]
-        adapter.priority_queue[1] = ["set TEST_B 4"]
-        adapter.priority_queue[2] = []
-        handle_ZMQ_message_from_app(adapter)
-        assert adapter.message == "TEST_B 4"
+@pytest.mark.parametrize("message", [Get("A", 3), Get("A", -1), Value("A", 1)])
+def test_invalid_request_is_logged(message, caplog):
+    adapter = Adapter([message])
+    assert adapter.priority_queue == {0: [], 1: [], 2: []}
+    assert "ERROR" in caplog.text
 
-        adapter.priority_queue[0] = ["set TEST_A 3"]
-        adapter.priority_queue[1] = []
-        adapter.priority_queue[2] = ["set TEST_C 4"]
-        handle_ZMQ_message_from_app(adapter)
-        assert adapter.message == "TEST_C 4"
 
-    def test_handle_ZMQ_message_from_app_command(self):
-        adapter = Adapter()
+@pytest.mark.parametrize("priority", [0, 1])
+def test_new_message_replaces_the_waiting_one(priority):
+    def message(kind, *args):
+        return kind(*args, priority)
 
-        # test requesting a value in different queues
-        adapter.priority_queue[0] = ["command TEST_A"]
-        adapter.priority_queue[1] = []
-        adapter.priority_queue[2] = []
-        handle_ZMQ_message_from_app(adapter)
-        assert adapter.message == "TEST_A"
-
-        adapter.priority_queue[0] = []
-        adapter.priority_queue[1] = ["command TEST_A"]
-        adapter.priority_queue[2] = []
-        handle_ZMQ_message_from_app(adapter)
-        assert adapter.message == "TEST_A"
-
-        adapter.priority_queue[0] = []
-        adapter.priority_queue[1] = []
-        adapter.priority_queue[2] = ["command TEST_A"]
-        handle_ZMQ_message_from_app(adapter)
-        assert adapter.message == "TEST_A"
-
-        # if multiple commands are in different queues, test that the correct one commands excuted
-        adapter.priority_queue[0] = ["command TEST_A"]
-        adapter.priority_queue[1] = ["command TEST_B"]
-        adapter.priority_queue[2] = []
-        handle_ZMQ_message_from_app(adapter)
-        assert adapter.message == "TEST_B"
-
-        adapter.priority_queue[0] = ["command TEST_A"]
-        adapter.priority_queue[1] = []
-        adapter.priority_queue[2] = ["command TEST_C"]
-        handle_ZMQ_message_from_app(adapter)
-        assert adapter.message == "TEST_C"
-
-    def test_add_ZMQ_message_to_queue(self):
-        adapter = Adapter()
-
-        # add some low priority items
-        msg = "Test_Adapater 0 command trigger"
-        add_ZMQ_message_to_queue(adapter, msg)
-        assert adapter.priority_queue[0] == ["command trigger"]
-
-        msg = "Test_Adapater 0 command clear"
-        add_ZMQ_message_to_queue(adapter, msg)
-        assert adapter.priority_queue[0] == ["command trigger", "command clear"]
-
-        # ensure that priority 0 doesn't add a command twice
-        msg = "Test_Adapater 0 command trigger"
-        add_ZMQ_message_to_queue(adapter, msg)
-        assert adapter.priority_queue[0] == ["command trigger", "command clear"]
-
-        # add priority 1 item
-        msg = "Test_Adapater 1 get voltage"
-        add_ZMQ_message_to_queue(adapter, msg)
-        assert adapter.priority_queue[0] == ["command trigger", "command clear"]
-        assert adapter.priority_queue[1] == ["get voltage"]
-
-        # add priority 2 item
-        msg = "Test_Adapater 2 set voltage 3"
-        add_ZMQ_message_to_queue(adapter, msg)
-        assert adapter.priority_queue[0] == ["command trigger", "command clear"]
-        assert adapter.priority_queue[1] == ["get voltage"]
-        assert adapter.priority_queue[2] == ["set voltage 3"]
-
-        # priority 2 should allow handling the same command twice
-        msg = "Test_Adapater 2 set voltage 3"
-        add_ZMQ_message_to_queue(adapter, msg)
-        assert adapter.priority_queue[0] == ["command trigger", "command clear"]
-        assert adapter.priority_queue[1] == ["get voltage"]
-        assert adapter.priority_queue[2] == ["set voltage 3", "set voltage 3"]
-
-        # ensure that priority 0 doesn't add a set command twice independ of value
-        msg = "Test_Adapater 0 set voltage 1"
-        add_ZMQ_message_to_queue(adapter, msg)
-        assert adapter.priority_queue[0] == [
-            "command trigger",
-            "command clear",
-            "set voltage 1",
+    adapter = Adapter(
+        [
+            message(Set, "CH10", 1),
+            message(Set, "CH1", np.arange(3)),
+            message(Get, "CH1"),
+            message(Command, "CH1"),
+            message(Set, "CH1", 2),
+            message(Get, "CH10"),
+            message(Get, "CH1"),
+            message(Command, "CH1"),
+            message(Set, "CH10", 3),
         ]
-        msg = "Test_Adapater 0 set voltage 1"
-        add_ZMQ_message_to_queue(adapter, msg)
-        assert adapter.priority_queue[0] == [
-            "command trigger",
-            "command clear",
-            "set voltage 1",
-        ]
+    )
+    assert adapter.priority_queue[priority] == [
+        message(Get, "CH1"),
+        message(Command, "CH1"),
+        message(Set, "CH1", 2),
+        message(Get, "CH10"),
+        message(Set, "CH10", 3),
+    ]
 
-        # if we change the value, the new value should be in the queue
-        msg = "Test_Adapater 0 set voltage 3"
-        add_ZMQ_message_to_queue(adapter, msg)
-        assert adapter.priority_queue[0] == [
-            "command trigger",
-            "command clear",
-            "set voltage 3",
-        ]
+
+def test_highest_priority_is_never_dropped():
+    adapter = Adapter([Set("A", 1, 2), Set("A", 1, 2), Get("A", 2), Get("A", 2)])
+    assert len(adapter.priority_queue[2]) == 4

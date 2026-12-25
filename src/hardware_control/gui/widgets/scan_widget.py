@@ -825,7 +825,7 @@ class ScanWidget(QGroupBox):
                 self.button_stop_scan()
                 return
         self.app.set_instrument_parameter(
-            self.scan_instrument, self.scan_parameter, str(self.val_list[self.count])
+            self.scan_instrument, self.scan_parameter, self.val_list[self.count]
         )
         self.pause_before = True
         self.pause_before_after()

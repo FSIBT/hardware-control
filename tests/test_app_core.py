@@ -1,5 +1,6 @@
 """Tests for the App with real instrument threads: online state, settings and closing."""
 
+import functools
 import json
 import logging
 import os
@@ -9,6 +10,7 @@ import sys
 import threading
 import time
 
+import numpy as np
 import pytest
 from setproctitle import getproctitle
 import zmq
@@ -16,6 +18,8 @@ import zmq
 from hardware_control.base import zmq_helper
 from hardware_control.base.App import App, settings_order
 from hardware_control.base.Instrument import Instrument
+from hardware_control.base.messages import Value, encode, topic
+from hardware_control.base.parameter import Parameter
 
 
 class Driver(Instrument):
@@ -103,34 +107,37 @@ def test_app_online_and_settings(app, tmp_path, caplog):
     app.add_load_settings_hook("PSU", settings)
 
     # offline from the start, which is not reported as a change
-    assert state(app) == "False"
+    assert state(app) is False
     time.sleep(0.3)
     app.parse_message_from_instruments()
-    assert state(app) == "False" and seen == []
+    assert state(app) is False and seen == []
 
     # settings are applied when the instrument comes online ...
     driver.reachable = True
-    assert handle(app, lambda: state(app) == "True", timeout=8)
+    assert handle(app, lambda: state(app) is True, timeout=8)
     assert handle(app, lambda: len(driver.calls) == 2)
-    assert driver.calls == [("A", "1"), ("C", "3")]
+    assert driver.calls == [("A", 1), ("C", 3)]
     assert "unknown" in caplog.text
 
     # ... but not again for a repeated state, or when it goes offline
     subscriber = app.zmq_subscribers["PSU"]
-    messages = iter(["PSU ONLINE True", "PSU ONLINE False", "PSU ONLINE False"])
+    online = [encode(Value("ONLINE", state)) for state in (True, False, False)]
+    old = [[b"PSU ONLINE True"]] * 2  # from version 4
+    waiting = iter([*([topic("PSU"), *parts] for parts in online), *old])
 
     class Fake:
-        def recv_string(self, flags=0):
+        def recv_multipart(self, flags, copy):
             try:
-                return next(messages)
+                return next(waiting)
             except StopIteration:
                 raise zmq.Again
 
     app.zmq_subscribers["PSU"] = Fake()
     app.parse_message_from_instruments()
     app.zmq_subscribers["PSU"] = subscriber
-    assert seen == ["True", "False"]
-    assert state(app) == "False"
+    assert seen == [True, False]
+    assert caplog.text.count("runs version 4.x") == 1
+    assert state(app) is False
     time.sleep(0.2)
     assert len(driver.calls) == 2
 
@@ -141,11 +148,11 @@ def test_app_online_and_settings(app, tmp_path, caplog):
     assert json.loads(saved_file.read_text()) == {"PSU": {"A": 1, "B": 7, "C": 3}}
     # the real online state arrives after the fake one and loads the settings again
     assert handle(app, lambda: len(driver.calls) == 5)
-    assert ("B", "7") in driver.calls
+    assert ("B", 7) in driver.calls
     driver.calls.clear()
     app.load_settings_hook("PSU", saved_file)("True")
     assert handle(app, lambda: len(driver.calls) == 3)
-    assert sorted(driver.calls) == [("A", "1"), ("B", "7"), ("C", "3")]
+    assert sorted(driver.calls) == [("A", 1), ("B", 7), ("C", 3)]
 
     # an error in a hook for one setting does not stop the others
     def broken(value):
@@ -155,7 +162,7 @@ def test_app_online_and_settings(app, tmp_path, caplog):
     driver.calls.clear()
     app.load_settings_hook("PSU", saved_file, skip_hooks=False)("True")
     assert handle(app, lambda: len(driver.calls) == 2)
-    assert sorted(driver.calls) == [("B", "7"), ("C", "3")]
+    assert sorted(driver.calls) == [("B", 7), ("C", 3)]
 
     # a request that is not text gets an answer, and does not raise an exception
     for listener, handler in (
@@ -169,6 +176,55 @@ def test_app_online_and_settings(app, tmp_path, caplog):
             handler()
             assert client.poll(2000)
             assert "error" in client.recv().decode().lower()
+
+    # values keep their type in both directions, also arrays, and for spaces
+    typed = Driver("TYPED")
+    traces = []
+
+    def read_trace():
+        traces.append(np.random.rand(2, 10_000))
+        return traces[-1]
+
+    values = {"V": "+5.0E+00\r", "ON": "1", "TEXT": " two words ", "RAW": "1.0"}
+    for p, kind, limit in (("V", float, 10), ("ON", bool, None), ("TEXT", str, None)):
+        typed.add_parameter(
+            p,
+            read_command=lambda p=p: values[p],
+            set_command=lambda value, p=p: typed.calls.append((p, value)),
+            type=kind,
+            maximum=limit,
+        )
+    typed.add_parameter("TRACE", read_trace, type=np.ndarray, copy=False)
+    typed.add_parameter("RAW", lambda: values["RAW"])
+    typed.add_parameter("EMPTY", lambda: "")
+    app.add_instrument(typed)
+    assert handle(app, lambda: state(app, "TYPED") is True)
+    for p in ("EMPTY", "V", "ON", "TEXT", "RAW", "TRACE"):
+        app.update_instrument_parameter("TYPED", p)
+    get = functools.partial(app.get_instrument_parameter, "TYPED")
+    assert handle(app, lambda: get("TRACE") is not None)
+    assert [get(p) for p in ("V", "ON", "TEXT", "RAW", "EMPTY")] == [
+        5.0,
+        True,
+        "two words",
+        "1.0",
+        None,
+    ]
+    assert np.shares_memory(get("TRACE"), traces[0])
+    assert not get("TRACE").flags.writeable
+    assert app.get_parameter_description("TYPED", "V").maximum == 10
+    assert app.get_parameter_description("TYPED", "RAW") == Parameter()
+    assert app.get_parameter_description("NOPE", "V") == Parameter()
+    caplog.clear()
+    for p, value in (("V", "11"), ("V", "x"), ("V", ""), ("ON", "maybe")):
+        assert app._send_set_request("TYPED", p, value)[0] == "error"
+    assert caplog.text.count("was not set") == 4
+    assert get("V", return_set_value=True) is None
+    for p, value in (("V", "7"), ("ON", "off"), ("TEXT", "a b")):
+        app.set_instrument_parameter("TYPED", p, value)
+    assert handle(app, lambda: len(typed.calls) == 3)
+    assert typed.calls == [("V", 7), ("ON", False), ("TEXT", "a b")]
+    assert get("ON", return_set_value=True) is False
 
     # an exception in a slot is logged and the program goes on
     from PyQt6.QtCore import QTimer

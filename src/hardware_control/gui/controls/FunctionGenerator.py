@@ -128,7 +128,6 @@ class FunctionGenerator(ValidatedControl, QGroupBox):
                 f"CH{i}_ENABLE_BURST",
                 f"CH{i} Burst Enable",
                 ["ON", "OFF"],
-                lookuptable={"ON": "True", "OFF": "False"},
             )
             burst_mode = HCComboBox(
                 self.app,

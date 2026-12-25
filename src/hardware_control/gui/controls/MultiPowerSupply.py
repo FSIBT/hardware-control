@@ -167,13 +167,13 @@ class MultiPowerSupply(ValidatedControl, QGroupBox):
 
     def enable_all(self):
         """Enable all channels."""
-        self._set_all("True")
+        self._set_all(True)
 
     def disable_all(self):
         """Disable all channels."""
-        self._set_all("False")
+        self._set_all(False)
 
-    def _set_all(self, value: str):
+    def _set_all(self, value: bool):
         """Enable or disable all channels, a failing one does not stop the others.
 
         The buttons change once the new state is read back.
@@ -254,9 +254,7 @@ class MultiPowerSupply(ValidatedControl, QGroupBox):
 
     def set_maxI(self, channel: int, maxI: float):
         """Set an internal limit for the current from channel 'X'."""
-        self.app.set_instrument_parameter(
-            self.instrument, f"CH{channel}_I_MAX", str(maxI)
-        )
+        self.app.set_instrument_parameter(self.instrument, f"CH{channel}_I_MAX", maxI)
 
     def set_maxV(self, channel: int, maxV: float):
         """Set an internal limit for the voltage from channel 'X'."""

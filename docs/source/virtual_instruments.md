@@ -217,7 +217,7 @@ Update a virtual instrument parameter value.
 **Parameters:**
 - `instrument` (str): Virtual instrument name
 - `parameter` (str): Parameter name
-- `value` (Any): New value (will be converted to string after hooks)
+- `value` (Any): New value
 
 **Example:**
 ```python

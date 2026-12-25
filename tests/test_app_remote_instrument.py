@@ -100,7 +100,7 @@ def test_remote_program_starts_late_and_restarts(tmp_path, monkeypatch, caplog):
         start = time.monotonic()
         app.add_remote_instrument("PSU", address, timeout=0.2)
         assert time.monotonic() - start < 2
-        assert get("ONLINE") == "False"
+        assert get("ONLINE") is False
         settings = tmp_path / "settings.json"
         settings.write_text(json.dumps({"V": 3}))
         app.add_load_settings_hook("PSU", settings)
@@ -127,10 +127,10 @@ def test_remote_program_starts_late_and_restarts(tmp_path, monkeypatch, caplog):
 
         # it starts: settings are loaded and values arrive
         program = start_program()
-        assert wait_for(lambda: get("ONLINE") == "True")
+        assert wait_for(lambda: get("ONLINE") is True)
         assert program.stdout.readline() == "V 3\n"
-        assert wait_for(lambda: get("V") == "3")
-        assert seen[-1] == "3" and "3" in label.text()
+        assert wait_for(lambda: get("V") == 3)
+        assert seen[-1] == 3 and "3" in label.text()
         button.click()
         assert program.stdout.readline() == "RESET\n"
         assert missing.isHidden() and not label.isHidden()
@@ -149,16 +149,16 @@ def test_remote_program_starts_late_and_restarts(tmp_path, monkeypatch, caplog):
 
         # it crashes
         program.send_signal(signal.SIGKILL)
-        assert wait_for(lambda: get("ONLINE") == "False")
+        assert wait_for(lambda: get("ONLINE") is False)
         assert "Lost the connection" in caplog.text
 
         # and comes back, again with the settings
         program = start_program()
-        assert wait_for(lambda: get("ONLINE") == "True")
+        assert wait_for(lambda: get("ONLINE") is True)
         assert program.stdout.readline() == "V 3\n"
         app.set_instrument_parameter("PSU", "V", 4)
         assert program.stdout.readline() == "V 4\n"
-        assert wait_for(lambda: get("V") == "4")
+        assert wait_for(lambda: get("V") == 4)
         assert control is not None
 
         # a normal end of the App also ends the program

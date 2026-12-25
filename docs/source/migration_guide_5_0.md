@@ -3,6 +3,12 @@
 This guide lists what you may have to change in your program when you go from
 version 4.2 to 5.0. The [changelog](CHANGELOG.md) has all changes.
 
+## Installation
+
+Programs with version 4 and 5 cannot talk to each other. If you use remote
+instruments, update all computers at the same time. A program that is still on
+version 4 is reported in the log.
+
 ## Your own drivers
 
 Tell `add_parameter` the type of each parameter, and if you like also its unit
@@ -26,10 +32,15 @@ self.add_parameter(
   `type=bool` a pre hook gets `True` and not the text `"True"`. Hooks such as
   `lambda value: "ON" if value == "True" else "OFF"` have to be changed to
   `lambda value: "ON" if value else "OFF"`.
-- Without a type nothing is converted or checked.
+- Without a type nothing is converted or checked. A function that sets a value
+  then gets what the program or the widget has sent, e.g. `5.0`, and no longer
+  always text.
+- To return an array, use `type=numpy.ndarray` and not text in the JSON format.
 
 ## Hooks
 
+- Hooks get numbers, `True` and `False`, and no longer text. This also applies
+  to `ONLINE`: change `if value == "True"` to `if value`.
 - `make_negative` and `scaling_converter` return a float, `format_int` an int.
   Before, the result was text.
 - `format_bool` accepts `True`, `1`, "True", "ON" and the same for off, and
@@ -43,6 +54,9 @@ All drivers now return numbers, `True` and `False`, and not text:
 ```python
 if app.get_instrument_parameter("psu", "CH1_V_OUT") > 5:  # no float() needed
 ```
+
+The value is `None` as long as nothing was read. Arrays are read-only; use
+`value.copy()` if you want to change one.
 
 You can still set a parameter with text. These have changed in another way:
 

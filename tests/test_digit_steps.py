@@ -108,7 +108,8 @@ def test_select_and_step(app, cls, keys, selected, result):
     assert app.sent == []
     press(widget, "E")
     assert [(p, float(v)) for p, v in app.sent] == [("P", float(result))]
-    assert not app.sent[0][1].startswith("0")
+    # e.g. "23.45", the zero is only displayed
+    assert not str(app.sent[0][1]).startswith("0")
 
 
 def test_integer_spin_box_sends_every_step(app):
@@ -129,7 +130,7 @@ def test_digit_that_becomes_zero_stays_selected(app):
     press(spin, "D")
     leave(spin)
     assert edit.text() == "0.00"
-    assert app.sent == [("P", "0.00")]
+    assert app.sent == [("P", 0.0)]
 
 
 def test_line_edit_sends_and_shows_no_padding_after_leaving(app):

@@ -9,6 +9,7 @@ pytest.importorskip("mcp")
 
 from mcp import Client
 
+from hardware_control.base.messages import Command, Set
 from hardware_control.cli.hc_mcp import create_server
 from test_remote import FakeApp
 
@@ -116,7 +117,10 @@ def test_full_control(app):
     app.remote_access.configure("full")
     assert not call(app, "set_parameters", SET).is_error
     assert not call(app, "call_commands", CALL).is_error
-    assert app.zmq_publisher.messages == ["PSU 1 set V_SET 1.5", "PSU 1 command ON"]
+    assert app.zmq_publisher.messages == [
+        ("PSU", Set("V_SET", 1.5)),
+        ("PSU", Command("ON")),
+    ]
 
 
 def test_failed_entry_is_an_error(app):

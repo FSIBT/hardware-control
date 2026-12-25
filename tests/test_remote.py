@@ -11,6 +11,7 @@ import zmq
 from hardware_control.base.App import App
 from hardware_control.base.hooks import call_hooks, call_hooks_traced, Ramp
 from hardware_control.base.Instrument import Instrument
+from hardware_control.base.messages import Command, Set, decode
 from hardware_control.base.remote_access import RemoteAccess
 from hardware_control.base.ZMQRemoteAdapter import ZMQSingleInstrument
 from hardware_control.cli import hc_query
@@ -25,8 +26,9 @@ class Publisher:
     def __init__(self):
         self.messages = []
 
-    def send_string(self, msg):
-        self.messages.append(msg)
+    def send_multipart(self, parts, copy):
+        name = parts[0].removesuffix(b"\x00").decode()
+        self.messages.append((name, decode(parts[1:])))
 
 
 class FakeApp:
@@ -43,6 +45,8 @@ class FakeApp:
     handle_request = App.handle_request
     is_parameter = App.is_parameter
     parameters_known = App.parameters_known
+    is_online = App.is_online
+    get_parameter_description = App.get_parameter_description
     _is_disconnected = App._is_disconnected
     _send_set_request = App._send_set_request
     _send_command_request = App._send_command_request
@@ -67,6 +71,7 @@ class FakeApp:
         self.continuous_commands = set()
         self._unknown_parameters = {}
         self._remote_instruments = {}
+        self._online_states = {"PSU": True}
         self._data = {"PSU": self._instrument()}
 
     @staticmethod
@@ -101,7 +106,7 @@ class FakeApp:
 def test_set_success():
     app = FakeApp()
     assert app.set_one()["status"] == "success"
-    assert app.zmq_publisher.messages == ["PSU 1 set V_SET 1"]
+    assert app.zmq_publisher.messages == [("PSU", Set("V_SET", "1"))]
     assert app._data["PSU"]["V_SET"]["set_value"] == "1"
 
 
@@ -114,8 +119,8 @@ def test_set_success():
         ({"parameter": "IGNORE"}, "Unknown parameter"),
         ({"parameter": "V_READ"}, "read-only"),
         ({"parameter": "ON"}, "is a command"),
-        ({"value": "1 2"}, "whitespace"),
-        ({"value": ""}, "whitespace"),
+        ({"value": ""}, "empty"),
+        ({"value": 2**70}, "cannot send"),
     ],
 )
 def test_set_rejected_without_sending(kwargs, reason):
@@ -128,7 +133,7 @@ def test_set_rejected_without_sending(kwargs, reason):
 
 def test_set_offline_instrument():
     app = FakeApp()
-    app._data["PSU"]["ONLINE"]["read_value"] = "False"
+    app._online_states["PSU"] = False
     assert "offline" in app.set_one()["error"]
     assert app.zmq_publisher.messages == []
 
@@ -181,9 +186,9 @@ def test_public_set_is_unchanged():
     """Hooks treat None as blocked, so this needs to keep returning None."""
     app = FakeApp()
     assert app.set_instrument_parameter("PSU", "V_SET", "1") is None
-    # the GUI path does not apply the checks for remote requests
+    # text can contain spaces
     assert app.set_instrument_parameter("PSU", "V_SET", "1 2") is None
-    assert app.zmq_publisher.messages[-1] == "PSU 1 set V_SET 1 2"
+    assert app.zmq_publisher.messages[-1] == ("PSU", Set("V_SET", "1 2"))
 
 
 def test_hooks_only_run_once():
@@ -231,11 +236,10 @@ def test_list_parameters():
 def test_continuous_commands_skip_only_offline_instruments():
     app = FakeApp()
     app._data["PSU2"] = app._instrument()
-    app._data["PSU"]["ONLINE"]["read_value"] = "False"
-    app._data["PSU2"]["ONLINE"]["read_value"] = "True"
+    app._online_states = {"PSU": False, "PSU2": True}
     app.continuous_commands = {("PSU", "ON", True), ("PSU2", "ON", True)}
     app.call_continuous_commands()
-    assert app.zmq_publisher.messages == ["PSU2 0 command ON"]
+    assert app.zmq_publisher.messages == [("PSU2", Command("ON", 0))]
 
 
 def free_port():
