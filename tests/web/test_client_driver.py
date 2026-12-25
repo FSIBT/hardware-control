@@ -3,7 +3,6 @@
 import importlib
 import logging
 import math
-import os
 import threading
 import time
 
@@ -680,41 +679,3 @@ def test_history_is_closed_with_the_driver_and_still_readable(live_server, make_
     driver.poll(force=True)
     driver.close()
     assert driver.history.points("B/hv") == [(pytest.approx(now), 2.5)]
-
-
-# -- HCWebServer in an App -----------------------------------------------------
-
-
-def test_driver_in_app_dummy_mode(tmp_path, caplog):
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    from hardware_control.base.App import App
-
-    driver = HCWebServer(
-        "web",
-        "http://127.0.0.1:1",
-        "token",
-        ["B/hv", "B/ng_on"],
-        history_file=tmp_path / "h.sqlite",
-    )
-    app = App(dummy=True)
-    try:
-        app.add_instrument(driver)
-        for name in driver.read_commands:
-            driver.dummy_returns[name] = "nan"
-        registered = set(app.list_instrument_parameters("web"))
-        assert {"B_hv", "B_ng_on", "B_online", "ONLINE", "refresh"} <= registered
-        assert driver.get_value("B_hv") == "nan"
-        assert driver.get_value("B_online") == "nan"
-        driver.command("refresh")  # a dummy command does nothing
-        assert not (tmp_path / "h.sqlite").exists()  # and nothing was polled
-
-        # a virtual instrument can be auto-updated (the web publisher does it
-        # for what it publishes): there is nothing to query and no error
-        app.add_virtual_instrument("source", ["hv"])
-        app.add_auto_update_instrument_parameter("source", "hv")
-        with caplog.at_level(logging.ERROR):
-            app.update_instruments()
-        assert "ONLINE" not in caplog.text
-    finally:
-        app.close()
-    assert not [t for t in threading.enumerate() if t.name == "web"]

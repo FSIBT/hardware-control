@@ -14,6 +14,7 @@ import logging
 from pathlib import Path
 import sys
 import os
+import subprocess
 import pytest
 
 # Add src to path for testing
@@ -22,10 +23,20 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 from hardware_control.base.App import App
 from hardware_control.base.Instrument import Instrument
 
-# Skip Qt-dependent tests in CI environments where display may be problematic
-CI_ENVIRONMENT = bool(os.getenv("CI") or os.getenv("CONTINUOUS_INTEGRATION"))
-# Skip Qt tests in CI regardless of DISPLAY setting, as xvfb may not work reliably with QApplication
-SKIP_QT_TESTS = CI_ENVIRONMENT
+OWN_PROCESS = "HC_TEST_APP_PROCESS"
+
+
+@pytest.mark.skipif(OWN_PROCESS in os.environ, reason="runs the tests below")
+def test_in_own_process():
+    """Only one QApplication can exist in a process, and other tests create one."""
+    result = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", __file__],
+        env={**os.environ, OWN_PROCESS: "1", "QT_QPA_PLATFORM": "offscreen"},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 class ZMQTestInstrument(Instrument):
@@ -220,9 +231,7 @@ class TestZMQIntegration:
         # Small delay to allow ZMQ cleanup
         time.sleep(0.1)
 
-    @pytest.mark.skipif(
-        SKIP_QT_TESTS, reason="Skipping Qt-dependent test in CI environment"
-    )
+    @pytest.mark.skipif(OWN_PROCESS not in os.environ, reason="needs its own process")
     def test_basic_communication_isolated(self):
         """Test basic ZMQ communication with isolation."""
         import time
@@ -249,9 +258,7 @@ class TestZMQIntegration:
 
             gc.collect()
 
-    @pytest.mark.skipif(
-        SKIP_QT_TESTS, reason="Skipping Qt-dependent test in CI environment"
-    )
+    @pytest.mark.skipif(OWN_PROCESS not in os.environ, reason="needs its own process")
     def test_priority_basic(self):
         """Test basic priority queue functionality."""
         import time
@@ -286,9 +293,7 @@ class TestZMQIntegration:
 
             gc.collect()
 
-    @pytest.mark.skipif(
-        SKIP_QT_TESTS, reason="Skipping Qt-dependent test in CI environment"
-    )
+    @pytest.mark.skipif(OWN_PROCESS not in os.environ, reason="needs its own process")
     def test_simple_cleanup(self):
         """Test simple ZMQ cleanup."""
         import time
