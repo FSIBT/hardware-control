@@ -4,29 +4,124 @@
   :width: 700
 """
 
+import datetime
 import logging
-from os import getcwd
-from pathlib import Path
+from typing import Any
 
-from PyQt6.QtCore import QTimer
+import numpy as np
+from PyQt6.QtCore import QAbstractTableModel, QModelIndex, Qt, QTimer
 from PyQt6.QtWidgets import (
     QComboBox,
     QGridLayout,
     QGroupBox,
+    QHBoxLayout,
     QLabel,
     QMessageBox,
     QPushButton,
     QSizePolicy,
-    QTableWidget,
-    QTableWidgetItem,
-    QWidget,
+    QTableView,
     QVBoxLayout,
-    QHBoxLayout,
-    QAbstractScrollArea,
-    QFileDialog,
+    QWidget,
 )
 
+from ...base.save_dialog import save_datasets
+from ...base.storage import TIME
+
 logger = logging.getLogger(__name__)
+
+NO_VALUE = "no value"
+
+
+def format_value(value: Any, key: str = "") -> str:
+    """Return a short text for a cell of the table."""
+    if value is None:
+        return NO_VALUE
+    if key == TIME:
+        time = datetime.datetime.fromtimestamp(float(value))
+        return time.isoformat(sep=" ", timespec="seconds")
+    if isinstance(value, float):
+        return f"{value:g}"
+    if isinstance(value, np.ndarray):
+        return f"Array {' x '.join(map(str, value.shape))}"
+    if isinstance(value, list):
+        return f"List with {len(value)} items"
+    if isinstance(value, dict):
+        return f"Dictionary with {len(value)} items"
+    return str(value)
+
+
+class DatasetModel(QAbstractTableModel):
+    """The rows of a dataset that are in memory.
+
+    A table only asks for the cells that can be seen, so it stays fast with many rows.
+    """
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.dataset = None
+        # what the table shows at the moment
+        self._keys: list[str] = []
+        self._labels: list[str] = []
+        self._rows = 0
+        self._first_row = 0
+
+    def set_dataset(self, dataset) -> None:
+        self.dataset = dataset
+        self._reset()
+
+    def _reset(self) -> None:
+        self.beginResetModel()
+        columns = [] if self.dataset is None else self.dataset.columns()
+        self._keys = [column.key for column in columns]
+        self._labels = [column.label for column in columns]
+        self._rows = 0 if self.dataset is None else len(self.dataset)
+        self._first_row = 0 if self.dataset is None else self.dataset.first_row
+        self.endResetModel()
+
+    def refresh(self) -> bool:
+        """Show new rows. Return True if everything changed."""
+        if self.dataset is None:
+            return False
+        rows = len(self.dataset)
+        if (
+            list(self.dataset.data) != self._keys
+            or self.dataset.first_row != self._first_row
+            or rows < self._rows
+        ):
+            self._reset()
+            return True
+        if rows > self._rows:
+            self.beginInsertRows(QModelIndex(), self._rows, rows - 1)
+            self._rows = rows
+            self.endInsertRows()
+        return False
+
+    def rowCount(self, parent=QModelIndex()) -> int:
+        return 0 if parent.isValid() else self._rows
+
+    def columnCount(self, parent=QModelIndex()) -> int:
+        return 0 if parent.isValid() else len(self._keys)
+
+    def data(self, index, role=Qt.ItemDataRole.DisplayRole) -> Any:
+        if role != Qt.ItemDataRole.DisplayRole or not index.isValid():
+            return None
+        key = self._keys[index.column()]
+        column = self.dataset.data.get(key, ())
+        # rows can be gone, or missing in a column, until the next refresh
+        if index.row() >= len(column):
+            return None
+        return format_value(column[index.row()], key)
+
+    def headerData(self, section, orientation, role=Qt.ItemDataRole.DisplayRole) -> Any:
+        if orientation == Qt.Orientation.Vertical:
+            if role == Qt.ItemDataRole.DisplayRole:
+                return str(self._first_row + section)
+        elif section < len(self._keys):
+            if role == Qt.ItemDataRole.DisplayRole:
+                return self._labels[section]
+            if role == Qt.ItemDataRole.ToolTipRole:
+                return self._keys[section]
+        return None
 
 
 class DataWidget(QWidget):
@@ -62,12 +157,9 @@ class DataWidget(QWidget):
         self.data_select_layout.addStretch()
 
         # Data Table
-        self.table = QTableWidget()
-        self.table.setSizeAdjustPolicy(
-            QAbstractScrollArea.SizeAdjustPolicy.AdjustToContents
-        )
-        self.table.setRowCount(15)
-        self.table.setColumnCount(4)
+        self.model = DatasetModel(self)
+        self.table = QTableView()
+        self.table.setModel(self.model)
         self.table.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
         )
@@ -105,21 +197,9 @@ class DataWidget(QWidget):
         self.update_table_timer.start(1000)
 
     def save_data(self):
-        """Save the current dataset to a .json, .pickle, .npy, or .txt file."""
-        # File options
-        file_filter = "JSON File (*.json);; Pickle File (*.pickle);; NPY File (*.npy);; Text File (*.txt)"
-
-        # Open QT file dialog widget with save directory as the current working directory (cwd)
-        savefile, __ = QFileDialog.getSaveFileName(
-            parent=self,
-            directory=getcwd(),
-            filter=file_filter,
-            initialFilter="Text File (*.txt)",
-        )
-        file_extension = savefile.split("/")[-1].split(".")[-1]
-
-        # Save file with the Dataset class' "save" method
-        self.app.data_sets[self.current_dataset].save(Path(savefile), file_extension)
+        """Ask for a filename and save the current dataset."""
+        if self.current_dataset in self.app.data_sets:
+            save_datasets(self, [self.app.data_sets[self.current_dataset]])
 
     def erase_dataset_data(self):
         """Clear all data in the dataset that is currently being viewed."""
@@ -129,7 +209,8 @@ class DataWidget(QWidget):
         msg.setIcon(QMessageBox.Icon.Warning)
         msg.setText("Are you sure you want to delete the dataset?")
         msg.setInformativeText(
-            f"Continuing will permanently erase all data in Dataset '{ds_name}'."
+            f"Continuing will permanently erase all data in Dataset '{ds_name}',"
+            " also the history from earlier runs. Files that you saved are kept."
         )
         msg.setStandardButtons(
             QMessageBox.StandardButton.No | QMessageBox.StandardButton.Yes
@@ -148,80 +229,42 @@ class DataWidget(QWidget):
 
     def set_current_dataset(self, dataset):
         """Change which dataset is currently being viewed."""
-        if dataset == "":
+        if dataset not in self.app.data_sets:
             return
-
-        self.table.setRowCount(0)
-
         logger.debug(f"LoggerTool display dataset set to '{dataset}'")
         self.current_dataset = dataset
-        self.dataset_chooser_drop.setCurrentText(self.current_dataset)
-        self.update_table()
-
-        # Resize data to fit column contents
+        self.dataset_chooser_drop.setCurrentText(dataset)
+        self.model.set_dataset(self.app.data_sets[dataset])
         self.table.resizeColumnsToContents()
+        self.table.scrollToBottom()
 
     def update_table(self):
-        """Set up or update the current dataset data table."""
-        dataset = self.app.data_sets[self.current_dataset]
+        """Show new rows of the current dataset."""
+        if list(self.app.data_sets) != self.dataset_names():
+            self.update_dataset_chooser()
+        bar = self.table.verticalScrollBar()
+        at_end = bar.value() == bar.maximum()
+        was_empty = self.model.rowCount() == 0
+        changed = self.model.refresh()
+        if changed or (was_empty and self.model.rowCount()):
+            self.table.resizeColumnsToContents()
+        if at_end:  # keep showing the newest rows
+            self.table.scrollToBottom()
 
-        # Set correct number of columns
-        self.table.setColumnCount(len(dataset.data))
-
-        # Set correct number of rows
-        num_rows = len(dataset)
-        self.table.setRowCount(num_rows)
-
-        # Title columns
-        header_names = [dataset.get_name(field) for field in dataset.data]
-        self.table.setHorizontalHeaderLabels(header_names)
-
-        # Write indices along vertical
-        indeces_str = [str(x) for x in list(range(num_rows))]
-
-        self.table.setVerticalHeaderLabels(indeces_str)
-
-        # Update data in table
-        col = 0
-        for field in dataset.data:
-            for ridx, val in enumerate(dataset.data[field]):
-                temp_item = QTableWidgetItem()
-
-                # If value can be converted to a string, do so
-                if isinstance(val, int | float):
-                    temp_item.setText(f"{val:g}")
-                elif isinstance(val, bool):
-                    temp_item.setText(str(val))
-                elif isinstance(val, str):
-                    if val in ["None", ""]:
-                        temp_item.setText("<offline>")
-                    else:
-                        temp_item.setText(val)
-                elif isinstance(val, list):
-                    if len(val) > 0:
-                        temp_item.setText(f"[{type(val[0])}*{len(val)}]")
-                    else:
-                        temp_item.setText("List")
-                elif isinstance(val, dict):
-                    temp_item.setText(f"Dict * {len(val)}")
-                elif val is None:
-                    temp_item.setText("<offline>")
-                else:
-                    temp_item.setText(f"Type={type(val)}")
-                self.table.setItem(ridx, col, temp_item)
-
-            col += 1
-
-        # Resize data to fit column contents
-        self.table.resizeColumnsToContents()
+    def dataset_names(self) -> list[str]:
+        """Return the names in the drop down menu."""
+        drop = self.dataset_chooser_drop
+        return [drop.itemText(i) for i in range(drop.count())]
 
     def update_dataset_chooser(self):
-        """Updated the drop down menu with the list of all datasets."""
+        """Update the drop down menu with the list of all datasets."""
+        names = list(self.app.data_sets)
+        self.dataset_chooser_drop.blockSignals(True)
         self.dataset_chooser_drop.clear()
-
-        names = list(self.app.data_sets.keys())
         self.dataset_chooser_drop.addItems(names)
+        self.dataset_chooser_drop.setCurrentText(self.current_dataset)
+        self.dataset_chooser_drop.blockSignals(False)
 
         # Select one dataset and display it if none currently displayed
-        if len(names) > 0 and self.current_dataset == "":
+        if names and self.current_dataset not in names:
             self.set_current_dataset(names[-1])

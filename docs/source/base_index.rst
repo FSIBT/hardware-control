@@ -17,6 +17,7 @@ write instrument drivers and so on.
    base/Instrument
    base/HCMainWindow
    base/Dataset
+   base/storage
    base/logging
    base/ZMQAdapter
    base/ZMQRemoteAdapter

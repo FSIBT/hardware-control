@@ -70,13 +70,14 @@ def test_all_types_can_be_saved_and_plotted(ds, tmp_path):
     ds.update_data()
     ds.app.values["psu", "ONLINE"] = False
     ds.update_data()
-    for file_format in ("json", "pickle", "npy", "txt"):
-        ds.save(tmp_path / f"data.{file_format}", file_format)
-    data = json.loads((tmp_path / "data.json").read_text())
-    assert data["psu:TRACE"] == [trace.tolist(), None]
-    assert data["psu:TEXT"] == ["two words", None]
-    lines = (tmp_path / "data.txt").read_text().splitlines()
-    assert [len(line.split()) for line in lines[-2:]] == [5, 5]
+    for suffix in ("sqlite", "csv", "json", "pickle", "npy"):
+        ds.save(tmp_path / f"data.{suffix}")
+        loaded = Dataset.load(tmp_path / f"data.{suffix}")
+        assert loaded.name == "test"
+        assert np.array_equal(loaded.data["psu:TRACE"][0], trace)
+        assert loaded.data["psu:TRACE"][1] is None
+        assert loaded.data["psu:TEXT"] == ["two words", None]
+        assert loaded.data["psu:STATUS"] == [{"OVP": False}, None]
     df = ds.to_pandas(cleanup=False)
     assert list(df["psu:ONLINE"]) == [1, 0]
     assert df["psu:TRACE"].isna().all()
@@ -96,11 +97,7 @@ def test_to_pandas_has_time_as_index_and_column(ds):
     ds.update_data()
     ds.update_data()
     df = ds.to_pandas(["time:time", "psu:V"])
-    assert (
-        list(df.index)
-        == list(df["time:time"])
-        == [float(t) for t in ds.data["time:time"]]
-    )
+    assert list(df.index) == list(df["time:time"]) == ds.data["time:time"]
     df.sort_values("time:time")  # fails if the index has the same name
 
 
@@ -117,7 +114,9 @@ def test_failed_save_keeps_the_old_file(ds, tmp_path, monkeypatch, caplog, fmt):
     ds.update_data()
     ds.start_autosave(1000, fmt, path)
     ds.autosave()
-    assert LOADERS[fmt](path) == ds.data
+    saved = LOADERS[fmt](path)
+    assert saved.pop("_info")["dataset"] == "test"
+    assert saved == ds.data
     assert os.listdir(tmp_path) == [path.name]
     before = path.read_bytes()
 
@@ -131,7 +130,7 @@ def test_failed_save_keeps_the_old_file(ds, tmp_path, monkeypatch, caplog, fmt):
     assert path.read_bytes() == before
     assert os.listdir(tmp_path) == [path.name]
     with pytest.raises(OSError):  # but the user is told about it
-        ds.save(path, fmt)
+        ds.save(tmp_path / f"new.{fmt}")
     ds.autosave_timer.stop()
 
 

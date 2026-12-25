@@ -17,6 +17,7 @@ import threading
 import time
 from typing import Any
 import datetime
+from importlib.metadata import PackageNotFoundError, version
 
 from platformdirs import user_cache_dir
 from PyQt6.QtWidgets import QApplication
@@ -25,6 +26,7 @@ import psutil
 from setproctitle import setproctitle
 import zmq
 
+from . import storage
 from .Dataset import Dataset
 from . import messages
 from .Instrument import Instrument
@@ -50,11 +52,17 @@ from .hooks import (
     list_hook_names,
 )
 from .alarm_manager import AlarmManager
-from .config import default_app_name
+from .config import default_app_name, history_config, safe_filename
 from .error_handling import handle_file_operation
 from .remote_access import AccessMode, RemoteAccess
+from .storage.target import History, Writer
 
 logger = logging.getLogger(__name__)
+
+try:
+    VERSION = version("hardware-control")
+except PackageNotFoundError:
+    VERSION = "unknown"
 
 
 # parameters that turn an output on or off, e.g. CH1_ENABLE
@@ -247,6 +255,13 @@ class App(QApplication):
 
         # keep track of datasets, so that we can autosave, etc.
         self.data_sets = {}
+        # saves the data in its own thread
+        self.writer = Writer()
+        program = safe_filename(app_name or default_app_name())
+        # simulated values must not be mixed with real ones
+        self.history = History(
+            f"{program}-dummy" if dummy else program, **history_config(program)
+        )
 
         # keep track of virtual instruments (no hardware connection)
         self.virtual_instruments = set()
@@ -1636,7 +1651,7 @@ class App(QApplication):
             The function used for the new save format. This function must
             take a Dataset object and a filename as argument.
         """
-        if format_name in Dataset._built_in_save_formats:
+        if format_name.upper() in Dataset._built_in_save_formats:
             logger.warning(
                 f"Cannot add save format '{format_name}'"
                 f" because it is already included by default."
@@ -1648,6 +1663,7 @@ class App(QApplication):
                 f"Cannot add save format '{format_name}' because"
                 f" the callback function argument is not callable."
             )
+            return
 
         self.additional_save_formats[format_name] = save_fxn
 
@@ -2250,10 +2266,12 @@ class App(QApplication):
         """
         self.stop()
 
-        # Loop through datasets, save all sets to autosave
-        for key in self.data_sets:
-            if self.data_sets[key].autosave_enabled:
-                self.data_sets[key].autosave()
+        # Save the last rows of all datasets, after what is still being written
+        self.writer.wait()
+        for dataset in self.data_sets.values():
+            dataset.close()
+        self.writer.close()
+        self.history.close()
 
         # Delete registry file
         try:
@@ -2320,6 +2338,13 @@ class App(QApplication):
         filename
             Name of file to save set_value entries to
         """
+        settings = self.get_settings()
+        with open(filename, "w") as file:
+            json.dump(settings, file, default=to_json)
+            logger.info(f"Saved all settings to file '{filename}'")
+
+    def get_settings(self) -> dict[str, dict]:
+        """Return the values that were set, for each instrument and parameter."""
         app_settings = {}
         for instrument in self.instruments:
             app_settings[instrument] = {}
@@ -2331,10 +2356,16 @@ class App(QApplication):
                 value = entry["set_value"]
                 if value is not None:
                     app_settings[instrument][parameter] = value
+        return app_settings
 
-        with open(filename, "w") as file:
-            json.dump(app_settings, file, default=to_json)
-            logger.info(f"Saved all settings to file '{filename}'")
+    def get_run_info(self) -> dict:
+        """Return what is saved in data files about this start of the program."""
+        return {
+            "started": self.birth_time.timestamp(),
+            "program": default_app_name(),
+            "version": VERSION,
+            "settings": storage.pack(self.get_settings()),
+        }
 
     def _read_settings(self, instrument: str, filename: str | Path) -> dict:
         """Read the settings of an instrument from a JSON file.

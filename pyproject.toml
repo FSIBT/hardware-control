@@ -60,6 +60,8 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
+hdf5 = ["h5py"]
+parquet = ["pyarrow"]
 mcp = ["mcp >= 2.3.0"]
 server = [
     "flask >= 3.0",

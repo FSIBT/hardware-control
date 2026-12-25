@@ -1,0 +1,363 @@
+"""Datasets in SQLite files, the default format.
+
+The table "data" has a column for each column of the dataset, with the key as the name.
+Numbers and text are saved as they are. In a column for bool, 0 and 1 are False and True.
+What SQLite cannot save, e.g. NaN, is saved as a BLOB with JSON, and arrays in the npy
+format.
+"""
+
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
+import json
+import math
+from pathlib import Path
+import sqlite3
+from typing import Any
+
+import numpy as np
+
+from .common import (
+    TIME,
+    Column,
+    DifferentFile,
+    FormatError,
+    Info,
+    Table,
+    add_types,
+    array_from_bytes,
+    array_to_bytes,
+    check_version,
+    from_text,
+    is_clean_text,
+    merge_info,
+    merge_tables,
+    plain,
+    to_text,
+)
+
+SUFFIXES = (".sqlite", ".sqlite3", ".db")
+APPLICATION_ID = 0x48434453  # "HCDS"
+NPY_MAGIC = b"\x93NUMPY"
+MAX_INT = 2**63
+# the number of columns SQLite allows
+MAX_COLUMNS = 2000
+# how long to wait for another program that uses the file, in seconds
+TIMEOUT = 10
+
+
+def encode(value: Any, column_type: str | None) -> Any:
+    """Convert a value for SQLite, so that :func:`decode` returns the same one."""
+    value = plain(value)
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        if column_type == "bool":
+            return int(value)
+    elif isinstance(value, float):
+        if not math.isnan(value):
+            return value
+    elif isinstance(value, int):
+        if -MAX_INT <= value < MAX_INT and column_type != "bool":
+            return value
+    elif isinstance(value, str):
+        if is_clean_text(value):
+            return value
+    elif isinstance(value, np.ndarray):
+        return array_to_bytes(value)
+    return to_text(value).encode()
+
+
+def decode(value: Any, column_type: str | None) -> Any:
+    """Reverse :func:`encode`."""
+    if isinstance(value, bytes):
+        if value.startswith(NPY_MAGIC):
+            return array_from_bytes(value)
+        return from_text(value.decode())
+    if column_type == "bool" and isinstance(value, int):
+        return bool(value)
+    return value
+
+
+def quoted(name: str) -> str:
+    return '"' + name.replace('"', '""') + '"'
+
+
+@contextmanager
+def connect(path: Path, read_only: bool = False):
+    """Open a file, and close it at the end.
+
+    Raises
+    ------
+    FormatError
+        If it is not a dataset, or damaged. Errors that may go away, e.g. a full disk or
+        a file that is in use, are raised as sqlite3.OperationalError or OSError.
+    """
+    connection = None
+    try:
+        if read_only:
+            uri = Path(path).resolve().as_uri() + "?mode=ro"
+            connection = sqlite3.connect(
+                uri, uri=True, timeout=TIMEOUT, isolation_level=None
+            )
+        else:
+            connection = sqlite3.connect(path, timeout=TIMEOUT, isolation_level=None)
+        yield connection
+    except (sqlite3.OperationalError, sqlite3.ProgrammingError):
+        raise
+    except sqlite3.DatabaseError as e:
+        raise FormatError(f"{path}: {e}") from e
+    finally:
+        if connection is not None:
+            connection.close()
+
+
+@contextmanager
+def reading(path: Path):
+    """Open a file for reading."""
+    if not Path(path).is_file():
+        raise FileNotFoundError(f"There is no file {path}")
+    try:
+        with connect(path, read_only=True) as connection:
+            # everything below sees the same state of the file
+            connection.execute("BEGIN")
+            check(connection, path)
+            yield connection
+        return
+    except sqlite3.OperationalError as e:
+        if "readonly" not in str(e):
+            raise
+    # the program that wrote it was killed: SQLite has to undo half a write first
+    with connect(path) as connection:
+        check(connection, path)
+    with connect(path, read_only=True) as connection:
+        connection.execute("BEGIN")
+        check(connection, path)
+        yield connection
+
+
+def check(connection: sqlite3.Connection, path: Path) -> None:
+    """Raise a FormatError if this is not one of our files."""
+    if connection.execute("PRAGMA application_id").fetchone()[0] != APPLICATION_ID:
+        raise FormatError(f"{path} is not a dataset of hardware-control")
+    check_version(connection.execute("PRAGMA user_version").fetchone()[0])
+
+
+def _is_empty(connection: sqlite3.Connection) -> bool:
+    return not connection.execute("SELECT count(*) FROM sqlite_master").fetchone()[0]
+
+
+def _create(connection: sqlite3.Connection, info: Info) -> None:
+    connection.execute(f"PRAGMA application_id = {APPLICATION_ID}")
+    connection.execute("PRAGMA user_version = 1")
+    connection.execute("CREATE TABLE info (name TEXT PRIMARY KEY, value TEXT)")
+    connection.execute("INSERT INTO info VALUES ('dataset', ?)", (info.dataset,))
+    connection.execute(
+        "CREATE TABLE columns (position INTEGER PRIMARY KEY, column_name TEXT,"
+        " key TEXT, name TEXT, unit TEXT, type TEXT)"
+    )
+    connection.execute("CREATE TABLE runs (started REAL PRIMARY KEY, info TEXT)")
+    connection.execute("CREATE TABLE data (row INTEGER PRIMARY KEY)")
+
+
+def _read_columns(connection: sqlite3.Connection) -> list[tuple[str, Column]]:
+    """Return the name in the table "data" and the description of all columns."""
+    return [
+        (name, Column(*column))
+        for name, *column in connection.execute(
+            "SELECT column_name, key, name, unit, type FROM columns ORDER BY position"
+        )
+    ]
+
+
+def _read_info(connection: sqlite3.Connection) -> Info:
+    (dataset,) = connection.execute(
+        "SELECT value FROM info WHERE name = 'dataset'"
+    ).fetchone()
+    runs = connection.execute("SELECT info FROM runs ORDER BY started")
+    columns = [column for _, column in _read_columns(connection)]
+    return Info(dataset, columns, [json.loads(run) for (run,) in runs])
+
+
+def _add_columns(connection: sqlite3.Connection, columns: list[Column]) -> None:
+    """Add columns to the table "data"."""
+    # upper and lower case are the same for SQLite, but not for us
+    used = {name.casefold() for name, _ in _read_columns(connection)} | {"row"}
+    if len(used) + len(columns) > MAX_COLUMNS:
+        raise DifferentFile(f"SQLite allows only {MAX_COLUMNS} columns")
+    for column in columns:
+        base = name = column.key.replace("\0", "")
+        number = 1
+        while name.casefold() in used:
+            number += 1
+            name = f"{base} {number}"
+        used.add(name.casefold())
+        connection.execute(f"ALTER TABLE data ADD COLUMN {quoted(name)}")
+        connection.execute(
+            "INSERT INTO columns (column_name, key, name, unit, type)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (name, column.key, column.name, column.unit, column.type),
+        )
+        if column.key == TIME:
+            connection.execute(f"CREATE INDEX data_time ON data ({quoted(name)})")
+
+
+def append(path: Path, table: Table) -> None:
+    """Add rows to a file, and create it if needed. Either all rows are added or none."""
+    with connect(path) as connection:
+        if new := _is_empty(connection):
+            # give space back when old rows are deleted, only possible at the start
+            connection.execute("PRAGMA auto_vacuum = INCREMENTAL")
+        else:
+            check(connection, path)
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            if new:
+                _create(connection, table.info)
+            _append(connection, table)
+            connection.execute("COMMIT")
+        except BaseException:
+            if connection.in_transaction:
+                connection.execute("ROLLBACK")
+            raise
+
+
+def _append(connection: sqlite3.Connection, table: Table) -> None:
+    old = _read_info(connection)
+    new = merge_info(old, table.info)
+    if missing := new.columns[len(old.columns) :]:
+        _add_columns(connection, add_types(missing, table.data))
+    for before, after in zip(old.columns, new.columns, strict=False):
+        if before != after:
+            connection.execute(
+                "UPDATE columns SET name = ?, unit = ? WHERE key = ?",
+                (after.name, after.unit, after.key),
+            )
+    for run in new.runs[len(old.runs) :]:
+        connection.execute(
+            "INSERT OR IGNORE INTO runs VALUES (?, ?)",
+            (run.get("started"), json.dumps(run)),
+        )
+
+    columns = [
+        (name, column.type, table.data[column.key])
+        for name, column in _read_columns(connection)
+        if column.key in table.data
+    ]
+    names = ", ".join(quoted(name) for name, _, _ in columns)
+    marks = ", ".join("?" * len(columns))
+    values = [
+        [encode(value, column_type) for value in column]
+        for _, column_type, column in columns
+    ]
+    if columns:
+        connection.executemany(
+            f"INSERT INTO data ({names}) VALUES ({marks})", zip(*values, strict=True)
+        )
+
+
+def read_info(path: Path) -> Info:
+    """Return the name of the dataset and the columns, without the data."""
+    with reading(path) as connection:
+        return _read_info(connection)
+
+
+def _where(
+    connection: sqlite3.Connection, start: float | None, end: float | None
+) -> tuple[str, list]:
+    """Return the condition for a time range, and its values."""
+    names = [name for name, column in _read_columns(connection) if column.key == TIME]
+    conditions, values = [], []
+    for sign, limit in ((">=", start), ("<=", end)):
+        if limit is not None and names:
+            conditions.append(f"{quoted(names[0])} {sign} ?")
+            values.append(limit)
+    return (" WHERE " + " AND ".join(conditions) if conditions else ""), values
+
+
+def read_parts(
+    path: Path,
+    start: float | None = None,
+    end: float | None = None,
+    keys: Iterable[str] | None = None,
+    size: int = 20_000,
+) -> Iterator[Table]:
+    """Return the rows from start to end in parts, so that all fit in memory."""
+    with reading(path) as connection:
+        info = _read_info(connection)
+        wanted = None if keys is None else set(keys)
+        columns = [
+            (name, column)
+            for name, column in _read_columns(connection)
+            if wanted is None or column.key in wanted
+        ]
+        info.columns = [column for _, column in columns]
+        if not columns:
+            yield Table(info, {})
+            return
+        where, values = _where(connection, start, end)
+        names = ", ".join(quoted(name) for name, _ in columns)
+        cursor = connection.execute(
+            f"SELECT {names} FROM data{where} ORDER BY row", values
+        )
+        first = True
+        while (rows := cursor.fetchmany(size)) or first:
+            first = False
+            data = {
+                column.key: [decode(row[i], column.type) for row in rows]
+                for i, (_, column) in enumerate(columns)
+            }
+            yield Table(info, data)
+
+
+def read(
+    path: Path,
+    start: float | None = None,
+    end: float | None = None,
+    keys: Iterable[str] | None = None,
+) -> Table:
+    """Return the rows from start to end, by default all."""
+    return merge_tables(read_parts(path, start, end, keys))
+
+
+def time_range(path: Path) -> tuple[float, float] | None:
+    """Return the time of the first and the last row, or None if there are no rows."""
+    with reading(path) as connection:
+        for name, column in _read_columns(connection):
+            if column.key == TIME:
+                name = quoted(name)
+                # two statements, so that SQLite uses the index
+                first = connection.execute(f"SELECT min({name}) FROM data").fetchone()
+                last = connection.execute(f"SELECT max({name}) FROM data").fetchone()
+                return None if first[0] is None else (first[0], last[0])
+    return None
+
+
+def delete_oldest(path: Path, size: int) -> int:
+    """Delete the oldest rows, about ``size`` bytes, and make the file smaller.
+
+    Returns
+    -------
+    int
+        The number of rows that are left
+    """
+    with connect(path) as connection:
+        check(connection, path)
+        file_size = Path(path).stat().st_size
+        first, last, count = connection.execute(
+            "SELECT min(row), max(row), count(*) FROM data"
+        ).fetchone()
+        if not count:
+            return 0
+        share = min(1.0, size / max(file_size, 1))
+        limit = first + math.ceil((last - first + 1) * share)
+        connection.execute("DELETE FROM data WHERE row < ?", (limit,))
+        connection.execute("PRAGMA incremental_vacuum").fetchall()
+        return connection.execute("SELECT count(*) FROM data").fetchone()[0]
+
+
+def delete_all(path: Path) -> None:
+    """Delete all rows."""
+    with connect(path) as connection:
+        check(connection, path)
+        connection.execute("DELETE FROM data")
+        connection.execute("PRAGMA incremental_vacuum").fetchall()

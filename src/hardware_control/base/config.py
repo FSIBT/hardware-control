@@ -1,5 +1,6 @@
 """The configuration file of a program that uses hardware-control."""
 
+from collections.abc import Callable
 from pathlib import Path
 import re
 import sys
@@ -54,28 +55,22 @@ def load_config(app_name: str) -> dict:
         raise ConfigError(f"Cannot read {filename}: {e}") from e
 
 
-def logging_config(app_name: str) -> dict:
-    """Read and check the section 'logging' of the configuration file.
+def _read_section(app_name: str, name: str, allowed: set[str]) -> tuple[dict, Callable]:
+    """Read a section with a directory and a maximum size of its files.
 
     Returns
     -------
-    dict
-        Only the values that are in the file: directory (a Path),
-        max_total_mb and backups
-
-    Raises
-    ------
-    ConfigError
-        If the file has a mistake
+    tuple
+        The values that are in the file, and a function to create a ConfigError
     """
 
     def error(message):
-        return ConfigError(f"{config_file(app_name)}, section [logging]: {message}")
+        return ConfigError(f"{config_file(app_name)}, section [{name}]: {message}")
 
-    section = load_config(app_name).get("logging", {})
+    section = load_config(app_name).get(name, {})
     if not isinstance(section, dict):
         raise error("this must be a section, not a value")
-    if unknown := set(section) - {"directory", "max_total_mb", "backups"}:
+    if unknown := set(section) - allowed:
         raise error(f"unknown setting {', '.join(sorted(unknown))}")
 
     result = dict(section)
@@ -91,6 +86,46 @@ def logging_config(app_name: str) -> dict:
         # nan is not larger than 0 and inf is not a size
         if type(value) not in (int, float) or not 0 < value < float("inf"):
             raise error("max_total_mb must be a number larger than 0")
+    return result, error
+
+
+def history_config(app_name: str) -> dict:
+    """Read and check the section 'history' of the configuration file.
+
+    Returns
+    -------
+    dict
+        Only the values that are in the file: enabled, directory (a Path), and
+        max_total_mb
+
+    Raises
+    ------
+    ConfigError
+        If the file has a mistake
+    """
+    allowed = {"enabled", "directory", "max_total_mb"}
+    result, error = _read_section(app_name, "history", allowed)
+    if not isinstance(result.get("enabled", True), bool):
+        raise error("enabled must be true or false")
+    return result
+
+
+def logging_config(app_name: str) -> dict:
+    """Read and check the section 'logging' of the configuration file.
+
+    Returns
+    -------
+    dict
+        Only the values that are in the file: directory (a Path),
+        max_total_mb and backups
+
+    Raises
+    ------
+    ConfigError
+        If the file has a mistake
+    """
+    allowed = {"directory", "max_total_mb", "backups"}
+    result, error = _read_section(app_name, "logging", allowed)
     if "backups" in result:
         if type(result["backups"]) is not int or result["backups"] < 1:
             raise error("backups must be an integer of at least 1")

@@ -313,7 +313,7 @@ channels of any experiment from the server. A read token is enough:
    dataset.track_instrument("server_B", "B_ng_on")
    dataset.track_instrument("server_B", "B_hv")
    dataset.start_updates(60)
-   dataset.start_autosave(interval=300, file_format="JSON", filename="from_B")
+   dataset.start_autosave(filename="from_B")
    app.add_dataset(dataset)
 
 ``"B/ng_on"`` becomes the parameter ``B_ng_on``. Pass a dict

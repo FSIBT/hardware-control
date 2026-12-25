@@ -1,6 +1,5 @@
 """Tests for Dataset functionality."""
 
-import tempfile
 from pathlib import Path
 import sys
 
@@ -48,16 +47,6 @@ class TestDataset:
         assert "inst1:current" in df.columns
         assert len(df) == 2
 
-    def test_header_get_instruments(self):
-        """Test header generation with instrument names."""
-        ds = Dataset("test")
-        ds.data["inst1:voltage"].append("5.0")
-        ds.data["inst2:temperature"].append("25.0")
-
-        header = ds.header_get_instruments()
-        assert "voltage" in header
-        assert "temperature" in header
-
     def test_clear_data(self):
         """Test clearing dataset."""
         ds = Dataset("test")
@@ -69,36 +58,7 @@ class TestDataset:
         ds.clear()
 
         assert len(ds.data["inst1:voltage"]) == 0
-        assert ds.autosave_next_row == 0
-
-    def test_save_txt(self):
-        """Test saving data to text file."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            filepath = Path(tmpdir) / "test_output.txt"
-            ds = Dataset("test")
-
-            # Add data
-            ds.data["inst1:voltage"].extend(["5.0", "6.0"])
-            ds.data["inst1:current"].extend(["0.5", "0.6"])
-
-            ds.save_txt(filepath)
-
-            assert filepath.exists()
-            content = filepath.read_text()
-            assert "5.0" in content
-            assert "6.0" in content
-            assert "0.5" in content
-
-    def test_save_json(self):
-        """Test saving data to JSON file."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            filepath = Path(tmpdir) / "test_output.json"
-            ds = Dataset("test")
-            ds.data["inst1:voltage"].extend(["5.0", "6.0"])
-
-            ds.save_json(filepath)
-
-            assert filepath.exists()
+        assert len(ds) == 0
 
     def test_length(self):
         """Test dataset length calculation."""

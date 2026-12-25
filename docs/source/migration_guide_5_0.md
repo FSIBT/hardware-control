@@ -50,6 +50,24 @@ Your calls of `ZMQSingleInstrument` and `add_remote_instrument` still work.
 - The remote program connects to its instrument when it starts, and no longer waits
   for the App.
 
+## Datasets and files
+
+- The time is now a number: replace `float(dataset.data["time:time"][-1])` by
+  `dataset.last("time:time")`.
+- `dataset.data` has only the latest 100,000 rows. Use `dataset.read(start, end).data` or
+  `dataset.to_pandas(start=..., end=...)` for older ones, or set `dataset.max_rows`.
+- `start_autosave()` writes an SQLite file now, not JSON. To keep JSON, use
+  `start_autosave(file_format="JSON")`. The rows are added to an existing file; a file
+  from version 4 is not changed, and the new rows go to a file with `-2` in its name.
+- If you read the files in your own programs, use `hc.Dataset.load(filename)`. It also
+  reads the JSON, pickle, and npy files from version 4. If you read them directly, note that
+  there is a new key `_info`, and that arrays in JSON files are dictionaries.
+- The format TXT is now CSV. Read it with `pandas.read_csv(filename, comment="#")`.
+- A format of your own (`add_save_format`) gets the dataset as before. Use `dataset.read()`
+  in it instead of `dataset.data` to save also the older rows.
+
+See [Saving Data](saving_data.md) for all formats and settings.
+
 ## Your own drivers
 
 Tell `add_parameter` the type of each parameter, and if you like also its unit

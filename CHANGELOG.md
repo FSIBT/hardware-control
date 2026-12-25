@@ -8,6 +8,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Breaking changes
+- Datasets keep the latest 100,000 rows in memory (`Dataset.max_rows`). Older ones are
+  read from files with `Dataset.read()` and `Dataset.to_pandas()`. The time in
+  `Dataset.data["time:time"]` is a number and not text
+- `Dataset.start_autosave()` writes SQLite files by default. It never replaces an old
+  file: before, JSON, pickle, and npy files were replaced at the next start of the
+  program. The default filename has the name of the dataset
+- The format TXT is replaced by CSV, and `save_txt()`, `save_json()`, `save_pickle()`,
+  `save_npy()`, and `header_get_instruments()` of a Dataset by `save()`
+- The files have a description of the columns, in JSON, pickle, and npy files with the
+  key `_info`
+- "Save Data" in the menu saves a file for each dataset
 - Keysight E36300: the control `KeysightPowerSupply` no longer sets the mode,
   voltages, currents, and the overvoltage protection when it is created. Do this
   in a function for `App.on_online()`, see the migration guide
@@ -50,6 +61,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `App.zmq_publisher_address` is gone
 
 ### Added
+- Datasets can be saved as SQLite, CSV, HDF5, and Parquet. All formats keep the exact
+  values and types, and `Dataset.load()` reads them again. HDF5 and Parquet need
+  `pip install "hardware-control[hdf5]"` or `[parquet]`
+- The App keeps the history of all datasets, also over a restart, and a crash loses at
+  most the last 10 s. The files have at most 1 GB, then the oldest data is deleted. See
+  "Saving Data" in the How To section for the settings
+- `Dataset.start_autosave(new_file="daily")` starts a new file every day
+- Files are written in the background and no longer stop the program for a moment. If
+  this fails, e.g. since the disk is full, the data is kept and written later
 - Parameters can be numpy arrays, lists, dictionaries, and text with spaces.
   Large arrays are not copied between a driver and the App if the parameter is
   added with `copy=False`
@@ -114,6 +134,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unknown turns off
 
 ### Fixed
+- Two datasets with autosave and no filename wrote to the same file
+- The table with the data was slow with many rows, showed True as 1, and did not show
+  datasets that were added later
+- An array in a dataset could change later if the driver uses its memory again
 - Keysight E36300: the command for the overvoltage protection (`CH<X>_V_PROT`) had
   no comma before the channel. It now takes effect: an output above its limit
   switches off. Along the manual, not tested with the instrument

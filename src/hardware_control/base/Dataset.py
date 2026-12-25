@@ -1,12 +1,9 @@
 from collections import defaultdict
-from contextlib import contextmanager
+from collections.abc import Callable, Iterable, Iterator
 import datetime
-import json
 import logging
-import os
+import math
 from pathlib import Path
-import pickle
-import tempfile
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -14,12 +11,19 @@ import numpy as np
 
 from PyQt6.QtCore import QObject, QTimer
 
-from .parameter import to_json
+from . import storage
+from .config import safe_filename
+from .storage import TIME, Column, Info, Table
+from .storage.target import Target
 
 if TYPE_CHECKING:
     import pandas as pd
 
 logger = logging.getLogger(__name__)
+
+# how often the history is written, in seconds. A crash loses at most this much
+HISTORY_INTERVAL = 10
+Time = float | datetime.datetime
 
 ALIAS_REMOVED = (
     "a dataset has no names of its own since version 5. Use "
@@ -27,33 +31,11 @@ ALIAS_REMOVED = (
 )
 
 
-@contextmanager
-def replace_file(filename: Path, mode: str = "w", **kwargs):
-    """Open a temporary file that replaces ``filename`` once it is complete.
-
-    If writing fails or the program is stopped, the old file is kept.
-    """
-    # write to the target of a symbolic link instead of replacing the link
-    filename = Path(filename).resolve()
-    fd, name = tempfile.mkstemp(dir=filename.parent, prefix=f".{filename.name}.")
-    temporary = Path(name)
-    try:
-        with open(fd, mode, **kwargs) as outfile:
-            yield outfile
-            outfile.flush()
-            os.fsync(outfile.fileno())
-        # mkstemp makes the file private, use the normal permissions instead
-        try:
-            permissions = filename.stat().st_mode & 0o777
-        except FileNotFoundError:
-            umask = os.umask(0)
-            os.umask(umask)
-            permissions = 0o666 & ~umask
-        temporary.chmod(permissions)
-        temporary.replace(filename)
-    except BaseException:
-        temporary.unlink(missing_ok=True)
-        raise
+def to_seconds(value: Time | None) -> float | None:
+    """Return a time in seconds since 1970."""
+    if isinstance(value, datetime.datetime):
+        return value.timestamp()
+    return value
 
 
 class Dataset(QObject):
@@ -62,8 +44,14 @@ class Dataset(QObject):
     A Dataset object collects the values of each instrument parameter in a given list
     of parameters once per a given time interval in the Dataset's self.data dictionary. For
     each parameter, self.data has a key (of the format 'instrument:parameter')
-    which accesses a list with all returned values for the given parameter. self.data
-    also has a key ('time:time') with the times at which the values were returned.
+    which accesses a list with the returned values for the given parameter. self.data
+    also has a key ('time:time') with the times at which the values were returned, in
+    seconds since 1970.
+
+    self.data only has the latest rows, at most ``max_rows`` (100,000 by default, or about
+    a day with a new row every second). Older ones are in the history of the App, see
+    :class:`~hardware_control.base.storage.target.History`. Use :meth:`read` or
+    :meth:`to_pandas` to get these too.
 
     The values are taken from app._data, meaning that they are not taken
     directly from the instrument; a Dataset therefore does not communicate
@@ -83,7 +71,7 @@ class Dataset(QObject):
     Use :meth:`.App.set_name` to give the parameters names for plots, tables, and files.
     """
 
-    _built_in_save_formats = ["JSON", "Pickle", "NPY", "TXT"]
+    _built_in_save_formats = tuple(storage.FORMAT_NAMES)
 
     def __init__(self, name: str, app=None) -> None:
         super().__init__()
@@ -93,13 +81,23 @@ class Dataset(QObject):
 
         # The autosave option appends the latest data to the output file
         self.autosave_enabled = False
-        self.autosave_interval = 120.0  # in seconds
-        self.autosave_format = "JSON"
+        self.autosave_interval = 10.0  # in seconds
+        self.autosave_format = "SQLITE"
         self.autosave_filename = Path(f"autosave_{self.name}")
-        # for some autosave formats it makes sense to only append new
-        # rows, so we keep track of the rows that already have been
-        # written to the output file
-        self.autosave_next_row = 0
+        # where the rows are written, and which ones are still missing there
+        self._autosave_target: Target | None = None
+        self._history_target: Target | None = None
+
+        # the number of rows to keep in memory
+        self.max_rows = 100_000
+        # The number of the first row in self.data. Rows are counted from the start of the
+        # program, and rows before this one are no longer in memory.
+        self._first_row = 0
+        # the first row, and the time, from which on data belongs to this run
+        self._start_row = 0
+        self._start_time: float | None = None
+        # the columns of a dataset that was loaded from a file
+        self._loaded_columns: dict[str, Column] = {}
 
         self.instruments = []
         self.update_interval = 10.0  # in seconds
@@ -114,6 +112,9 @@ class Dataset(QObject):
 
         self.update_timer = QTimer(self)
         self.update_timer.timeout.connect(self.update_data)
+
+        self.history_timer = QTimer(self)
+        self.history_timer.timeout.connect(self.write_history)
 
     def __repr__(self) -> str:
         return f"Dataset {self.name} @ {hex(id(self))}"
@@ -130,10 +131,27 @@ class Dataset(QObject):
 
         return len(self.data[first_key])
 
+    @property
+    def first_row(self) -> int:
+        """The number of the first row in self.data, counted from the start."""
+        return self._first_row
+
     def clear(self) -> None:
-        """Clear the Dataset's contents."""
+        """Delete all data, also the history of the App.
+
+        Files that were saved, or that autosave writes to, are not changed.
+        """
+        self._first_row += len(self)
+        self._start_row, self._start_time = self._first_row, None
         self.data = defaultdict(list)
-        self.autosave_next_row = 0
+        if (target := self._history_target) is not None:
+
+            def delete():
+                for file in target.files(self.name):
+                    storage.sqlite.delete_all(file)
+
+            # after what is still being written
+            self._run(delete)
 
     def track_instrument(
         self,
@@ -205,8 +223,10 @@ class Dataset(QObject):
 
         This is the one from :meth:`.App.set_name`, or else ``instrument:parameter``.
         """
-        if key == "time:time":
+        if key == TIME:
             return "Time"
+        if key in self._loaded_columns:
+            return self._loaded_columns[key].name or key
         if self.app is None:
             return key
         return self.app.get_name(*key.split(":", 1), default=key)
@@ -222,30 +242,116 @@ class Dataset(QObject):
         column = self.data.get(key)
         return column[-1] if column else None
 
+    def columns(self) -> list[Column]:
+        """Return the name, unit, and type of all columns."""
+        return [self._column(key) for key in self.data]
+
+    def _column(self, key: str) -> Column:
+        if key in self._loaded_columns:
+            return self._loaded_columns[key]
+        if key == TIME:
+            return Column(key, "Time", "s", "float")
+        unit, value_type = "", None
+        if ":" in key and hasattr(self.app, "get_parameter_description"):
+            instrument, parameter = key.split(":", 1)
+            unit = self.app.get_unit(instrument, parameter)
+            description = self.app.get_parameter_description(instrument, parameter)
+            value_type = description.as_dict()["type"]
+        return Column(key, self.get_name(key), unit, value_type)
+
     def start_autosave(
         self,
-        interval: float = 120,
-        file_format: str = "JSON",
-        filename: str = "autosave",
+        interval: float | None = None,
+        file_format: str = "SQLITE",
+        filename: str | Path | None = None,
+        new_file: str | None = None,
     ) -> None:
-        """Activates the dataset's autosave feature."""
-        self.autosave_enabled = True
-        self.autosave_interval = interval
+        """Save new rows to a file from now on.
+
+        An existing file is never replaced: the new rows are added to it. If it belongs
+        to something else, or cannot take the columns, "-2" is added to the filename.
+
+        Parameters
+        ----------
+        interval
+            Time between saving in seconds. By default 10 for SQLite and 120 for others.
+        file_format
+            SQLITE, CSV, HDF5, PARQUET, JSON, PICKLE, or NPY, see :meth:`save`
+        filename
+            By default ``autosave_<name of the dataset>``. The ending is added.
+        new_file
+            "daily" to start a new file every day at midnight, with the date in the name,
+            or "never". By default "daily" for Parquet, and "never" for all others.
+
+        Raises
+        ------
+        ValueError
+            If the format is not known
+        ImportError
+            If the format needs a package that is not installed
+        """
+        if new_file not in (None, "daily", "never"):
+            raise ValueError(f"new_file must be 'daily' or 'never', not '{new_file}'")
+        file_format = self._check_format(file_format)
+        if interval is None:
+            interval = HISTORY_INTERVAL if file_format == "SQLITE" else 120
+        if filename is None:
+            filename = f"autosave_{safe_filename(self.name)}"
+        self.stop_autosave()
         self.autosave_format = file_format
         self.autosave_filename = Path(filename)
-
-        self.autosave_timer.start(1_000 * self.autosave_interval)
+        if file_format in storage.FORMATS:
+            daily = new_file == "daily" or (
+                new_file is None and file_format == "PARQUET"
+            )
+            self._autosave_target = Target(
+                file_format, self.autosave_filename, daily, self._first_row
+            )
+        elif new_file == "daily":
+            raise ValueError(f"new_file is not possible for the format {file_format}")
+        self.autosave_enabled = True
+        self.set_save_interval(interval)
+        self.autosave_timer.start()
 
         logger.debug(
             f"Dataset {self.name} activated autosave."
             f" Interval: {self.autosave_interval} s"
         )
 
+    def stop_autosave(self) -> None:
+        """Save the last rows and stop saving."""
+        if self.autosave_enabled:
+            self.autosave()
+        self.autosave_enabled = False
+        self.autosave_timer.stop()
+        self._autosave_target = None
+
+    def _check_format(self, file_format: str) -> str:
+        """Return the name of a format, or raise an error that says what is wrong."""
+        name = file_format.upper()
+        if name == "TXT":
+            logger.warning(
+                "The format TXT is no longer available, using CSV (dataset"
+                f" '{self.name}')"
+            )
+        if name in storage.FORMAT_NAMES:
+            name = storage.FORMAT_NAMES[name]
+            # raises an ImportError if a package is missing
+            getattr(storage.FORMATS[name], "require", lambda: None)()
+            return name
+        for added in getattr(self.app, "additional_save_formats", {}):
+            if added.upper() == name:
+                return added
+        raise ValueError(
+            f"Unknown file format '{file_format}', use one of"
+            f" {', '.join(storage.FORMATS)}"
+        )
+
     def start_updates(self, interval: float = 10) -> None:
         """Start automaticaly logging data every `interval` seconds."""
         self.update_interval = interval
 
-        self.update_timer.start(1_000 * self.update_interval)
+        self.update_timer.start(int(1_000 * self.update_interval))
 
         logger.debug(
             f"Dataset {self.name} started update mode."
@@ -255,130 +361,205 @@ class Dataset(QObject):
     def set_save_interval(self, interval: float) -> None:
         """Set the autosave interval in seconds."""
         self.autosave_interval = interval
-        self.autosave_timer.setInterval(1_000 * self.autosave_interval)
+        self.autosave_timer.setInterval(int(1_000 * self.autosave_interval))
 
     def set_update_interval(self, interval: float) -> None:
         """Set the update interval (when a new row is added) in seconds."""
         self.update_interval = interval
-        self.update_timer.setInterval(1e3 * self.update_interval)
+        self.update_timer.setInterval(int(1_000 * self.update_interval))
 
     def autosave(self) -> None:
-        """Autosave data."""
+        """Save the new rows to the file of :meth:`start_autosave`."""
+        if not self.autosave_enabled:
+            return
         logger.debug(f"Dataset {self.name} autosaving to file {self.autosave_filename}")
+        if self._autosave_target is not None:
+            self._write(self._autosave_target)
+            return
+        try:  # a format that was added to the App
+            self.save(self.autosave_filename, self.autosave_format)
+        except Exception:
+            # this runs from a timer, where an exception ends the program
+            logger.exception(f"Autosave of dataset '{self.name}' failed")
 
-        if self.autosave_enabled:
-            try:
-                self.save(self.autosave_filename, self.autosave_format)
-            except Exception:
-                # this runs from a timer, where an exception ends the program
-                logger.exception(f"Autosave of dataset '{self.name}' failed")
+    def write_history(self) -> None:
+        """Save the new rows to the history of the App.
 
-    def save_txt(self, filename: Path, header: str | None = None) -> None:
-        """Save data as a txt file.
+        This is not needed if autosave writes SQLite files, which are then the history.
+        """
+        target = self._history()
+        if target is not None and target is self._history_target:
+            self._write(target)
+            self._run(self.app.history.limit_size)
+
+    def _history(self) -> Target | None:
+        """The files with the older rows, or None if there are none."""
+        target = self._autosave_target
+        if target is not None and target.file_format == "SQLITE":
+            return target
+        history = getattr(self.app, "history", None)
+        if history is None or history.directory is None:
+            return None
+        if self._history_target is None:
+            path = history.directory / safe_filename(self.name)
+            self._history_target = Target("SQLITE", path, next_row=self._first_row)
+        return self._history_target
+
+    def close(self) -> None:
+        """Save the last rows, called by the App at the end."""
+        for timer in (self.update_timer, self.history_timer, self.autosave_timer):
+            timer.stop()
+        self.autosave()
+        if self.data:
+            self.write_history()
+
+    def _run(self, job: Callable[[], None]) -> None:
+        """Run a function in the thread of the App that writes files."""
+        writer = getattr(self.app, "writer", None)
+        if writer is None:
+            job()
+        else:
+            writer.run(job)
+
+    def _write(self, target: Target) -> None:
+        """Write the rows that are not in a file yet."""
+        if target.busy:
+            return
+        first_row = max(target.next_row, self._first_row)
+        start = first_row - self._first_row
+        if start >= len(self):
+            return
+        table = self._in_memory().part(start, len(self))
+        target.busy = True
+        self._run(lambda: target.write(table, first_row))
+
+    def _in_memory(self) -> Table:
+        """Return the rows in self.data."""
+        length = len(self)
+        # a column can be shorter if the program changes self.data
+        data = {
+            key: values
+            if len(values) == length
+            else (values + [None] * length)[:length]
+            for key, values in self.data.items()
+        }
+        runs = []
+        if hasattr(self.app, "get_run_info"):
+            runs.append(self.app.get_run_info())
+        return Table(Info(self.name, self.columns(), runs), data)
+
+    def read(
+        self,
+        start: Time | None = None,
+        end: Time | None = None,
+        columns: Iterable[str] | None = None,
+    ) -> Table:
+        """Return the rows between two times, also those that are no longer in memory.
+
+        Parameters
+        ----------
+        start
+            A datetime, or seconds since 1970. This can be before the start of the
+            program, if there is still data in the history. By default all rows since the
+            program was started, or since the last :meth:`clear`.
+        end
+            By default now
+        columns
+            Only return these keys
+
+        Returns
+        -------
+        Table
+            ``.data`` has a list for each column, like ``Dataset.data``
+        """
+        start, end = to_seconds(start), to_seconds(end)
+        columns = None if columns is None else set(columns)
+        return storage.merge_tables(self._tables(start, end, columns))
+
+    def _tables(
+        self,
+        start: float | None = None,
+        end: float | None = None,
+        columns: set[str] | None = None,
+    ) -> Iterator[Table]:
+        """Return the rows from the files and from memory, the oldest first."""
+        memory = self._in_memory()
+        times = memory.data.get(TIME)
+        first = times[0] if times else math.inf
+        begin = self._start_time if start is None else start
+        if begin is not None and begin < first and (target := self._history()):
+            before = math.nextafter(first, -math.inf)
+            before = before if end is None else min(before, end)
+            yield from target.tables(memory.info, begin, before, columns)
+        yield memory.between(start, end).only(columns)
+
+    def save(self, filename: str | Path, file_format: str | None = None) -> None:
+        """Save all rows since the start of the program to a new file.
+
+        An old file with this name is replaced once the new one is complete.
 
         Parameters
         ----------
         filename
-            filename to be used. If the file already exists, the data will be
-            appended to it.
-        header
-            None or string to be used as a header. If given, the header should include
-            the datetime. Each line of the header must end with \\\\n.
+            The ending is added if needed
+        file_format
+            One of these, upper and lower case are the same. By default from the ending
+            of the filename. All of them can be read with :meth:`load` and return the
+            same values and types.
+
+            | SQLITE: a database, the default for autosave
+            | CSV: text, for all other programs
+            | HDF5: needs ``pip install "hardware-control[hdf5]"``
+            | PARQUET: needs ``pip install "hardware-control[parquet]"``
+            | JSON, PICKLE, NPY: for small datasets, since these files are read and
+              written completely each time
+
+        Raises
+        ------
+        ValueError
+            If the format is not known, or autosave uses this file
         """
-        if filename.suffix != ".txt":
-            filename = filename.with_suffix(".txt")
-
-        # Write header if file doesn't exist
-        if not filename.is_file():
-            if header is None:
-                # write default header
-                with filename.open("w") as outfile:
-                    outfile.write(
-                        f"# {datetime.datetime.today().strftime('%Y-%m-%d')}\n"
-                        f"# Logfile from hardware_control run\n"
-                    )
-
-                    datastructure = self.header_get_instruments()
-
-                    outfile.write(f"{datastructure}\n")
-
-            else:
-                with filename.open("w") as outfile:
-                    outfile.write(header)
-
-        # Write data to file
-        with filename.open("a") as outfile:
-            length = len(self)
-            while self.autosave_next_row < length:
-                # Write line
-                # without the spaces in a value, since they separate the columns
-                line = " ".join(
-                    "".join(str(self.data[key][self.autosave_next_row]).split())
-                    for key in self.data
-                )
-                outfile.write(line + "\n")
-
-                # Move pointer to next line
-                self.autosave_next_row += 1
-
-    def header_get_instruments(self) -> str:
-        """Create a string of all column names used in the dataset."""
-        return " ".join(
-            "Time[s]" if key == "time:time" else self.get_name(key) for key in self.data
-        )
-
-    def save_json(self, filename: Path) -> None:
-        """Save data as a json file."""
-        if filename.suffix != ".json":
-            filename = filename.with_suffix(".json")
-
-        with replace_file(filename, encoding="utf-8") as outfile:
-            json.dump(self.data, outfile, ensure_ascii=False, indent=4, default=to_json)
-
-    def save_pickle(self, filename: Path) -> None:
-        """Save data as a pickle file."""
-        if filename.suffix != ".pickle":
-            filename = filename.with_suffix(".pickle")
-        with replace_file(filename, "wb") as outfile:
-            pickle.dump(self.data, outfile)
-
-    def save_npy(self, filename: Path) -> None:
-        """Save data as a .npy file."""
-        if filename.suffix != ".npy":
-            filename = filename.with_suffix(".npy")
-        with replace_file(filename, "wb") as outfile:
-            np.save(outfile, self.data)
-
-    def save(self, filename: Path, file_format: str) -> None:
-        """Saves the Dataset to a file. Format specifies the file format.
-
-        Note: the file_format specifier is not case sensitive.
-
-        File Formats:
-           | json
-           | pickle
-           | npy
-           | txt
-        """
-        file_format = file_format.upper()
-
-        if file_format == "JSON":
-            self.save_json(filename)
-            logger.debug(f"Saved file {filename} as .json file.")
-        elif file_format == "PICKLE":
-            self.save_pickle(filename)
-            logger.debug(f"Saved file {filename} as .pickle file.")
-        elif file_format == "NPY":
-            self.save_npy(filename)
-            logger.debug(f"Saved file {filename} as .npy file.")
-        elif file_format == "TXT":
-            self.save_txt(filename)
-            logger.debug(f"Saved file {filename} as .txt file.")
-        elif self.app is not None and file_format in self.app.additional_save_formats:
+        if file_format is None:
+            file_format = storage.format_of(filename)
+        file_format = self._check_format(file_format)
+        if file_format not in storage.FORMATS:
             self.app.additional_save_formats[file_format](self, filename)
-            logger.debug(f"Saved file {filename} as '{file_format}' file.")
         else:
-            logger.warning(f"Unrecognized file format '{file_format}'.")
+            path = storage.complete_path(filename, file_format).resolve()
+            target = self._autosave_target
+            if target is not None and path in (target.path, target.current_file):
+                raise ValueError(f"autosave uses {path}, choose another filename")
+            storage.save(file_format, path, self._tables())
+        logger.debug(f"Saved dataset {self.name} to {filename} as {file_format}.")
+
+    @classmethod
+    def load(
+        cls, filename: str | Path, start: Time | None = None, end: Time | None = None
+    ) -> "Dataset":
+        """Read a file that was written by autosave or :meth:`save`.
+
+        Parameters
+        ----------
+        filename
+            The format is taken from the ending
+        start, end
+            Only read the rows between these times
+
+        Returns
+        -------
+        Dataset
+            With the name and columns from the file. It is not part of an App.
+
+        Raises
+        ------
+        ValueError
+            If the file is damaged or not a dataset
+        """
+        table = storage.load(filename, to_seconds(start), to_seconds(end))
+        dataset = cls(table.info.dataset or Path(filename).stem)
+        dataset.data.update(table.data)
+        dataset._loaded_columns = {column.key: column for column in table.info.columns}
+        return dataset
 
     def update_data(self) -> None:
         """Log values from the specified instruments in the Dataset.
@@ -390,16 +571,46 @@ class Dataset(QObject):
         """
         logger.debug(f"Updating data in Dataset {self.name}.")
 
-        self.data["time:time"].append(str(time.time()))
+        now = time.time()
+        if self._start_time is None:
+            self._start_time = now
+        self.data[TIME].append(now)
 
         for instrument, parameter, plot_ax in self.instruments:
             value = self.app.get_instrument_parameter(instrument, parameter)
             if parameter != "ONLINE" and self._is_offline(instrument):
                 value = None
+            if isinstance(value, np.ndarray):
+                # a driver can use the memory of its arrays again
+                value = value.copy()
             column = self.data[f"{instrument}:{parameter}"]
             # all columns need the same length, also if they were added later
             column.extend([None] * (len(self) - 1 - len(column)))
             column.append(value)
+        self._forget_old_rows()
+        if not self.history_timer.isActive() and self._history() is not None:
+            self.history_timer.start(1_000 * HISTORY_INTERVAL)
+
+    def _forget_old_rows(self) -> None:
+        """Delete the oldest rows from memory, but only if they are in a file."""
+        count = len(self) - self.max_rows
+        # not every time, since this moves all the others
+        if count <= self.max_rows // 10:
+            return
+        history = self._history()
+        targets = [t for t in (self._autosave_target, history) if t is not None]
+        saved = min((t.next_row for t in targets), default=self._first_row + count)
+        count = min(count, saved - self._first_row)
+        if count <= 0:
+            return
+        if history is None and self._first_row == self._start_row:
+            logger.warning(
+                f"Dataset '{self.name}' only keeps the last {self.max_rows} rows, since"
+                " the App has no history"
+            )
+        for column in self.data.values():
+            del column[:count]
+        self._first_row += count
 
     def _is_offline(self, instrument: str) -> bool:
         """Virtual instruments are never offline."""
@@ -433,6 +644,8 @@ class Dataset(QObject):
         self,
         columns: list | None = None,
         cleanup: bool = True,
+        start: Time | None = None,
+        end: Time | None = None,
     ) -> "pd.DataFrame":
         """Return a subset of columns as a pandas dataframe and optionally clean it up.
 
@@ -442,16 +655,18 @@ class Dataset(QObject):
             Keys in self.data that should be returned
         cleanup
             Remove all rows in which any of the columns has no value
+        start, end
+            Only return the rows between these times, see :meth:`read`
 
         Returns
         -------
         pd.DataFrame
             Uses the time as the index if it is one of the columns
         """
-        if columns is None:
-            data = self.data
-        else:
-            data = self.get_columns(columns)
+        if columns is not None:
+            # logs the ones that don't exist
+            columns = list(self.get_columns(columns))
+        data = self.read(start, end, columns).data
 
         # takes a while to import, and is only needed here
         import pandas as pd
@@ -469,8 +684,8 @@ class Dataset(QObject):
         if cleanup:
             df = df.dropna()
 
-        if "time:time" in df.columns:
+        if TIME in df.columns:
             # keep the column, and no name since it would be ambiguous
-            df = df.set_index("time:time", drop=False).rename_axis(None)
+            df = df.set_index(TIME, drop=False).rename_axis(None)
 
         return df

@@ -259,9 +259,7 @@ def test_app_online_and_settings(app, tmp_path, caplog):
     time.sleep(0.3)
     app.set_instrument_parameter("STUCK", "HANG", 1)
     saved = []
-    dataset = type(
-        "D", (), {"autosave_enabled": True, "autosave": lambda self: saved.append(1)}
-    )()
+    dataset = type("D", (), {"close": lambda self: saved.append(1)})()
     app.data_sets["d"] = dataset
     time.sleep(0.2)
     start = time.monotonic()

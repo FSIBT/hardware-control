@@ -1,7 +1,5 @@
 import sys
-import json
 import logging
-import os
 import signal
 from sys import platform
 from typing import Any
@@ -14,6 +12,7 @@ from PyQt6.QtGui import QAction, QCursor
 
 from .App import App
 from .remote_access_gui import RemoteAccessIndicator, RemoteAccessPopup
+from .save_dialog import save_datasets
 
 logger = logging.getLogger(__name__)
 
@@ -142,29 +141,5 @@ class HCMainWindow(QMainWindow):
             logger.error("function not supported")
 
     def save_all(self) -> None:
-        """Save all datasets to a file, specified by a file dialog"""
-
-        filename = ""
-
-        # Use file dialog to get save location
-        dlg = QFileDialog()
-        name_tuple = dlg.getSaveFileName()
-        filename = name_tuple[0]
-        if not filename:  # If cancel button was hit, name will be null
-            return
-
-        all_data = {}
-
-        # Collect all datasets data in one dictionary
-        for ds_name in self.app.data_sets:
-            set_name = self.app.data_sets[ds_name].name
-            all_data[f"{set_name}"] = self.app.data_sets[ds_name].data
-
-        # Add extension if not specified
-        ext = os.path.splitext(filename)[-1].lower()
-        if ext == "":
-            filename = filename + ".json"
-
-        # Write file
-        with open(filename, "w", encoding="utf-8") as outfile:
-            json.dump(all_data, outfile, ensure_ascii=False, indent=4)
+        """Ask for a filename and save each dataset to a file."""
+        save_datasets(self, list(self.app.data_sets.values()))
