@@ -26,7 +26,16 @@ import zmq
 from .Dataset import Dataset
 from . import messages
 from .Instrument import Instrument
-from .messages import Answer, Command, FromInstrument, Get, MessageError, Set
+from .messages import (
+    Answer,
+    Command,
+    FromInstrument,
+    FromRemote,
+    Get,
+    Message,
+    MessageError,
+    Set,
+)
 from .parameter import check_arguments, Parameter, to_json
 from .result import Result, Status
 from .ZMQAdapter import ZMQAdapter
@@ -215,18 +224,15 @@ class App(QApplication):
             self.ipaddress = "127.0.0.1"
         else:
             self.ipaddress = ipaddress
-        self.zmq_publisher_address = f"tcp://{self.ipaddress}"
         self.zmq_context = zmq.Context()
         # don't wait for messages that nobody receives when closing the app
         self.zmq_context.linger = 0
-        # to talk to all the instruments: the ones in this program are reached
-        # directly, so that large arrays don't need to be copied
+        # To talk to the instruments in this program. They are reached directly, so
+        # that large arrays don't need to be copied. Each remote instrument has its
+        # own connection.
         self.zmq_publisher = self.zmq_context.socket(zmq.PUB)
         self.zmq_local_address = "inproc://app"
         self.zmq_publisher.bind(self.zmq_local_address)
-
-        port = self.zmq_publisher.bind_to_random_port(self.zmq_publisher_address)
-        self.zmq_publisher_address = f"{self.zmq_publisher_address}:{port}"
         # to handle queries from other programs
         self.zmq_info = self.zmq_context.socket(zmq.REP)
         port = self.zmq_info.bind_to_random_port(f"tcp://{self.ipaddress}")
@@ -594,16 +600,13 @@ class App(QApplication):
         zmq_instrument.start()
 
     def add_remote_instrument(
-        self, name: str, address: str, timeout: float = 2.0
+        self, name: str, address: str, timeout: float = 2.0, token: str | None = None
     ) -> None:
         """Connect to a instrument driver on, for example, a different computer.
 
-        This is relatively straightforward since the ZMQ publishers
-        that update the data model do not care about which computer
-        they are running on. The main task is to create subscribers to
-        the already existing publishers (from the app and on the
-        remote side). This task is mostly handled by
-        :class:`~.base.ZMQRemoteAdapter.ZMQRemoteAdapter`.
+        The other computer runs a program with a
+        :class:`~.base.ZMQRemoteAdapter.ZMQSingleInstrument`. This App opens the
+        connection to it, so only the port of that program needs to be reachable.
 
         The remote program does not need to be running. Until it is, the
         instrument is offline, and it is used as soon as the program is
@@ -622,6 +625,8 @@ class App(QApplication):
            The ipaddress:port combination where the remote instrument is running
         timeout
            Seconds to wait for the remote instrument before continuing without it
+        token
+           The same token as in the remote program, if it has one
         """
         if name in self._data:
             logger.error(
@@ -630,9 +635,7 @@ class App(QApplication):
             return
 
         try:
-            remote = ZMQRemoteAdapter(
-                name, address, self.zmq_context, self.zmq_publisher_address
-            )
+            remote = ZMQRemoteAdapter(name, address, self.zmq_context, token)
         except zmq.ZMQError as e:
             logger.error(
                 f"Cannot add remote instrument '{name}', invalid address '{address}': {e}"
@@ -677,7 +680,9 @@ class App(QApplication):
 
         logger.info(f"Connected to remote instrument '{name}'")
         self.zmq_subscribers[name] = remote.subscriber
-        self.register_parameters_and_commands(name, *remote.parameters)
+        self.register_parameters_and_commands(
+            name, *remote.parameters, remote.descriptions, remote.arguments
+        )
         waiting = self._unknown_parameters.pop(name, None)
         if waiting is None:
             return
@@ -739,11 +744,11 @@ class App(QApplication):
                 except zmq.ZMQError:
                     break
                 self.last_messages[name] = time.monotonic()
-                if name in self._remote_instruments:
-                    self._remote_instruments[name].seen()
-
+                remote = self._remote_instruments.get(name)
                 try:
-                    message = messages.decode(parts, FromInstrument)
+                    message = messages.decode(
+                        parts, FromInstrument if remote is None else FromRemote
+                    )
                 except MessageError as e:
                     if name not in self._unreadable:
                         logger.error(f"Cannot read a message from '{name}': {e}")
@@ -760,6 +765,10 @@ class App(QApplication):
 
                 if name not in self._data:
                     logger.error(f"{name} not available in data model")
+                    continue
+
+                if not isinstance(message, FromInstrument):
+                    remote.handle(message)
                     continue
 
                 if isinstance(message, Answer):
@@ -1113,9 +1122,12 @@ class App(QApplication):
                 and parameter in reads
                 and not self._handling_value,
             )
-            messages.send(self.zmq_publisher, instrument, message)
+            self._send_message(instrument, message)
         except (ValueError, TypeError) as e:
             finish(Status.REJECTED, str(e))
+            return
+        except zmq.ZMQError as e:
+            finish(Status.FAILED, f"cannot send it: {e}")
             return
         self._data[instrument][parameter]["set_value"] = value
         self._expect_answer(number, instrument, parameter, value, on_result)
@@ -1153,7 +1165,18 @@ class App(QApplication):
         """
         if self.stop_threads_event.is_set() or self.zmq_publisher.closed:
             return
-        messages.send(self.zmq_publisher, instrument, Get(parameter, priority))
+        try:
+            self._send_message(instrument, Get(parameter, priority))
+        except zmq.ZMQError as e:
+            logger.debug(f"Cannot ask '{instrument}' for '{parameter}': {e}")
+
+    def _send_message(self, instrument: str, message: Message) -> None:
+        """Send a message to an instrument in this or in another program."""
+        remote = self._remote_instruments.get(instrument)
+        if remote is None:
+            messages.send(self.zmq_publisher, instrument, message)
+        else:
+            remote.send(message)
 
     @ensure_parameter_and_instrument_exists
     def call_instrument_command(
@@ -1227,9 +1250,12 @@ class App(QApplication):
                 capabilities.get("arguments", {}).get(command, {}), args
             )
             message = Command(command, priority, arguments, number)
-            messages.send(self.zmq_publisher, instrument, message)
+            self._send_message(instrument, message)
         except (ValueError, TypeError) as e:
             finish(Status.REJECTED, str(e))
+            return
+        except zmq.ZMQError as e:
+            finish(Status.FAILED, f"cannot send it: {e}")
             return
         self._expect_answer(number, instrument, command, arguments, on_result)
 

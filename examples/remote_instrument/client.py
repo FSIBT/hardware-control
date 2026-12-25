@@ -2,7 +2,7 @@
 """Client example to run a remote instrument (could be on a different computer)
 
 Usage:
-  clint.py [--dummy] [--debug] [--console] [--info]
+  client.py [--dummy] [--debug] [--console] [--info]
 
 Options:
   --dummy    use dummy connection for instruments that return semi-random data
@@ -34,6 +34,8 @@ print("")
 flow_controller = hc.instruments.Alicat_M_Series("alicat", "192.168.0.15")
 flow_controller._dummy = dummy
 
+# If other people can reach this computer, use a token: a long random text that has to be
+# the same in main_app.py, see "Instruments on Another Computer" in the documentation.
 try:
     zmqadapter = hc.ZMQSingleInstrument(flow_controller, "127.0.0.1:4444")
 except KeyboardInterrupt:

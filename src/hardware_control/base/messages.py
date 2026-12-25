@@ -82,8 +82,51 @@ class Answer(msgspec.Struct, tag="answer"):
     message: str = ""
 
 
-Message = Get | Set | Command | Value | Answer
+class Hello(msgspec.Struct, tag="hello"):
+    """An App wants to use an instrument that runs in another program.
+
+    ``app`` is different for every App. Without ``replace``, an App that already uses
+    the instrument keeps it.
+    """
+
+    app: str
+    replace: bool = True
+
+
+class Welcome(msgspec.Struct, tag="welcome"):
+    """The answer to :class:`Hello`: the parameters and commands of the instrument.
+
+    The descriptions are from :meth:`.parameter.Parameter.as_dict`.
+    """
+
+    reads: list[str]
+    sets: list[str]
+    commands: list[str]
+    descriptions: dict[str, dict] = {}
+    arguments: dict[str, dict[str, dict]] = {}
+
+
+class Descriptions(msgspec.Struct, tag="descriptions"):
+    """An instrument in another program changed something, e.g. a limit."""
+
+    descriptions: dict[str, dict]
+
+
+class Refused(msgspec.Struct, tag="refused"):
+    """The App cannot use the instrument, for ``busy`` since another App does."""
+
+    reason: str
+    busy: bool = False
+
+
+class Stop(msgspec.Struct, tag="stop"):
+    """The App was closed."""
+
+
 FromInstrument = Value | Answer
+FromRemote = FromInstrument | Welcome | Descriptions | Refused
+ToRemote = Get | Set | Command | Hello | Stop
+Message = FromRemote | ToRemote
 
 
 def topic(name: str) -> bytes:

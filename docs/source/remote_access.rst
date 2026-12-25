@@ -531,10 +531,8 @@ Security Considerations
    * On Windows the socket is a TCP port on localhost, so any local
      program can connect to it, so use a token
 
-   :class:`~hardware_control.base.ZMQRemoteAdapter.ZMQSingleInstrument`
-   is network-accessible and has no authentication either: anyone who can
-   reach its address can control the instrument. Only use it on a trusted
-   network.
+   Instruments on another computer use a different connection, which can also be
+   protected with a token, see :doc:`remote_instruments`.
 
    For remote access across networks, you would need to add:
 

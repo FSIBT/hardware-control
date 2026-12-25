@@ -39,6 +39,7 @@ class Demo(hc.HCMainWindow):
 
         # to connect to a remote instrument, we need to know the IP address and port
         # number that we have defined in the remote program. See client.py
+        # If it uses a token, add token=... here.
         # It can be started, or restarted, at any time.
         self.app.add_remote_instrument("alicat", "127.0.0.1:4444")
 

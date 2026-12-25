@@ -17,6 +17,8 @@ from hardware_control.base.gui_control import ValidatedControl
 OWN_PROCESS = "HC_TEST_APP_PROCESS"
 ADAPTER = sys.modules[hc.ZMQRemoteAdapter.__module__]
 
+TOKEN = "a long text that nobody can guess"
+
 # writes everything it is told to stdout
 REMOTE_PROGRAM = """
 import sys
@@ -39,7 +41,7 @@ class Driver(hc.Instrument):
     def close(self):
         print("closed", flush=True)
 
-hc.ZMQSingleInstrument(Driver(), sys.argv[1])
+hc.ZMQSingleInstrument(Driver(), sys.argv[1], *sys.argv[2:])
 """
 
 
@@ -61,8 +63,7 @@ def test_remote_program_starts_late_and_restarts(tmp_path, monkeypatch, caplog):
     """One test, since only one App can exist in a process."""
     from PyQt6.QtWidgets import QGroupBox
 
-    monkeypatch.setattr(ADAPTER, "CONNECTION_CHECK_INTERVAL", 0.2)
-    monkeypatch.setattr(ADAPTER, "REMOTE_TIMEOUT", 2)
+    monkeypatch.setattr(ADAPTER, "RETRY_INTERVAL", 0.1)
     with zmq.Context() as context, context.socket(zmq.REP) as s:
         address = f"127.0.0.1:{s.bind_to_random_port('tcp://127.0.0.1')}"
     programs = []
@@ -70,7 +71,7 @@ def test_remote_program_starts_late_and_restarts(tmp_path, monkeypatch, caplog):
     def start_program():
         programs.append(
             subprocess.Popen(
-                [sys.executable, "-c", REMOTE_PROGRAM, address],
+                [sys.executable, "-c", REMOTE_PROGRAM, address, TOKEN],
                 stdout=subprocess.PIPE,
                 text=True,
             )
@@ -98,7 +99,7 @@ def test_remote_program_starts_late_and_restarts(tmp_path, monkeypatch, caplog):
 
         # the program is not running: everything can be set up
         start = time.monotonic()
-        app.add_remote_instrument("PSU", address, timeout=0.2)
+        app.add_remote_instrument("PSU", address, timeout=0.2, token=TOKEN)
         assert time.monotonic() - start < 2
         assert get("ONLINE") is False
         settings = tmp_path / "settings.json"
@@ -150,8 +151,12 @@ def test_remote_program_starts_late_and_restarts(tmp_path, monkeypatch, caplog):
         assert one.instruments == [("PSU", "V", 1)]
 
         # it crashes
+        lost = []
+        program.send_signal(signal.SIGSTOP)
+        app.set_instrument_parameter("PSU", "V", 1, on_result=lost.append)
         program.send_signal(signal.SIGKILL)
-        assert wait_for(lambda: get("ONLINE") is False)
+        assert wait_for(lambda: get("ONLINE") is False, timeout=3)
+        assert lost[0].status == "failed" and "lost the connection" in lost[0].message
         assert "Lost the connection" in caplog.text
 
         # and comes back, again with the settings
@@ -167,6 +172,70 @@ def test_remote_program_starts_late_and_restarts(tmp_path, monkeypatch, caplog):
         app.close()
         assert program.wait(timeout=10) == 0
         assert program.stdout.read() == "closed\n"
+    finally:
+        for program in programs:
+            program.kill()
+            program.wait()
+            program.stdout.close()
+
+
+APP_PROGRAM = """
+import sys
+from PyQt6.QtCore import QTimer
+import hardware_control as hc
+
+address, token, value, end = sys.argv[1:]
+app = hc.App()
+app.add_remote_instrument("PSU", address, token=token or None)
+
+def step():
+    if app.is_online("PSU"):
+        timer.stop()
+        app.set_instrument_parameter("PSU", "V", int(value), on_result=done)
+
+def done(result):
+    print(result.status, flush=True)
+    if end == "close":
+        app.close()
+        app.quit()
+
+timer = QTimer()
+timer.timeout.connect(step)
+timer.start(20)
+app.exec()
+"""
+
+
+@pytest.mark.parametrize("token", ["", TOKEN])
+def test_killed_app_can_connect_again(token):
+    with zmq.Context() as context, context.socket(zmq.REP) as s:
+        address = f"127.0.0.1:{s.bind_to_random_port('tcp://127.0.0.1')}"
+    programs = []
+
+    def start(code, *args):
+        programs.append(
+            subprocess.Popen(
+                [sys.executable, "-c", code, address, *args],
+                stdout=subprocess.PIPE,
+                text=True,
+                env={**os.environ, "QT_QPA_PLATFORM": "offscreen"},
+            )
+        )
+        return programs[-1]
+
+    try:
+        remote = start(REMOTE_PROGRAM, *([token] if token else []))
+        for i in range(2):
+            app = start(APP_PROGRAM, token, str(i), "wait")
+            assert app.stdout.readline() == "done\n"
+            assert remote.stdout.readline() == f"V {i}\n"
+            app.kill()
+            app.wait()
+        app = start(APP_PROGRAM, token, "7", "close")
+        assert remote.stdout.readline() == "V 7\n"
+        assert app.wait(timeout=10) == 0
+        assert remote.wait(timeout=10) == 0
+        assert remote.stdout.read() == "closed\n"
     finally:
         for program in programs:
             program.kill()

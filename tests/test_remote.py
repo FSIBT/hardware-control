@@ -4,7 +4,6 @@ import datetime
 import inspect
 import itertools
 import json
-import socket
 import sys
 import threading
 import time
@@ -14,12 +13,10 @@ import zmq
 
 from hardware_control.base.App import App
 from hardware_control.base.hooks import call_hooks, call_hooks_traced, Ramp
-from hardware_control.base.Instrument import Instrument
 from hardware_control.base.messages import Command, Set, decode
 from hardware_control.base.parameter import Parameter
 from hardware_control.base.remote_access import RemoteAccess
 from hardware_control.base.result import Result, Status
-from hardware_control.base.ZMQRemoteAdapter import ZMQSingleInstrument
 from hardware_control.cli import hc_query
 from hardware_control.remote import formatters, HardwareControlClient
 
@@ -358,12 +355,6 @@ def test_continuous_commands_skip_only_offline_instruments():
     assert app.zmq_publisher.messages == [("PSU2", Command("ON", 0, [], 1))]
 
 
-def free_port():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
 @pytest.fixture
 def rep_socket():
     context = zmq.Context()
@@ -476,36 +467,6 @@ def test_client_recovers_after_timeout(rep_socket):
     assert client.list_instruments() == {"status": "success"}
     thread.join()
     client.close()
-
-
-def test_single_instrument_stop():
-    instrument = Instrument("remote", "127.0.0.1:1")
-    instrument._dummy = True
-    instrument.try_connect = lambda: True
-    address = f"127.0.0.1:{free_port()}"
-
-    thread = threading.Thread(
-        target=ZMQSingleInstrument, args=(instrument, address), daemon=True
-    )
-    thread.start()
-
-    context = zmq.Context()
-    client = context.socket(zmq.REQ)
-    client.setsockopt(zmq.RCVTIMEO, 2000)
-    client.setsockopt(zmq.LINGER, 0)
-    client.connect(f"tcp://{address}")
-    try:
-        client.send_string("APP")
-        assert client.recv_string() == "Unknown command"
-        client.send_string("APP tcp://127.0.0.1:1")
-        assert client.recv_string().startswith("remote")
-        client.send_string("STOP")
-        assert client.recv_string() == "ACK"
-        thread.join(timeout=5)
-        assert not thread.is_alive()
-    finally:
-        client.close()
-        context.term()
 
 
 def test_formatters_show_errors_of_later_entries():

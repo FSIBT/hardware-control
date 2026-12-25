@@ -34,11 +34,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is reported in the log
 - `CH<X>_WAVEFORM` of the oscilloscopes is a numpy array and not text
 - The new dependency `msgspec`
+- Remote instruments: the App and the remote program use a single connection, to
+  the port of the remote program. The App has no open port anymore, and
+  `App.zmq_publisher_address` is gone
 
 ### Added
 - Parameters can be numpy arrays, lists, dictionaries, and text with spaces.
   Large arrays are not copied between a driver and the App if the parameter is
   added with `copy=False`
+- An optional token for remote instruments:
+  `ZMQSingleInstrument(instrument, address, token=...)` and
+  `App.add_remote_instrument(name, address, token=...)`. Only an App with the same
+  token can connect, and the data is encrypted
+- `ZMQSingleInstrument(..., keep_running=True)` waits for the next App when the App
+  is closed
 - Setting a parameter or calling a command has a result: done, rejected, failed,
   replaced by a newer value, or no answer. `App.set_instrument_parameter()` and
   `App.call_instrument_command()` have the new option `on_result` for a function
@@ -66,6 +75,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `hc-query`, `hc-mcp`, and the Python client wait for the result of the
   instrument, up to 5 s. `success` now means that the driver sent the value
   without an error, and not only that it got the value
+- A lost connection to a remote program is noticed within a moment if the program
+  ended, and within about 10 s if the network is gone. A remote program that waits
+  for a slow instrument stays online
+- If a second App connects to a remote instrument, the first one shows it as
+  offline and does not take it back until the second one is closed
+- A remote program connects to its instrument when it starts, also if no App is
+  there yet
+- Values and commands that were sent just before the App is closed are still done,
+  for up to 3 s per instrument
 - A parameter is read back right after it was set, if it can be read
 - On/off buttons and indicators understand all forms of on and off, e.g. "ON"
   and 1, and show an unclear value as unknown. A click on a button that shows

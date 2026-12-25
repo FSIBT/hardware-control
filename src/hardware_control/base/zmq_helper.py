@@ -18,6 +18,8 @@ logger = logging.getLogger(__name__)
 CONNECTION_CHECK_INTERVAL = 5.0
 # how long to wait for a new message if there is nothing to do
 POLL_TIMEOUT_MS = 100
+# seconds to handle the requests that are waiting when the App is closed
+FINISH_TIME = 3.0
 
 
 def check_adapter_online(adapter: Any, repeat: bool = False) -> None:
@@ -35,18 +37,13 @@ def check_adapter_online(adapter: Any, repeat: bool = False) -> None:
         )
 
 
-def adapter_step(adapter: Any, poller: zmq.Poller) -> dict:
+def adapter_step(adapter: Any, poller: zmq.Poller) -> None:
     """Run the event loop of an adapter once.
 
     Checks the connection if it is time to do so, sorts all new messages into
     the queues, and handles a single message. Handling only one message makes
     sure that a new message with a higher priority overtakes waiting ones. An
     error in the instrument driver is logged and does not end the loop.
-
-    Returns
-    -------
-    dict
-        The sockets that have messages, for sockets the caller handles.
     """
     if time.monotonic() >= adapter.next_connection_check:
         try:
@@ -59,24 +56,34 @@ def adapter_step(adapter: Any, poller: zmq.Poller) -> dict:
 
     # don't wait for new messages while there is still work to do
     timeout = 0 if any(adapter.priority_queue.values()) else POLL_TIMEOUT_MS
-    sockets = dict(poller.poll(timeout=timeout))
-    if adapter.zmq_subscriber in sockets:
-        while True:
-            try:
-                _, parts = messages.receive(adapter.zmq_subscriber)
-            except zmq.Again:
-                break
-            try:
-                add_ZMQ_message_to_queue(adapter, messages.decode(parts))
-            except MessageError as e:
-                logger.error(f"'{adapter.name}' got a message it cannot read: {e}")
+    if poller.poll(timeout=timeout):
+        adapter.read_messages()
 
     try:
         handle_ZMQ_message_from_app(adapter)
     except Exception:
         logger.exception(f"'{adapter.name}': error while handling a message")
     check_adapter_online(adapter)
-    return sockets
+
+
+def finish_requests(adapter: Any) -> None:
+    """Do what was asked for before the App was closed, e.g. to turn an output off.
+
+    This includes neither updates nor what has priority 2, e.g. the rest of a scan.
+    """
+    end = time.monotonic() + FINISH_TIME
+    queue = [m for m in adapter.priority_queue[1] if not isinstance(m, Get)]
+    for message in queue:
+        if isinstance(message, Set):
+            message.read_back = False
+    adapter.priority_queue = {0: [], 1: queue, 2: []}
+    while queue and time.monotonic() < end:
+        try:
+            handle_ZMQ_message_from_app(adapter)
+        except Exception:
+            logger.exception(f"'{adapter.name}': error while handling a message")
+    if queue:
+        logger.warning(f"'{adapter.name}': no time for {len(queue)} requests")
 
 
 def send_answer(adapter: Any, message: Message, status: Status, text: str = "") -> None:

@@ -9,6 +9,7 @@ How To
    adding_user_interfaces.md
    adding_instruments.md
    virtual_instruments.md
+   remote_instruments
    remote_access
    web_monitor
    migration_guide_5_0.md

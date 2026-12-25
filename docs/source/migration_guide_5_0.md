@@ -9,6 +9,17 @@ Programs with version 4 and 5 cannot talk to each other. If you use remote
 instruments, update all computers at the same time. A program that is still on
 version 4 is reported in the log.
 
+## Remote instruments
+
+Your calls of `ZMQSingleInstrument` and `add_remote_instrument` still work.
+
+- The App and the remote program now use only one connection, which the App opens. If you
+  use a firewall, only the port of the remote program has to be open. The App no longer
+  needs an open port.
+- If others can reach the remote computer, set a token, see "Instruments on Another Computer" in the How To section.
+- The remote program connects to its instrument when it starts, and no longer waits
+  for the App.
+
 ## Your own drivers
 
 Tell `add_parameter` the type of each parameter, and if you like also its unit

@@ -6,7 +6,13 @@ import zmq
 from setproctitle import setthreadtitle
 
 from . import messages
-from .zmq_helper import adapter_step, check_adapter_online
+from .messages import MessageError
+from .zmq_helper import (
+    add_ZMQ_message_to_queue,
+    adapter_step,
+    check_adapter_online,
+    finish_requests,
+)
 from .error_handling import safe_cleanup
 
 logger = logging.getLogger(__name__)
@@ -72,6 +78,8 @@ class ZMQAdapter(threading.Thread):
         try:
             while not self.stop.is_set():
                 adapter_step(self, poller)
+            self.read_messages()
+            finish_requests(self)
         except Exception:
             logger.exception(f"The thread of instrument '{self.name}' stopped")
             self.instrument._online = False
@@ -83,6 +91,18 @@ class ZMQAdapter(threading.Thread):
             safe_cleanup("Closing the instrument", self.instrument.close, self.name)
             # The app cannot close as long as these are open
             self._cleanup_zmq_resources()
+
+    def read_messages(self) -> None:
+        """Add all new messages to the queues."""
+        while True:
+            try:
+                _, parts = messages.receive(self.zmq_subscriber)
+            except zmq.Again:
+                return
+            try:
+                add_ZMQ_message_to_queue(self, messages.decode(parts))
+            except MessageError as e:
+                logger.error(f"'{self.name}' got a message it cannot read: {e}")
 
     def _cleanup_zmq_resources(self) -> None:
         """Clean up ZMQ sockets when the adapter thread stops."""
