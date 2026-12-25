@@ -33,6 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   e.g., `Qt.AlignRight` can now fail with an `AttributeError`: use
   `Qt.AlignmentFlag.AlignRight`, or add `import qtpy.QtCore, qtpy.QtGui,
   qtpy.QtWidgets` at the start of the program for now
+- `scipy` is no longer installed with hardware-control, since nothing in it uses
+  it any more. If your own program imports it, install it yourself (`pip install
+  scipy`).
 
 ### Added
 - Remote access modes: off, read-only and full control, with an optional time

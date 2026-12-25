@@ -41,7 +41,6 @@ dependencies = [
     "pyusb",
     "qtconsole >= 5.3.2",
     "rich",
-    "scipy",
     "setproctitle",
     "vortran_lbl",
     "pyzmq",
