@@ -155,16 +155,15 @@ class Spellman_SL(Instrument):
         """Read a reply and return its comma separated fields.
 
         The reply consists of:
-        ASCII STX (Start of message)
-        2 ASCII numbers for command
-        , SCII 0x2C character
-            One or more ASCII data strings separated by commas
-            and possible ,$ indicating message was received successfully
-            or EC error 1: Wrong number of parameters or parameter out of range
-                        2: Parsing error or invalid command code.
-        ASCII ETX (0x03) End of message
 
-        Example: set KV to 1024: <STX>10,1024,<ETX>
+        * STX (0x02), the start of the message
+        * two digits for the command, and a comma
+        * one or more texts separated by commas, "$" for a message that was
+          received successfully, or an error: 1 for a wrong number of parameters
+          or a parameter out of range, 2 for a parsing error or an invalid command
+        * ETX (0x03), the end of the message
+
+        Example: set KV to 1024: ``<STX>10,1024,<ETX>``
 
         """
         reply = self.device.recv(200).decode("ascii", errors="replace")

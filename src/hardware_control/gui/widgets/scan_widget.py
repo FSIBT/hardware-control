@@ -236,6 +236,8 @@ class ScanWidget(QGroupBox):
     """
     Widget that scans a number of instrument parameter values and makes a measurement at each one.
 
+    An error in one of the functions given below is logged and stops the scan.
+
     Parameters
     ----------
     app
@@ -259,8 +261,6 @@ class ScanWidget(QGroupBox):
     finish_scan_fxn
         Optional function that will be executed at the conclusion of the scan, also if it
         was stopped
-
-    An error in one of these functions is logged and stops the scan.
 
     :Scan Range GUI Parameters: * **Start** - Value at which the scan starts
                                 * **End** - Value at which the scan ends; it is only measured if it is a whole number of steps away
