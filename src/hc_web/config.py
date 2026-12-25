@@ -67,6 +67,9 @@ class Config:
     max_body_mb: float = 16
     max_push_points: int = 100_000  # points, ticks and events together
     max_data_points: int = 500_000  # in an answer of /data; the CSV has no limit
+    # Login and registration requests per minute of one client address; 0: no
+    # limit. A login takes two requests
+    login_rate_limit: int = 30
 
     def __post_init__(self):
         self.origin = _normalise_origin(self.origin)
@@ -98,6 +101,13 @@ class Config:
             isinstance(hops, int) and not isinstance(hops, bool) and hops >= 0,
             "a whole number, 0 or more",
             hops,
+        )
+        rate = self.login_rate_limit
+        _check(
+            "login_rate_limit",
+            isinstance(rate, int) and not isinstance(rate, bool) and rate >= 0,
+            "a whole number, 0 or more",
+            rate,
         )
         size = self.max_body_mb
         _check(

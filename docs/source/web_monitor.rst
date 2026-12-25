@@ -60,6 +60,16 @@ passkey login or registration is logged as a warning that shows the origin
 the server expected next to the origin the browser reported, which is the
 usual way to find a wrong ``origin``.
 
+``max_body_mb``, ``max_push_points`` and ``max_data_points`` limit what a
+single request may send or ask for. A larger request is refused with HTTP 413.
+The defaults are generous; the publisher and the plots split what is too large
+by themselves.
+
+``login_rate_limit`` limits the login and registration requests of one client
+address (for IPv6 a /64 network) per minute; more get HTTP 429. If all requests
+seem to come from one address, e.g. because ``proxy_hops`` is wrong, everybody
+shares this limit.
+
 .. note::
 
    Passkeys are bound to the hostname in ``origin``. If you change the
@@ -82,6 +92,11 @@ On the page, register a passkey (there are no passwords). Later users are
 invited the same way, or from the administrator page at ``/admin``, which also
 manages users, tokens and shows warnings such as clock skew.
 
+A login lasts 30 days. If a computer is lost or somebody forgot to log out,
+press *Log out everywhere* next to the user on the administrator page. It ends
+all sessions of that user at once; the passkeys still work. To take away the
+access for good, delete the user. A token is stopped with *Revoke*.
+
 Programs use API tokens. A token belongs to one **experiment**, whose name is
 chosen when the token is created (1 to 64 characters of ``A-Z a-z 0-9 _ . -``):
 
@@ -97,7 +112,8 @@ chosen when the token is created (1 to 64 characters of ``A-Z a-z 0-9 _ . -``):
 The token is printed once and only a salted hash is stored. A token may write
 only the channels of its own experiment, but **any token, also a read-only
 one, can read the channels of all experiments**. The same is true for
-everyone with a login.
+everyone with a login. If two groups must not see the data of each other, run
+one server for each.
 
 Run the server
 --------------
@@ -156,7 +172,10 @@ clocks, e.g. with NTP. Points keep the time of the publisher. The server only
 warns on the administrator page if a publisher's clock differs by more than
 5 s, and does not correct the data. A push that contains a time more than 60 s
 (or one push interval, if that is longer) ahead of the server's clock is
-rejected with HTTP 400, because it cannot be right.
+rejected with HTTP 400, because it cannot be right. A
+:class:`~hardware_control.web.publisher.WebPublisher` keeps such data and sends
+it once the clock is right again. Rows whose time is in the future even then
+were recorded with the wrong clock and are dropped with a warning in the log.
 
 Data older than ``retention_days`` (7 by default) is deleted, at most once an
 hour while data arrives. ``hc-web cleanup`` does it right away, and
@@ -342,12 +361,18 @@ is required: unknown channels are created as numeric (``sampled``) channels,
 and every push is also a heartbeat. Without an ``interval`` the server expects
 a push every 60 s and shows the experiment as offline after three times that.
 Times more than 60 s ahead of the server's clock are rejected with 400, and
-so is an ``interval`` above 86400 s or a body nested too deeply to parse. A
-body larger than 16 MiB gets 413.
-The answer is ``{"ok": true}``, or an error: 400 for a malformed body, 401
-for a missing or unknown token, 403 for a read-only token, 409 if an App
-publishes the same experiment (use an experiment of its own for scripts),
-413 for a body that is too large.
+so is an ``interval`` above 86400 s or a body nested too deeply to parse.
+
+The answer is ``{"ok": true, "now": <time of the server>}``, or an error with
+a JSON body ``{"error": "<reason>"}``:
+
+* 400 for a malformed body. With ``"retry": true`` in the answer only a time
+  was ahead of the server's clock, and the same push can be accepted later.
+* 401 for a missing or unknown token, 403 for a read-only token.
+* 409 if an App publishes the same experiment (use an experiment of its own
+  for scripts).
+* 413 for a body larger than ``max_body_mb`` (16 MiB) or with more than
+  ``max_push_points`` (100,000) points, ticks and events. Send it in parts.
 
 The endpoints (``/api/v1/``), for tokens of any scope except where noted:
 
@@ -356,8 +381,11 @@ The endpoints (``/api/v1/``), for tokens of any scope except where noted:
   ``label``), ``run``, ``sent_at``, ``interval``, ``ticks``, ``events``,
   ``latched`` and ``shutdown``, which the App publisher uses.
 * ``GET /data?channels=B/hv,B/ng_on&since=<t>[&until=<t>]``: points, periods
-  when the experiment was offline (``gaps``) and the online state.
-* ``GET /data.csv?channels=...&since=<t>``: the same points as a CSV download.
+  when the experiment was offline (``gaps``) and the online state. An answer
+  with more than ``max_data_points`` (500,000) points is refused with 413: ask
+  for a shorter time or fewer channels.
+* ``GET /data.csv?channels=...&since=<t>``: the same points as a CSV download,
+  of any size.
 * ``GET /status``: online state, newest values and latched alarms of all
   experiments.
 * ``GET /events?since=<t>[&after_id=<n>]``: alarm events, each with an ``id``.

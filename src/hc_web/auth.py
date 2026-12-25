@@ -10,6 +10,7 @@ import base64
 import functools
 import json
 import logging
+import math
 import secrets
 import sqlite3
 import time
@@ -46,6 +47,7 @@ from webauthn.helpers.structs import (
 
 from . import challenges, users
 from .app import get_db
+from .ratelimit import client_key
 
 log = logging.getLogger(__name__)
 
@@ -62,15 +64,25 @@ def _error(status: int, message: str):
 def current_user() -> sqlite3.Row | None:
     """Return the logged-in user, or None.
 
-    A session whose user no longer exists is cleared.
+    A session is cleared if its user no longer exists, or was logged out
+    everywhere, which gives the user a new ``session_key``.
     """
     user_id = session.get("user_id")
     if user_id is None:
         return None
     user = users.get_user(get_db(), user_id) if isinstance(user_id, int) else None
-    if user is None:
+    if user is None or not _same_key(session.get("session_key"), user["session_key"]):
         session.clear()
+        return None
     return user
+
+
+def _same_key(ours: object, stored: str | None) -> bool:
+    return (
+        isinstance(ours, str)
+        and isinstance(stored, str)
+        and secrets.compare_digest(ours.encode(), stored.encode())
+    )
 
 
 def wants_json() -> bool:
@@ -131,15 +143,38 @@ def _require_json():
     return None
 
 
+@bp.before_request
+def _limit_logins():
+    """Refuse a client that sends too many login or registration requests."""
+    limiter = current_app.extensions["hc_login_limiter"]
+    if limiter is None or not request.path.startswith(
+        ("/auth/login/", "/auth/register/")
+    ):
+        return None
+    wait = limiter.wait(client_key(request.remote_addr), time.monotonic())
+    if not wait:
+        return None
+    seconds = math.ceil(wait)
+    response = _error(429, f"too many attempts, try again in {seconds} s")
+    response.headers["Retry-After"] = str(seconds)
+    return response
+
+
 def json_body() -> dict | None:
     body = request.get_json(silent=True)
     return body if isinstance(body, dict) else None
 
 
-def _log_in(user_id: int) -> None:
+def _log_in(user_id: int) -> bool:
+    """Start a session; False if the user was deleted in the meantime."""
     session.clear()  # never keep anything from before the login (fixation)
+    user = users.get_user(get_db(), user_id)
+    if user is None:
+        return False
     session.permanent = True
     session["user_id"] = user_id
+    session["session_key"] = user["session_key"]
+    return True
 
 
 def _reported_origin(body: object) -> str:
@@ -347,16 +382,17 @@ def register_verify():
 @bp.post("/auth/login/options")
 def login_options():
     config = current_app.config["HC"]
-    session.pop("challenge_id", None)
     options = generate_authentication_options(
         rp_id=config.rp_id,
         # Discoverable credentials: the passkey itself says who is logging in.
         allow_credentials=[],
         user_verification=UserVerificationRequirement.PREFERRED,
     )
-    session["challenge_id"] = challenges.create_challenge(
-        get_db(), "login", options.challenge, time.time()
-    )
+    # Not in the database: anybody can ask for one (see ``challenges``).
+    session["login"] = {
+        "challenge": options.challenge.hex(),
+        "expires": time.time() + challenges.CHALLENGE_TTL,
+    }
     return _options_response(options)
 
 
@@ -364,13 +400,11 @@ def login_options():
 def login_verify():
     config = current_app.config["HC"]
     conn = get_db()
-    # Single use, whatever the outcome: the row is deleted by this call.
-    pending = challenges.consume_challenge(
-        conn, session.pop("challenge_id", None), "login", time.time()
-    )
+    pending = session.pop("login", None)
     body = json_body()
-    if pending is None or body is None:
+    if pending is None or body is None or time.time() > pending["expires"]:
         return _error(400, "no login in progress")
+    challenge = bytes.fromhex(pending["challenge"])
 
     def failed():
         # One answer for unknown credentials and failed verification alike.
@@ -387,10 +421,15 @@ def login_verify():
     cred = users.get_credential(conn, cred_id)
     if cred is None:
         return failed()
+    # Single use, whatever the outcome, also if the cookie was copied.
+    if not challenges.use_login_challenge(
+        conn, challenge, pending["expires"], time.time()
+    ):
+        return _error(400, "no login in progress")
     try:
         verified = verify_authentication_response(
             credential=body,
-            expected_challenge=bytes(pending["challenge"]),
+            expected_challenge=challenge,
             expected_rp_id=config.rp_id,
             expected_origin=config.origin,
             credential_public_key=bytes(cred["public_key"]),
@@ -403,7 +442,8 @@ def login_verify():
         return failed()
 
     users.touch_credential(conn, cred_id, verified.new_sign_count, time.time())
-    _log_in(cred["user_id"])
+    if not _log_in(cred["user_id"]):
+        return failed()
     return jsonify({"ok": True})
 
 

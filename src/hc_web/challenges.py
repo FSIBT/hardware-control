@@ -1,8 +1,13 @@
-"""Server-side WebAuthn challenges.
+"""WebAuthn challenges, each good for one use.
 
-A challenge lives in the database, not in the session cookie: the cookie only
-carries a random id. A cookie that is copied before a ceremony finishes then
-cannot replay it, because the row is deleted the first time it is used.
+The challenge of a registration lives in the database and the session cookie
+only carries a random id. The row is deleted the first time it is used, so a
+copied cookie cannot replay it.
+
+Anybody can ask for a login challenge, so it is not stored: that would let
+anybody fill the database. It is in the (signed) session cookie together with
+the time it expires, and it is written down as used when a known passkey
+answers it.
 """
 
 import secrets
@@ -10,6 +15,8 @@ import sqlite3
 
 CHALLENGE_TTL = 300.0
 PURPOSES = ("register", "login")
+# id of the row that marks a login challenge as used
+USED_PREFIX = "used:"
 
 
 def create_challenge(
@@ -68,3 +75,23 @@ def consume_challenge(
     if row["purpose"] != purpose or row["expires"] < now:
         return None
     return row
+
+
+def use_login_challenge(
+    conn: sqlite3.Connection, challenge: bytes, expires: float, now: float
+) -> bool:
+    """Mark a login challenge as used; False if it was used before or expired.
+
+    The mark is kept until the challenge expires. The id is unique, so of two
+    concurrent callers only one gets True.
+    """
+    if now > expires:
+        return False
+    with conn:
+        conn.execute("DELETE FROM challenges WHERE expires < ?", (now,))
+        cur = conn.execute(
+            "INSERT OR IGNORE INTO challenges (id, challenge, purpose, expires) "
+            "VALUES (?, ?, 'login', ?)",
+            (USED_PREFIX + challenge.hex(), challenge, expires),
+        )
+    return cur.rowcount == 1

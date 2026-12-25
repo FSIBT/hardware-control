@@ -82,6 +82,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A configuration file for each program, `<program name>.toml` in the
   configuration directory of the user. For now it sets the directory, total size
   and number of log files, see `setup_logging_docopt`
+- Web monitor: administrators can log a user out everywhere. Everybody has to log in
+  once more after the upgrade, because older logins cannot be ended this way
+- Web monitor: a limit for login attempts per client address (`login_rate_limit`).
+  Login attempts of unknown clients are no longer stored in the database
 
 ### Changed
 - `hc-mcp` rewritten for `mcp >= 2.3.0`, supporting the 2026-07-28 protocol. It

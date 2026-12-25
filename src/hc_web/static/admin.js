@@ -116,6 +116,14 @@
     await loadUsers();
   }
 
+  async function logOutUser(user) {
+    if (!window.confirm("Log out " + user.name + " in all browsers? Their passkeys still work.")) {
+      return;
+    }
+    await request("POST", "users/" + user.id + "/logout", {});
+    await loadUsers();
+  }
+
   async function loadUsers() {
     const data = await request("GET", "users");
     currentUser = data.current_user;
@@ -129,6 +137,9 @@
       const other = user.role === "admin" ? "viewer" : "admin";
       actions.appendChild(button("Make " + other, function () {
         return changeRole(user, other);
+      }, "outline secondary"));
+      actions.appendChild(button("Log out everywhere", function () {
+        return logOutUser(user);
       }, "outline secondary"));
       actions.appendChild(button("Delete", function () {
         return removeUser(user);

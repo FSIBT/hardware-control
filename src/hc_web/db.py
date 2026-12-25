@@ -7,11 +7,12 @@ transaction, one numbered step at a time.
 """
 
 import os
+import secrets
 import sqlite3
 import time
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -95,7 +96,8 @@ CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL UNIQUE,
     role TEXT,
-    created REAL
+    created REAL,
+    session_key TEXT
 );
 
 CREATE TABLE IF NOT EXISTS credentials (
@@ -179,6 +181,22 @@ def _upgrade_v0(conn: sqlite3.Connection) -> None:
     _rebuild_events(conn)
 
 
+def new_session_key() -> str:
+    """A random key for ``users.session_key``: sessions with another one end."""
+    return secrets.token_hex(16)
+
+
+def _upgrade_v1(conn: sqlite3.Connection) -> None:
+    """Version 1 to 2: ``users.session_key``. Everybody has to log in again."""
+    if "session_key" not in _columns(conn, "users"):
+        conn.execute("ALTER TABLE users ADD COLUMN session_key TEXT")
+    for row in conn.execute("SELECT id FROM users").fetchall():
+        conn.execute(
+            "UPDATE users SET session_key = ? WHERE id = ?",
+            (new_session_key(), row["id"]),
+        )
+
+
 def _statements() -> list[str]:
     return [part.strip() for part in SCHEMA.split(";") if part.strip()]
 
@@ -208,6 +226,8 @@ def _migrate(conn: sqlite3.Connection, path: Path) -> None:
                 _upgrade_v0(conn)
             for statement in _statements():  # whatever is missing (all if new)
                 conn.execute(statement)
+        if version < 2:
+            _upgrade_v1(conn)
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         conn.commit()
     except BaseException:

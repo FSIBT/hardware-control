@@ -28,3 +28,7 @@ proxy_hops = 1
 max_body_mb = 16          # size of a push
 max_push_points = 100000  # points, ticks and events of a push together
 max_data_points = 500000  # points in an answer of /data (the CSV has no limit)
+
+# Login and registration requests per minute of one client address (default 30,
+# 0: no limit). A login takes two requests. Each gunicorn worker counts for itself.
+login_rate_limit = 30

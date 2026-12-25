@@ -182,3 +182,15 @@ def test_the_cli_reports_a_database_of_a_newer_version(tmp_path, capsys):
     err = capsys.readouterr().err
     assert err.startswith("Error:") and "newer" in err
     assert "Traceback" not in err
+
+
+@pytest.mark.parametrize("value", ["-1", "1.5", "true", '"many"'])
+def test_bad_login_rate_limit_is_refused(tmp_path, value):
+    with pytest.raises(ConfigError, match="login_rate_limit"):
+        load_config(write(tmp_path, config_text(extra=f"login_rate_limit = {value}\n")))
+
+
+def test_login_rate_limit(tmp_path):
+    assert load_config(write(tmp_path, config_text())).login_rate_limit == 30
+    path = write(tmp_path, config_text(extra="login_rate_limit = 0\n"))
+    assert load_config(path).login_rate_limit == 0

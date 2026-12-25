@@ -12,6 +12,7 @@ import sqlite3
 import time
 
 from .config import Config
+from .db import new_session_key
 
 ROLES = ("viewer", "admin")
 DEFAULT_INVITE_LIFETIME = 3 * 86400.0
@@ -141,7 +142,8 @@ def register_with_invite(
 
 def _insert_user(conn: sqlite3.Connection, name: str, role: str, now: float) -> int:
     return conn.execute(
-        "INSERT INTO users (name, role, created) VALUES (?, ?, ?)", (name, role, now)
+        "INSERT INTO users (name, role, created, session_key) VALUES (?, ?, ?, ?)",
+        (name, role, now, new_session_key()),
     ).lastrowid
 
 
@@ -159,6 +161,16 @@ def get_user(conn: sqlite3.Connection, user_id: int) -> sqlite3.Row | None:
 
 def list_users(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     return conn.execute("SELECT * FROM users ORDER BY id").fetchall()
+
+
+def log_out_everywhere(conn: sqlite3.Connection, user_id: int) -> bool:
+    """End all sessions of a user; False if there is no such user."""
+    with conn:
+        cur = conn.execute(
+            "UPDATE users SET session_key = ? WHERE id = ?",
+            (new_session_key(), user_id),
+        )
+    return cur.rowcount == 1
 
 
 def set_role(conn: sqlite3.Connection, user_id: int, role: str) -> bool:

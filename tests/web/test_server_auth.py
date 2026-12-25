@@ -108,8 +108,14 @@ def add_user(conn, name="bob", role="viewer", cred_id="cred-b"):
 
 
 def login_as(client, user_id):
+    c = db.connect(client.application.config["HC"].database)
+    try:
+        key = users.get_user(c, user_id)["session_key"]
+    finally:
+        c.close()
     with client.session_transaction() as s:
         s["user_id"] = user_id
+        s["session_key"] = key
 
 
 def user_count(conn):
@@ -541,7 +547,7 @@ def test_login_clears_old_session(client, conn, verifier):
     )
     with client.session_transaction() as s:
         assert "junk" not in s
-        assert "challenge_id" not in s
+        assert "challenge_id" not in s and "login" not in s
         assert s["user_id"] == new
 
 
@@ -962,14 +968,13 @@ def test_failed_verify_consumes_challenge_even_when_cookie_replayed(
     add_user(conn, cred_id=b64u(b"cred-b"))
     post(client, "/auth/login/options")
     old = session_cookie(client)
+    body = {"id": b64u(b"cred-b")}
     verifier.fail = True
-    assert post(client, "/auth/login/verify", {"id": "z"}).status_code == 401
+    assert post(client, "/auth/login/verify", body).status_code == 401
     verifier.fail = False
     replay = replayed_client(server_app, old)
-    assert (
-        post(replay, "/auth/login/verify", {"id": b64u(b"cred-b")}).status_code == 400
-    )
-    assert verifier.auth_calls == []
+    assert post(replay, "/auth/login/verify", body).status_code == 400
+    assert len(verifier.auth_calls) == 1
 
 
 def test_expired_challenge_rejected(client, conn, verifier, monkeypatch):
@@ -1000,16 +1005,11 @@ def test_challenge_purpose_mismatch(server_app, client, conn, verifier):
     add_user(conn, cred_id=b64u(b"cred-b"))
     # a login challenge is useless at register/verify
     post(client, "/auth/login/options")
-    cookie = session_cookie(client)
     assert post(client, "/auth/register/verify", {"id": "x"}).status_code == 400
     assert verifier.reg_calls == []
-    # ... and it was consumed by the attempt
-    replay = replayed_client(server_app, cookie)
-    assert (
-        post(replay, "/auth/login/verify", {"id": b64u(b"cred-b")}).status_code == 400
-    )
 
     # a register challenge is useless at login/verify
+    client = server_app.test_client()
     code = invite(conn)
     post(client, "/auth/register/options", {"code": code, "name": "alice"})
     assert (
@@ -1040,7 +1040,8 @@ def test_expired_challenges_deleted_when_new_one_is_created(client, conn, verifi
             "VALUES ('old', x'00', 'login', ?)",
             (time.time() - 1,),
         )
-    post(client, "/auth/login/options")
+    code = invite(conn)
+    post(client, "/auth/register/options", {"code": code, "name": "alice"})
     ids = [r[0] for r in conn.execute("SELECT id FROM challenges")]
     assert "old" not in ids
     assert len(ids) == 1
@@ -1072,3 +1073,175 @@ def test_longest_registrable_credential_id_can_log_in(server_app, conn, verifier
     c2 = server_app.test_client()
     post(c2, "/auth/login/options")
     assert post(c2, "/auth/login/verify", {"id": b64u(cred)}).status_code == 200
+
+
+# --- login challenges are not stored ----------------------------------------
+
+
+def challenge_count(conn):
+    return conn.execute("SELECT COUNT(*) FROM challenges").fetchone()[0]
+
+
+def test_anonymous_logins_write_nothing(client, conn, verifier):
+    for _ in range(3):
+        post(client, "/auth/login/options")
+        post(client, "/auth/login/verify", {"id": b64u(b"nobody")})
+    assert challenge_count(conn) == 0
+
+
+def test_used_login_challenge_is_kept_until_it_expires(
+    server_app, client, conn, verifier, monkeypatch
+):
+    now = [time.time()]
+    monkeypatch.setattr("hc_web.auth.time.time", lambda: now[0])
+    add_user(conn, cred_id=b64u(b"cred-b"))
+    body = {"id": b64u(b"cred-b")}
+    post(client, "/auth/login/options")
+    old = session_cookie(client)
+    assert post(client, "/auth/login/verify", body).status_code == 200
+    assert challenge_count(conn) == 1
+    for later in (299, 301):
+        now[0] += later
+        post(client, "/auth/login/options")
+        assert post(client, "/auth/login/verify", body).status_code == 200
+        replay = replayed_client(server_app, old)
+        assert post(replay, "/auth/login/verify", body).status_code == 400
+    assert challenge_count(conn) == 1  # the expired ones are gone
+
+
+def test_one_login_challenge_works_once_for_concurrent_callers(config, conn):
+    from hc_web import challenges
+
+    now = time.time()
+    results = []
+    barrier = threading.Barrier(6)
+
+    def worker():
+        c = db.connect(config.database)
+        try:
+            barrier.wait()
+            results.append(challenges.use_login_challenge(c, b"abc", now + 300, now))
+        finally:
+            c.close()
+
+    threads = [threading.Thread(target=worker) for _ in range(6)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sorted(results) == [False] * 5 + [True]
+    assert not challenges.use_login_challenge(conn, b"new", now - 1, now)
+
+
+# --- session key ------------------------------------------------------------
+
+
+def test_log_out_everywhere_ends_all_sessions(server_app, conn, verifier):
+    uid = add_user(conn, cred_id=b64u(b"cred-b"))
+    other = add_user(conn, "carol", cred_id="cred-c")
+    c1, c2, c3 = (server_app.test_client() for _ in range(3))
+    login_as(c1, uid)
+    login_as(c2, uid)
+    login_as(c3, other)
+    assert users.log_out_everywhere(conn, uid)
+    assert c1.get("/api/v1/status").status_code == 401
+    assert c2.get("/api/v1/status").status_code == 401
+    assert c3.get("/api/v1/status").status_code == 200
+    # the passkey still works
+    post(c1, "/auth/login/options")
+    r = post(c1, "/auth/login/verify", {"id": b64u(b"cred-b")})
+    assert r.status_code == 200
+    assert c1.get("/api/v1/status").status_code == 200
+    assert not users.log_out_everywhere(conn, 999)
+
+
+@pytest.mark.parametrize("key", [None, "", 5, "0" * 32, "\u00e9"])
+def test_session_without_the_right_key_is_cleared(client, conn, key):
+    uid = add_user(conn)
+    with client.session_transaction() as s:
+        s["user_id"] = uid
+        if key is not None:
+            s["session_key"] = key
+    assert client.get("/api/v1/status").status_code == 401
+    with client.session_transaction() as s:
+        assert "user_id" not in s
+
+
+def test_session_of_a_deleted_user_is_not_the_next_user(client, conn):
+    uid = add_user(conn)
+    login_as(client, uid)
+    users.delete_user(conn, uid)
+    assert add_user(conn, "carol", "admin", cred_id="cred-c") == uid  # SQLite: same id
+    assert client.get("/admin/api/users").status_code == 401
+
+
+# --- rate limit -------------------------------------------------------------
+
+
+@pytest.fixture
+def monotonic(monkeypatch):
+    now = [1000.0]
+    clock = SimpleNamespace(time=time.time, monotonic=lambda: now[0])
+    monkeypatch.setattr("hc_web.auth.time", clock)
+    return now
+
+
+def test_login_attempts_are_limited(client, conn, monotonic):
+    for _ in range(30):
+        assert post(client, "/auth/login/options").status_code == 200
+    r = post(client, "/auth/login/options")
+    assert r.status_code == 429
+    assert r.headers["Retry-After"] == "2"
+    assert "too many" in r.get_json()["error"]
+    for url in ("login/verify", "register/options", "register/verify"):
+        assert post(client, f"/auth/{url}").status_code == 429
+    # nothing else is limited, and another client is not either
+    assert post(client, "/auth/logout").status_code == 200
+    assert client.get("/login").status_code == 200
+    other = {"X-Forwarded-For": "192.0.2.7"}
+    r = client.post("/auth/login/options", json={}, headers=other)
+    assert r.status_code == 200
+    monotonic[0] += 2
+    assert post(client, "/auth/login/options").status_code == 200
+    assert post(client, "/auth/login/options").status_code == 429
+
+
+def test_login_limit_can_be_turned_off(config, monotonic):
+    from dataclasses import replace
+
+    from hc_web.app import create_app
+
+    c = create_app(replace(config, login_rate_limit=0)).test_client()
+    assert all(post(c, "/auth/login/options").status_code == 200 for _ in range(50))
+
+
+def test_rate_limiter_forgets_the_quietest_client():
+    from hc_web.ratelimit import RateLimiter
+
+    limiter = RateLimiter(1, max_clients=2)
+    assert limiter.wait("a", 0.0) == 0
+    assert limiter.wait("a", 0.0) == pytest.approx(60)
+    assert limiter.wait("b", 1.0) == 0
+    assert limiter.wait("a", 2.0) > 0
+    assert limiter.wait("c", 3.0) == 0  # forgets b
+    assert limiter.wait("a", 4.0) > 0
+    assert len(limiter._clients) == 2
+    assert limiter.wait("a", 61.0) == 0
+
+
+@pytest.mark.parametrize(
+    "address, key",
+    [
+        ("192.0.2.1", "192.0.2.1"),
+        ("::ffff:192.0.2.1", "192.0.2.1"),
+        ("2001:db8:1:2:3:4:5:6", "2001:db8:1:2::/64"),
+        ("fe80::1%eth0", "fe80::/64"),
+        (None, "unknown"),
+        ("", "unknown"),
+        ("nonsense", "unknown"),
+    ],
+)
+def test_rate_limit_client_key(address, key):
+    from hc_web.ratelimit import client_key
+
+    assert client_key(address) == key

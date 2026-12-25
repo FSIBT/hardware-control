@@ -76,7 +76,7 @@ def columns(conn, table):
 def test_fresh_database_has_the_current_version(tmp_path):
     conn = db.connect(tmp_path / "new.sqlite")
     try:
-        assert user_version(conn) == db.SCHEMA_VERSION == 1
+        assert user_version(conn) == db.SCHEMA_VERSION == 2
         assert "last_heard" in columns(conn, "experiments")
         sql = conn.execute(
             "SELECT sql FROM sqlite_master WHERE name = 'events'"
@@ -91,7 +91,7 @@ def test_v0_database_is_migrated(tmp_path):
     make_v0(path)
     conn = db.connect(path)
     try:
-        assert user_version(conn) == 1
+        assert user_version(conn) == 2
         assert "last_heard" in columns(conn, "experiments")
         heard = {
             r["name"]: r["last_heard"]
@@ -118,7 +118,7 @@ def test_v0_database_is_migrated(tmp_path):
     # connecting again changes nothing
     conn = db.connect(path)
     try:
-        assert user_version(conn) == 1
+        assert user_version(conn) == 2
         assert conn.execute("SELECT COUNT(*) FROM coverage").fetchone()[0] == 3
     finally:
         conn.close()
@@ -146,7 +146,7 @@ def test_a_newer_database_is_refused(tmp_path):
     # and it was left alone
     raw = sqlite3.connect(path)
     try:
-        assert raw.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert raw.execute("PRAGMA user_version").fetchone()[0] == 3
         assert not raw.execute("SELECT name FROM sqlite_master").fetchall()
     finally:
         raw.close()
@@ -200,7 +200,7 @@ def test_concurrent_connects_migrate_once(tmp_path, monkeypatch):
     for t in threads:
         t.join(30)
         assert not t.is_alive()
-    assert results == [1, 1, 1, 1]
+    assert results == [2, 2, 2, 2]
     assert len(calls) == 1
 
 
@@ -223,7 +223,7 @@ def test_concurrent_connects_to_a_new_file(tmp_path):
         t.start()
     for t in threads:
         t.join(30)
-    assert results == [1, 1, 1, 1]
+    assert results == [2, 2, 2, 2]
 
 
 def test_connecting_a_current_database_does_not_write(tmp_path):
@@ -273,3 +273,23 @@ def test_a_database_that_cannot_be_chmodded_still_opens(tmp_path, monkeypatch):
     monkeypatch.setattr("hc_web.db.os.open", refuse)
     db.connect(tmp_path / "x.sqlite").close()
     assert (tmp_path / "x.sqlite").exists()
+
+
+def test_v1_users_get_a_session_key(tmp_path):
+    path = tmp_path / "v1.sqlite"
+    raw = sqlite3.connect(path)
+    raw.executescript(
+        db.SCHEMA.replace("created REAL,\n    session_key TEXT", "created REAL")
+    )
+    raw.execute("INSERT INTO users (name, role) VALUES ('a', 'admin'), ('b', 'viewer')")
+    raw.execute("PRAGMA user_version = 1")
+    raw.commit()
+    assert "session_key" not in [r[1] for r in raw.execute("PRAGMA table_info(users)")]
+    raw.close()
+    conn = db.connect(path)
+    try:
+        assert user_version(conn) == 2
+        keys = [r[0] for r in conn.execute("SELECT session_key FROM users")]
+        assert len(set(keys)) == 2 and all(len(k) == 32 for k in keys)
+    finally:
+        conn.close()

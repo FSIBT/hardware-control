@@ -47,6 +47,7 @@ POST_ROUTES = [
     "/admin/api/invite",
     "/admin/api/users/1/role",
     "/admin/api/users/1/delete",
+    "/admin/api/users/1/logout",
     "/admin/api/tokens",
     "/admin/api/tokens/1/revoke",
 ]
@@ -302,6 +303,29 @@ def test_delete_user_removes_credentials(client, conn, admin):
     assert users.get_user(conn, bob) is None
     assert users.list_credentials(conn, bob) == []
     assert users.get_credential(conn, "cred-b") is None
+
+
+def test_log_out_a_user_everywhere(server_app, client, conn, admin):
+    bob = add_user(conn, "bob", "viewer", "cred-b")
+    browser = server_app.test_client()
+    login_as(browser, bob)
+    assert browser.get("/api/v1/status").status_code == 200
+    r = post(client, f"/admin/api/users/{bob}/logout")
+    assert r.status_code == 200 and r.get_json() == {"ok": True}
+    assert browser.get("/api/v1/status").status_code == 401
+    assert client.get("/admin/api/users").status_code == 200  # the admin stays
+    assert users.get_credential(conn, "cred-b") is not None
+    assert post(client, "/admin/api/users/999/logout").status_code == 404
+    assert client.post(f"/admin/api/users/{bob}/logout").status_code == 415
+    # also oneself
+    assert post(client, f"/admin/api/users/{admin}/logout").status_code == 200
+    assert client.get("/admin/api/users").status_code == 401
+
+
+def test_user_list_does_not_show_the_session_key(client, conn, admin):
+    key = users.get_user(conn, admin)["session_key"]
+    r = client.get("/admin/api/users")
+    assert "session_key" not in r.text and key not in r.text
 
 
 def test_deleted_user_session_is_dead(server_app, client, conn, admin):

@@ -9,6 +9,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 from . import db
 from .config import Config, load_config
+from .ratelimit import RateLimiter
 
 
 def get_db() -> sqlite3.Connection:
@@ -43,6 +44,9 @@ def create_app(config: Config | None = None) -> Flask:
         config = load_config()
     app = Flask(__name__)
     app.config["HC"] = config
+    app.extensions["hc_login_limiter"] = (
+        RateLimiter(config.login_rate_limit) if config.login_rate_limit else None
+    )
     if config.proxy_hops > 0:
         # behind Apache: believe its X-Forwarded-* headers, so that the scheme
         # and host seen by Flask are the public ones

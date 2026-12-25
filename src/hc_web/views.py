@@ -169,6 +169,17 @@ def delete_user(user_id: int):
     return jsonify({"ok": True})
 
 
+@admin.post("/api/users/<int(max=9223372036854775807):user_id>/logout")
+@admin_required
+def log_out_user(user_id: int):
+    """End all sessions of a user. Their passkeys still work."""
+    if json_body() is None:
+        return _error(400, "body must be a JSON object")
+    if not users.log_out_everywhere(get_db(), user_id):
+        return _error(404, "no such user")
+    return jsonify({"ok": True})
+
+
 @admin.get("/api/tokens")
 @admin_required
 def list_tokens():
