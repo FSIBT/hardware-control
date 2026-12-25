@@ -141,12 +141,12 @@ class TPI(Instrument):
            body bytes are L bytes
            checksum is 0xFF - sum(all bytes ignoreing the first two)
 
+        Raises a ConnectionError for a damaged package. The start of the next
+        one is then not known, so the connection needs to be opened again.
         """
         header = self.device.read_bytes(2)
-        if header[0] != 0xAA:
-            print("Error")
-        if header[1] != 0x55:
-            print("Error")
+        if header != b"\xaa\x55":
+            raise ConnectionError(f"wrong start of a reply: {header}")
 
         length = self.device.read_bytes(2)
         L = length[0] * 256 + length[1]
@@ -158,8 +158,8 @@ class TPI(Instrument):
         tmp = 0xFF - (sum(length + body) % 256)
 
         if checksum != tmp.to_bytes(1, byteorder="little"):
-            print(
-                f"Error in checksum: got {checksum}, expected {tmp}. bytes: {length + body}."
+            raise ConnectionError(
+                f"wrong checksum: got {checksum}, expected {tmp}, bytes: {length + body}"
             )
 
         return body
@@ -199,18 +199,36 @@ class TPI(Instrument):
 
         self.device.write_raw(package)
 
+    def _check_reply(self, command: bytes, reply: bytes) -> bool:
+        """A reply starts with the two bytes of the command."""
+        if reply[:2] == command[:2]:
+            return True
+        logger.error(f"{self.name}: unexpected reply {reply} to {command}")
+        return False
+
     def query_serial(self, command, delay):
         self.write_package(command.command)
         time.sleep(delay)
         reply = self.read_package()
-        reply = reply[2:]
-        reply = np.frombuffer(reply, dtype=command.parameter_type)[0]
+        if not self._check_reply(command.command, reply):
+            return None
+        return np.frombuffer(reply[2:], dtype=command.parameter_type)[0]
 
-        return reply
+    def _send(self, message: bytes) -> None:
+        """Send a message and read the reply; an error marks the TPI as offline."""
+        if self._dummy or not self._online:
+            return
+        try:
+            self.write_package(message)
+            reply = self.read_package()
+        except Exception:
+            logger.error(f"{self.name}: sending {message} failed", exc_info=True)
+            self._online = False
+            return
+        self._check_reply(message, reply)
 
     def write(self, command):
-        self.write_package(command.command)
-        self.read_package()
+        self._send(command.command)
 
     def set_value(self, parameter: str, value) -> None:
         if parameter in self.set_commands:
@@ -221,18 +239,15 @@ class TPI(Instrument):
                 return
 
             # if we get strings for values and expect bool, we need to convert manually
-            if (
-                self.set_commands[parameter].parameter_type == np.dtype(bool)
-                and type(value) == str
-            ):
+            if self.set_commands[parameter].parameter_type == np.dtype(
+                bool
+            ) and isinstance(value, str):
                 value = value == "True"
 
             value = np.array(value, dtype=self.set_commands[parameter].parameter_type)
             msg = self.set_commands[parameter].command + value.tobytes()
-            self.write_package(msg)
-            reply = self.read_package()
-
+            self._send(msg)
             return
         logger.error(
-            f"When calling 'Instrumentset_value': '{parameter}' not available in instrument '{self.name}'"
+            f"When calling 'Instrument.set_value': '{parameter}' not available in instrument '{self.name}'"
         )
