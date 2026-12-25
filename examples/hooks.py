@@ -32,7 +32,7 @@ class Demo(hc.HCMainWindow):
     def __init__(self, dummy):
         super().__init__(dummy=dummy)
 
-        self.setWindowTitle("Interactive Python Demo")
+        self.setWindowTitle("Hooks Demo")
 
         instr1 = hc.instruments.Alicat_M_Series("alicat1", "192.168.0.15")
         instr2 = hc.instruments.Alicat_M_Series("alicat2", "192.168.0.16")
@@ -54,23 +54,16 @@ class Demo(hc.HCMainWindow):
             self.app, "alicat2", "Flow Controller B"
         )
 
-        # hooks in the app only apply to values in app._data they
-        # should normally assume that the value is a string create an
-        # output hook, that scales the RATE in alicat1 by a factor of
-        # 100
-        self.app.add_hook(
-            "alicat1", "RATE", "post_read_hooks", lambda x: str(100 * float(x))
+        # A hook changes a value before the App uses it. This one scales the
+        # RATE of alicat1 by a factor of 100
+        self.app.add_hook("alicat1", "RATE", "post_read_hooks", lambda x: 100 * x)
+
+        # To react to a new value without changing it, use on_change. Here we
+        # enable the RATE input of alicat1 only if the PRESSURE of alicat2 is low
+        self.app.on_change(
+            "alicat2", "PRESSURE", lambda p: self.instr_ctrl1.rate.setEnabled(p <= 5)
         )
 
-        # we can also enable and disable other widgets depending on a value
-        # here we enable/disable the RATE input for alicat1 depending on the
-        # PRESSURE value of alicat2
-        self.app.add_hook(
-            "alicat2",
-            "PRESSURE",
-            "post_read_hooks",
-            lambda x: self.enable_disable_hook(x),
-        )
         # instead of using custom functions, there are also some
         # pre-defined hooks available in hc.hooks
 
@@ -84,21 +77,6 @@ class Demo(hc.HCMainWindow):
         self.main_widget.setLayout(self.container)
         self.setCentralWidget(self.main_widget)
         self.show()
-
-    def enable_disable_hook(self, value):
-        """convert to float and modify some other UI element.
-
-        We also just return the value as a string, so that the
-        value still gets used in other hooks and gets updated.
-
-        """
-        myvalue = float(value)
-
-        if myvalue > 5:
-            self.instr_ctrl1.rate.setEnabled(False)
-        else:
-            self.instr_ctrl1.rate.setEnabled(True)
-        return value
 
 
 main_window = Demo(dummy=dummy)

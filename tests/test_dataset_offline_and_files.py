@@ -27,6 +27,9 @@ class FakeApp:
     def get_instrument_parameter(self, instrument, parameter):
         return self.values[instrument, parameter]
 
+    def get_name(self, instrument, parameter, default):
+        return default
+
 
 @pytest.fixture
 def ds():

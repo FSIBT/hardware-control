@@ -108,8 +108,9 @@ class Demo(hc.HCMainWindow):
         self.app.add_instrument(self.puller)
         self.app.dummy = dummy
         self.pulled = hc.Dataset("pulled", self.app)
-        self.pulled.track_instrument("server", f"{experiment}_hv", alias="HV pulled")
+        self.pulled.track_instrument("server", f"{experiment}_hv")
         self.pulled.track_instrument("server", f"{experiment}_mode")
+        self.app.set_name("server", f"{experiment}_hv", "HV pulled")
         self.pulled.start_updates(max(1, round(interval)))
         self.app.add_dataset(self.pulled)
 

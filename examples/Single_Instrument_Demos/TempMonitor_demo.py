@@ -47,6 +47,10 @@ class TemperatureMonitor(hc.HCMainWindow):
             self.app, instrument="lakeshore", channel_list=["A", "B", "C1", "D1"]
         )
 
+        # Names for plots, tables, and files
+        for ch in ["A", "B", "C1", "D1"]:
+            self.app.set_name("lakeshore", f"CH{ch}_READ_TEMP", f"Temp {ch}")
+
         # Create data_sets
         self.app.data_sets["Temps"] = hc.Dataset("Temps", self.app)
         for ch in ["A", "B", "C1", "D1"]:
@@ -64,11 +68,6 @@ class TemperatureMonitor(hc.HCMainWindow):
         self.plot_wdgt = hc.gui.PlotTool(self.app, "Temperature Plot")
         self.plot_wdgt.set_dataset("Temps")  # Could add
         self.grid.addWidget(self.plot_wdgt, 0, 0)
-
-        self.app.data_sets["Temps"].define_alias("lakeshore:CHA_READ_TEMP", "Temp A")
-        self.app.data_sets["Temps"].define_alias("lakeshore:CHB_READ_TEMP", "Temp B")
-        self.app.data_sets["Temps"].define_alias("lakeshore:CHC1_READ_TEMP", "Temp C1")
-        self.app.data_sets["Temps"].define_alias("lakeshore:CHD1_READ_TEMP", "Temp D1")
 
         self.setCentralWidget(self.main_widget)
         self.show()

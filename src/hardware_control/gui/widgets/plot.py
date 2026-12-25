@@ -222,10 +222,7 @@ class PlotBase(QWidget):
                     y_values = y_values / mymax
 
             # Get channel name
-            if key in dataset.channel_names:
-                label_name = dataset.channel_names[key]
-            else:
-                label_name = key
+            label_name = dataset.get_name(key)
 
             if plot_ax == 1:
                 ax = self.axes
@@ -402,11 +399,7 @@ class PlotTool(PlotBase):
         menu = QMenu(self)
         for key in self.data_enabled.keys():
             dataset = self.app.data_sets[self.plot_set]
-            if key in dataset.channel_names:
-                name = dataset.channel_names[key]
-            else:
-                name = key
-
+            name = dataset.get_name(key)
             action = QAction(name, self)
             action.setCheckable(True)
             action.setChecked(self.data_enabled[key])

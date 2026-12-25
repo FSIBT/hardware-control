@@ -32,7 +32,7 @@ class Demo(hc.HCMainWindow):
     def __init__(self, dummy):
         super().__init__(dummy=dummy)
 
-        self.setWindowTitle("Interactive Python Demo")
+        self.setWindowTitle("Dataset Demo")
 
         # connect two instruments
         self.app.add_instrument(
@@ -50,11 +50,15 @@ class Demo(hc.HCMainWindow):
             self.app, "alicat2", "Flow Controller B"
         )
 
+        # names for plots, tables, and files
+        self.app.set_name("alicat1", "RATE", "Nitrogen rate")
+        self.app.set_name("alicat2", "PRESSURE", "Air pressure")
+
         # create a dataset
         dataset = hc.Dataset("mydata", self.app)
         # and then define two parameters of existing instruments to track here
-        dataset.track_instrument("alicat1", "RATE", alias="Nitrogen rate")
-        dataset.track_instrument("alicat2", "PRESSURE", alias="Air pressure")
+        dataset.track_instrument("alicat1", "RATE")
+        dataset.track_instrument("alicat2", "PRESSURE")
 
         # automatically update the dataset every 2 seconds
         dataset.start_updates(2)

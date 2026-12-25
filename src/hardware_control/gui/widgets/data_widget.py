@@ -173,19 +173,7 @@ class DataWidget(QWidget):
         self.table.setRowCount(num_rows)
 
         # Title columns
-        header_names = []
-        for field in dataset.data:
-            # Use custom name if available, otherwise use field name
-            if field in dataset.channel_names:
-                header_names.append(dataset.channel_names[field])
-            else:
-                # Apply readable name for time column if not specified
-                if field == "time:time":
-                    header_names.append("Time")
-                    continue
-
-                header_names.append(field)
-
+        header_names = [dataset.get_name(field) for field in dataset.data]
         self.table.setHorizontalHeaderLabels(header_names)
 
         # Write indices along vertical

@@ -63,31 +63,19 @@ exceed thresholds.
 Shows how to use hooks to transform data, validate inputs, and trigger
 custom actions based on parameter values.
 
-### ONLINE Hook - Connection Event Tracking
+### Set Up an Instrument When it Comes Online
 
 **File:** `examples/online_hook.py`
 
-Demonstrates using a hook on the special `ONLINE` parameter to track when
-instruments connect and disconnect.
-
-**Features:**
-- Tracks connection/disconnection events with timestamps
-- Logs connection history
-- Updates UI elements based on online status
-- Shows how to run custom code when instruments come online
-
-**Important:** This example does NOT work in dummy mode. You need a real
-instrument that you can power on/off to see the connection events.
+A simulated power supply forgets its voltage when it is unplugged. The program notices
+this and sends the settings again when it is back.
 
 **Usage:**
 ```bash
-# Edit the file first to set your instrument address
-python examples/online_hook.py --console
+python examples/online_hook.py
 ```
 
 **What you'll learn:**
-- Using hooks on the `ONLINE` parameter
-- Tracking instrument connection state
-- Updating UI based on connection events
-- Difference between hooks in app vs. `on_connect()` in drivers
-
+- Calling a function with `app.on_online()`, `app.on_offline()`, and `app.on_change()`
+- Giving a parameter a name with `app.set_name()`
+- Writing a small driver

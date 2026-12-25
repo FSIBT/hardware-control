@@ -90,6 +90,33 @@ def list_hook_names(hooks_list: list[Callable]) -> list[str]:
     return [getattr(hook, "__name__", type(hook).__name__) for hook in hooks_list]
 
 
+# functions and classes in this module whose result has the unit of the value
+SAME_UNIT = frozenset(
+    {
+        "Ramp",
+        "expected_input_validator",
+        "format_float",
+        "format_int",
+        "last_n_values_converter",
+        "range_validator",
+        "reject_above_limit",
+    }
+)
+
+
+def keeps_unit(function: Callable) -> bool:
+    """Return True for hooks of this module that don't change the unit of a value.
+
+    For all others, e.g. your own ones, we cannot know.
+    """
+    if not hasattr(function, "__qualname__"):
+        function = type(function)
+    return (
+        function.__module__ == __name__
+        and function.__qualname__.partition(".")[0] in SAME_UNIT
+    )
+
+
 def compares_with_text(function: Callable) -> bool:
     """Return True if a function seems to compare a value with "True" or "False".
 

@@ -156,6 +156,8 @@ class HCMixin:
        The name of the instrument
     parameter
        The name of the parameter
+    label
+       The text next to the widget, None for the name from :meth:`.App.set_name`
     auto_update
        Should the variable be added to the auto_update function. Set this
        to `False` in case you want to run this on a different schedule. In this
@@ -173,9 +175,12 @@ class HCMixin:
 
         label = kwargs.pop("label", "")
         label_align = kwargs.pop("label_align", "center")
-        colon = kwargs.pop("colon", True)
-        if colon and label:
-            label = f"{label}: "
+        self._colon = kwargs.pop("colon", True)
+        # no text of its own: use the name of the parameter
+        self._uses_name = label is None
+        if label is None:
+            label = app.get_name(instrument, parameter)
+        label = self._label_text(label)
 
         for arg in [app, instrument, parameter]:
             if arg is None:
@@ -228,6 +233,17 @@ class HCMixin:
                 self.instrument, self.parameter
             )
             self.hide_missing()
+
+    def _label_text(self, name: str) -> str:
+        return f"{name}: " if self._colon and name else name
+
+    def update_name(self) -> None:
+        """Show a new name of the parameter, if the widget has no label of its own."""
+        if self._uses_name:
+            self.name = self._label_text(
+                self.app.get_name(self.instrument, self.parameter)
+            )
+            self.label.setText(self.name)
 
     def hide_missing(self) -> None:
         """Hide the widget, since the instrument does not have the parameter."""
@@ -309,7 +325,7 @@ class HCLabel(HCMixin, QLabel):
         app,
         instrument: str,
         parameter: str,
-        label: str,
+        label: str | None = None,
         unit: str = "",
         use_prefix: bool = True,
         label_align: str = "left",
@@ -370,7 +386,7 @@ class HCLineEdit(HCMixin, DigitStepMixin, QLineEdit):
         app,
         instrument: str,
         parameter: str,
-        label: str,
+        label: str | None = None,
         label_align: str = "left",
         return_set_value: bool = False,
         default_txt: str = "----",
@@ -520,7 +536,7 @@ class HCDoubleSpinBox(HCMixin, UserEditMixin, QDoubleSpinBox):
         app,
         instrument: str,
         parameter: str,
-        label: str,
+        label: str | None = None,
         label_align="left",
         auto_update=True,
     ):
@@ -816,7 +832,7 @@ class HCComboBox(HCMixin, QComboBox):
         app,
         instrument: str,
         parameter: str,
-        label: str,
+        label: str | None,
         items: list,
         label_align: str = "left",
         lookuptable: dict | None = None,
@@ -899,7 +915,7 @@ class HCDoubleSpinComboBox(HCMixin):
         app,
         instrument: str,
         parameter: str,
-        label: str,
+        label: str | None,
         units: dict[str, float],
         label_align: str = "left",
         auto_update=True,
@@ -963,7 +979,7 @@ class HCSpinBox(HCMixin, UserEditMixin, QSpinBox):
         app,
         instrument: str,
         parameter: str,
-        label: str,
+        label: str | None = None,
         label_align: str = "left",
         auto_update=True,
     ):

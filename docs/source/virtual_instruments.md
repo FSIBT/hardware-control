@@ -66,12 +66,16 @@ temp_label = hc.gui.widgets.HCLabel(
 Virtual instruments can be logged in datasets just like hardware instruments:
 
 ```python
+# Names for plots, tables, and files
+app.set_name("Weather", "temperature", "Temperature", unit="°C")
+app.set_name("Weather", "humidity", "Humidity", unit="%")
+
 # Create a dataset
 dataset = hc.Dataset("weather_data", app)
 
 # Track virtual instrument parameters
-dataset.track_instrument("Weather", "temperature", alias="Temp (°C)")
-dataset.track_instrument("Weather", "humidity", alias="Humidity (%)")
+dataset.track_instrument("Weather", "temperature")
+dataset.track_instrument("Weather", "humidity")
 
 # Start automatic updates
 dataset.start_updates(interval=2)  # Update every 2 seconds

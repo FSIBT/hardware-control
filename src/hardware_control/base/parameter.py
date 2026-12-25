@@ -128,6 +128,22 @@ CONVERTERS = {
 }
 
 
+def is_change(old: Any, new: Any) -> bool:
+    """Return True if a new value is different from the old one.
+
+    An array always counts as different. Comparing large ones takes time, and a driver
+    can use the memory of the old one again.
+    """
+    if isinstance(old, np.ndarray) or isinstance(new, np.ndarray):
+        return True
+    if old is None or new is None:
+        return old is not new
+    if old != old and new != new:  # NaN
+        return False
+    # 1 and True are equal, but not the same
+    return isinstance(old, bool) is not isinstance(new, bool) or bool(old != new)
+
+
 @dataclass(frozen=True)
 class Parameter:
     """What is known about a parameter before it has a value.

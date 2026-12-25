@@ -147,9 +147,11 @@ class Demo(hc.HCMainWindow):
     def create_dataset_tab(self):
         """Create the dataset and plotting tab."""
         # Create a dataset to track both virtual parameters
+        self.app.set_name("DataSource", "random_value", "Random")
+        self.app.set_name("DataSource", "user_input", "User Input")
         self.dataset = hc.Dataset("virtual_data", self.app)
-        self.dataset.track_instrument("DataSource", "random_value", alias="Random")
-        self.dataset.track_instrument("DataSource", "user_input", alias="User Input")
+        self.dataset.track_instrument("DataSource", "random_value")
+        self.dataset.track_instrument("DataSource", "user_input")
 
         # Automatically update the dataset every 2 seconds
         self.dataset.start_updates(2)

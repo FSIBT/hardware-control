@@ -47,7 +47,7 @@ class ChannelDisplay(QVBoxLayout):
                 self.app,
                 self.instrument,
                 f"CH{channel}_ENABLE",
-                label=None,
+                label="",
                 show_icon=True,
             )
             self.addWidget(self.on_off)
@@ -189,7 +189,7 @@ class KeysightPowerSupply(ValidatedControl, QGroupBox):
                 self.app,
                 self.instrument,
                 f"CH1_ENABLE",  # one channel will enale/disable all channels in this mode
-                label=None,
+                label="",
                 show_icon=True,
             )
 

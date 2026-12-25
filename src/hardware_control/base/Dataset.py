@@ -8,7 +8,7 @@ from pathlib import Path
 import pickle
 import tempfile
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -20,6 +20,11 @@ if TYPE_CHECKING:
     import pandas as pd
 
 logger = logging.getLogger(__name__)
+
+ALIAS_REMOVED = (
+    "a dataset has no names of its own since version 5. Use "
+    "app.set_name(instrument, parameter, name), which is used everywhere"
+)
 
 
 @contextmanager
@@ -75,9 +80,7 @@ class Dataset(QObject):
     formats and enables other widgets to easily display the whole dataset or
     certain columns versus time.
 
-    Since parameters in instruments sometimes have complicated names, the
-    class provides an easy way to overwrite names when the data is
-    output to, for example, disc, using self.define_alias.
+    Use :meth:`.App.set_name` to give the parameters names for plots, tables, and files.
     """
 
     _built_in_save_formats = ["JSON", "Pickle", "NPY", "TXT"]
@@ -105,10 +108,6 @@ class Dataset(QObject):
         # naming scheme. Every value is a list and all lists need to have the
         # same length
         self.data = defaultdict(list)
-
-        # Dictionary to optionally rename channels. key is 'instrument:parameter'
-        # of channel to rename. Value is new name
-        self.channel_names = {}
 
         self.autosave_timer = QTimer(self)
         self.autosave_timer.timeout.connect(self.autosave)
@@ -140,9 +139,9 @@ class Dataset(QObject):
         self,
         instrument: str,
         parameter: str | None = None,
-        alias: str | None = None,
         plot_ax: int | None = 1,
         auto_update=True,
+        alias: None = None,
     ) -> None:
         """Add a parameter from an instrument to the dataset.
 
@@ -153,9 +152,6 @@ class Dataset(QObject):
         parameter
             The parameter that should be tracked. If None, all read parameters
             in the instrument are tracked.
-        alias
-            Use given string as an alias when plotting or saving the dataset
-            (only used if a parameter was given)
         plot_ax
             Axis – either 1 or 2 – the parameter(s) should be plotted on.
             Default is 1.
@@ -163,7 +159,11 @@ class Dataset(QObject):
             Add the variable to the list the list of variables in the app_settings
             that gets automatically updated. A reason to set this to `False` would
             be to have this on a different update schedule than the default app one.
+        alias
+            Not available since version 5, use :meth:`.App.set_name`.
         """
+        if alias is not None or isinstance(plot_ax, str):
+            raise TypeError(ALIAS_REMOVED)
         if instrument not in self.app._data:
             logger.error(f"{instrument} not found in App.")
             return
@@ -177,9 +177,6 @@ class Dataset(QObject):
             self.instruments.append((instrument, parameter, plot_ax))
             if auto_update:
                 self.app.add_auto_update_instrument_parameter(instrument, parameter)
-            # If alias is specified, change parameter name to alias
-            if alias is not None:
-                self.define_alias(f"{instrument}:{parameter}", alias)
         elif not self.app.parameters_known(instrument):
             # a remote instrument that has not connected yet
             self.app.when_parameters_known(
@@ -200,19 +197,30 @@ class Dataset(QObject):
                             self.app.add_auto_update_instrument_parameter(instrument, p)
 
     def define_alias(self, original_name: str, alias: str) -> None:
-        """Define an alias for an original parameter name of format <instrument>:<parameter>.
+        """Not available since version 5, use :meth:`.App.set_name`."""
+        raise TypeError(ALIAS_REMOVED)
 
-        The alias will be used when saving and plotting.
+    def get_name(self, key: str) -> str:
+        """Return the name of a column for people.
+
+        This is the one from :meth:`.App.set_name`, or else ``instrument:parameter``.
         """
-        instrument, parameter = original_name.split(":")
-        instrument_lst = [(inst, param) for inst, param, _ in self.instruments]
-        if (instrument, parameter) not in instrument_lst:
-            logger.warning(
-                f"'{original_name}' is not available in dataset '{self.name}'."
-            )
-            return
+        if key == "time:time":
+            return "Time"
+        if self.app is None:
+            return key
+        return self.app.get_name(*key.split(":", 1), default=key)
 
-        self.channel_names[original_name] = alias
+    def last(self, key: str) -> Any:
+        """Return the last value of a column, or None if there is none.
+
+        Parameters
+        ----------
+        key
+            "instrument:parameter", or "time:time"
+        """
+        column = self.data.get(key)
+        return column[-1] if column else None
 
     def start_autosave(
         self,
@@ -314,24 +322,10 @@ class Dataset(QObject):
                 self.autosave_next_row += 1
 
     def header_get_instruments(self) -> str:
-        """Create a string of all column names used in the dataset.
-
-        Use the channel alias if available.
-        """
-        names = []
-
-        # Add all columns in the same order as they appear in self.data
-        for key in self.data.keys():
-            if key == "time:time":
-                names.append("Time[s]")
-            elif key in self.channel_names:
-                names.append(self.channel_names[key])
-            else:
-                # Extract just the parameter name from "instrument:parameter"
-                _, parameter = key.split(":", 1)
-                names.append(parameter)
-
-        return " ".join(names)
+        """Create a string of all column names used in the dataset."""
+        return " ".join(
+            "Time[s]" if key == "time:time" else self.get_name(key) for key in self.data
+        )
 
     def save_json(self, filename: Path) -> None:
         """Save data as a json file."""

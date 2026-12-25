@@ -34,6 +34,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is reported in the log
 - `CH<X>_WAVEFORM` of the oscilloscopes is a numpy array and not text
 - The new dependency `msgspec`
+- `Dataset.define_alias()`, the argument `alias` of `Dataset.track_instrument()`,
+  and `Dataset.channel_names` are gone. Use `App.set_name()`, which also applies
+  to widgets
+- A widget with `label=None` shows the name of the parameter. Use `label=""` for
+  no label
 - Remote instruments: the App and the remote program use a single connection, to
   the port of the remote program. The App has no open port anymore, and
   `App.zmq_publisher_address` is gone
@@ -42,6 +47,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Parameters can be numpy arrays, lists, dictionaries, and text with spaces.
   Large arrays are not copied between a driver and the App if the parameter is
   added with `copy=False`
+- `App.on_online()` and `App.on_offline()` call a function each time an instrument
+  comes online or is lost, e.g. to set it up
+- `App.on_change()` calls a function for each new value of a parameter. Unlike a
+  hook it cannot change or lose the value
+- `App.set_name()` gives a parameter a name and unit for plots, tables, files, and
+  widgets without a label of their own
+- `App.set_limits()` limits what can be set in your program, in addition to the
+  limits of the driver
+- `Dataset.last()` returns the last value of a column
 - An optional token for remote instruments:
   `ZMQSingleInstrument(instrument, address, token=...)` and
   `App.add_remote_instrument(name, address, token=...)`. Only an App with the same
@@ -75,6 +89,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `hc-query`, `hc-mcp`, and the Python client wait for the result of the
   instrument, up to 5 s. `success` now means that the driver sent the value
   without an error, and not only that it got the value
+- `App.add_load_settings_hook()`: the settings are sent after the functions of
+  `App.on_online()` and all hooks for `ONLINE`. With several files, outputs are
+  turned on after the settings of all of them
+- The example `online_hook.py` has a simulated instrument
 - A lost connection to a remote program is noticed within a moment if the program
   ended, and within about 10 s if the network is gone. A remote program that waits
   for a slow instrument stays online
@@ -90,6 +108,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unknown turns off
 
 ### Fixed
+- An address without a port gets an error that says so
 - Outputs of the Keysight 36300, Keysight 33500B, TDKL GenH, and TPI were
   switched off by the text "ON"
 - TDKL GenH: the output was read as off if the power supply answers with 1

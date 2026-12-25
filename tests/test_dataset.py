@@ -137,11 +137,20 @@ class TestDataset:
         assert keys[1] == "inst1:param1"
         assert keys[2] == "inst2:param2"
 
-    def test_channel_names_dict(self):
-        """Test that channel_names dictionary works."""
-        ds = Dataset("test")
-        ds.channel_names["inst1:voltage"] = "Supply V"
-        ds.channel_names["inst2:current"] = "Current A"
+    def test_alias_is_an_error_that_says_what_to_use(self):
+        ds = Dataset("test_dataset", app=None)
+        for call in (
+            lambda: ds.define_alias("inst1:voltage", "Supply V"),
+            lambda: ds.track_instrument("inst1", "voltage", alias="Supply V"),
+            lambda: ds.track_instrument("inst1", "voltage", "Supply V"),
+        ):
+            with pytest.raises(TypeError, match="set_name"):
+                call()
 
-        assert ds.channel_names["inst1:voltage"] == "Supply V"
-        assert ds.channel_names["inst2:current"] == "Current A"
+    def test_last(self):
+        ds = Dataset("test_dataset", app=None)
+        assert ds.last("inst1:voltage") is None
+        ds.data["inst1:voltage"] = [1, 2]
+        assert ds.last("inst1:voltage") == 2
+        # asking does not create a column
+        assert ds.last("other") is None and "other" not in ds.data

@@ -17,7 +17,9 @@ def qapp():
 
 class FakeDataset:
     instruments = [("a", "empty", 1), ("a", "wrong axis", 3), ("a", "x", 1)]
-    channel_names = {}
+
+    def get_name(self, key):
+        return key
 
     def to_pandas(self, columns, cleanup):
         time = 1735000000.0  # 2024-12-24 00:26:40 UTC

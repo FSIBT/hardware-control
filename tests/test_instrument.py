@@ -82,3 +82,8 @@ def test_problem_of_a_set(value, status):
     )
     psu.V = value
     assert (psu.problem and psu.problem[0]) == status
+
+
+def test_address_without_a_port_is_an_error_that_says_so():
+    with pytest.raises(ValueError, match="'<address>:<port>'"):
+        hc.Instrument("psu", "192.168.0.1")

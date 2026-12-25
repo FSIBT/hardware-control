@@ -1,28 +1,17 @@
 #!/usr/bin/env python3
-"""Demonstrate using a hook on the ONLINE parameter to track connection events.
+"""Set up an instrument each time it comes online, and react to a lost connection.
 
-This example shows how to attach a hook to the special ONLINE parameter that
-every instrument has. The hook is called whenever the instrument's online status
-changes, allowing you to trigger custom actions.
-
-IMPORTANT: This example does NOT work in dummy mode! Dummy mode instruments
-are always "online" and never disconnect, so the hook won't trigger when you
-expect it to. To test this example:
-
-1. Change the instrument and connection address to match your hardware
-2. Run WITHOUT the --dummy flag
-3. Power the instrument on/off to see the hook trigger
-4. Watch the "Last Online" timestamp update when connection is established
+The power supply in this example is simulated, so that you can try this without any
+hardware: remove the check mark of "Plugged in" and set it again.
 
 Usage:
-  online_hook.py [--debug] [--console] [--info]
+  online_hook.py [--dummy] [--debug] [--console] [--info]
 
 Options:
+  --dummy    no difference here, since the instrument is always simulated
   --debug    allow debug print statements
   --info     allow info print statements
   --console  Print logger output to console
-
-Note: The --dummy flag is intentionally NOT supported for this example.
 """
 
 import logging
@@ -32,12 +21,11 @@ from datetime import datetime
 from docopt import docopt
 
 from PyQt6.QtWidgets import (
+    QCheckBox,
+    QPlainTextEdit,
     QVBoxLayout,
-    QLabel,
     QWidget,
-    QGroupBox,
 )
-from PyQt6.QtCore import Qt
 
 import hardware_control as hc
 
@@ -47,198 +35,87 @@ logger = logging.getLogger(__name__)
 hc.setup_logging_docopt(logger, commands)
 
 
+class SimulatedSupply(hc.Instrument):
+    """A power supply that forgets its settings when it is unplugged."""
+
+    def __init__(self, name):
+        super().__init__(name)
+        self.plugged_in = True
+        self.voltage = 0.0
+        self.add_parameter(
+            "V_SET",
+            read_command=lambda: self.voltage,
+            set_command=self.set_voltage,
+            type=float,
+            unit="V",
+            minimum=0,
+            maximum=60,
+        )
+
+    def set_voltage(self, value):
+        self.voltage = value
+
+    def establish_connection(self):
+        return self.plugged_in
+
+    def check_connection(self):
+        if not self.plugged_in:
+            self.voltage = 0.0
+        return self.plugged_in
+
+
 class Demo(hc.HCMainWindow):
     def __init__(self):
-        # Force dummy=False for this example
         super().__init__(dummy=False)
 
-        self.setWindowTitle("ONLINE Hook Demo")
+        self.setWindowTitle("Instrument Comes Online")
 
-        # === CHANGE THIS TO YOUR INSTRUMENT ===
-        # Replace with any instrument you have available
-        # Examples:
-        #   hc.instruments.Keysight_36300("ps", "192.168.0.10")
-        #   hc.instruments.Rigol_DP800("ps", "192.168.0.20")
-        #   hc.instruments.Alicat_M_Series("fc", "192.168.0.15")
-        instrument = hc.instruments.Adam_6015("adam", "192.168.0.30")
-        # ======================================
+        self.supply = SimulatedSupply("supply")
+        self.app.add_instrument(self.supply)
 
-        self.app.add_instrument(instrument)
+        # "Supply voltage" is used by all widgets, plots, and files
+        self.app.set_name("supply", "V_SET", "Supply voltage")
 
-        # Track connection history
-        self.connection_count = 0
-        self.last_online_time = None
-        self.last_offline_time = None
+        plugged_in = QCheckBox("Plugged in (the App notices a change after up to 5 s)")
+        plugged_in.setChecked(True)
+        plugged_in.toggled.connect(self.plug_in)
 
-        # Add hook to ONLINE parameter
-        self.app.add_hook(
-            instrument.name,
-            "ONLINE",
-            "post_read_hooks",
-            self.on_online_status_change,
-        )
+        self.event_log = QPlainTextEdit()
+        self.event_log.setReadOnly(True)
 
-        # Create UI
-        self.create_ui(instrument.name)
+        # without a label of their own, widgets use the name of the parameter
+        widgets = [
+            hc.gui.HCLabel(self.app, "supply", "ONLINE", "Online"),
+            hc.gui.HCDoubleSpinBox(self.app, "supply", "V_SET"),
+        ]
 
-        self.show()
-
-    def create_ui(self, instrument_name):
-        """Create the user interface."""
-        main_widget = QWidget()
         layout = QVBoxLayout()
-
-        # Instructions
-        instructions = QGroupBox("Instructions")
-        instructions_layout = QVBoxLayout()
-
-        info_text = QLabel(
-            "This example demonstrates hooks on the ONLINE parameter.\n\n"
-            "⚠️  This does NOT work in dummy mode!\n\n"
-            "To test:\n"
-            "1. Make sure you have a real instrument connected\n"
-            "2. Change the instrument code to match your hardware\n"
-            "3. Run without --dummy flag\n"
-            "4. Power the instrument on/off to see updates below\n\n"
-            f"Currently monitoring: {instrument_name}"
-        )
-        info_text.setWordWrap(True)
-        instructions_layout.addWidget(info_text)
-        instructions.setLayout(instructions_layout)
-        layout.addWidget(instructions)
-
-        # Connection status display
-        status_group = QGroupBox("Connection Status")
-        status_layout = QVBoxLayout()
-
-        # Current status with HCLabel (auto-updates)
-        self.current_status = hc.gui.widgets.HCLabel(
-            self.app, instrument_name, "ONLINE", "Current Status:"
-        )
-        status_layout.addWidget(self.current_status)
-
-        # Connection count
-        self.connection_count_label = QLabel("Total Connections: 0")
-        self.connection_count_label.setStyleSheet("font-weight: bold; font-size: 14pt;")
-        status_layout.addWidget(self.connection_count_label)
-
-        # Last online time
-        self.last_online_label = QLabel("Last Online: Never")
-        self.last_online_label.setStyleSheet("color: green; font-size: 12pt;")
-        status_layout.addWidget(self.last_online_label)
-
-        # Last offline time
-        self.last_offline_label = QLabel("Last Offline: Never")
-        self.last_offline_label.setStyleSheet("color: red; font-size: 12pt;")
-        status_layout.addWidget(self.last_offline_label)
-
-        status_group.setLayout(status_layout)
-        layout.addWidget(status_group)
-
-        # Event log
-        log_group = QGroupBox("Event Log")
-        log_layout = QVBoxLayout()
-
-        self.event_log = QLabel("Waiting for connection events...")
-        self.event_log.setWordWrap(True)
-        self.event_log.setAlignment(Qt.AlignmentFlag.AlignTop)
-        self.event_log.setStyleSheet(
-            "background-color: #f0f0f0; padding: 10px; font-family: monospace;"
-        )
-        self.event_log.setMinimumHeight(200)
-        log_layout.addWidget(self.event_log)
-
-        log_group.setLayout(log_layout)
-        layout.addWidget(log_group)
-
-        layout.addStretch()
+        layout.addWidget(plugged_in)
+        layout.addLayout(hc.gui.widgets.hc_widgets.HCGridLayout(widgets))
+        layout.addWidget(self.event_log)
+        main_widget = QWidget()
         main_widget.setLayout(layout)
         self.setCentralWidget(main_widget)
 
-    def on_online_status_change(self, online_status):
-        """Called whenever the ONLINE parameter changes.
+        # these functions are called each time
+        self.app.on_online("supply", self.set_up_supply)
+        self.app.on_offline("supply", lambda: self.log("offline"))
+        # and this one for each new voltage
+        self.app.on_change("supply", "V_SET", lambda v: self.log(f"voltage is {v} V"))
 
-        This hook is triggered by the framework whenever the instrument's
-        online status is updated during connection attempts.
+        self.show()
 
-        Args:
-            online_status: True or False
+    def plug_in(self, state):
+        self.supply.plugged_in = state
 
-        Returns:
-            The online_status unchanged (required for hooks)
-        """
-        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
+    def set_up_supply(self):
+        """Send the settings that the supply forgot."""
+        self.log("online, setting the voltage to 5 V")
+        self.app.set_instrument_parameter("supply", "V_SET", 5)
 
-        if online_status:
-            # Instrument just came online
-            self.connection_count += 1
-            self.last_online_time = timestamp
+    def log(self, text):
+        self.event_log.appendPlainText(f"{datetime.now():%H:%M:%S}  {text}")
 
-            # Update UI
-            self.connection_count_label.setText(
-                f"Total Connections: {self.connection_count}"
-            )
-            self.last_online_label.setText(f"Last Online: {timestamp}")
-
-            # Add to event log
-            self.add_log_entry(f"[{timestamp}] ✓ ONLINE - Connection established")
-
-            logger.info(f"Instrument came online at {timestamp}")
-
-        else:
-            # Instrument went offline
-            self.last_offline_time = timestamp
-
-            # Update UI
-            self.last_offline_label.setText(f"Last Offline: {timestamp}")
-
-            # Add to event log
-            self.add_log_entry(f"[{timestamp}] ✗ OFFLINE - Connection lost")
-
-            logger.warning(f"Instrument went offline at {timestamp}")
-
-        # IMPORTANT: Always return the value to allow the framework
-        # to continue processing
-        return online_status
-
-    def add_log_entry(self, message):
-        """Add an entry to the event log display."""
-        current_log = self.event_log.text()
-
-        # Clear "Waiting..." message on first event
-        if "Waiting for" in current_log:
-            current_log = ""
-
-        # Add new message at the top
-        if current_log:
-            new_log = f"{message}\n{current_log}"
-        else:
-            new_log = message
-
-        # Keep only last 20 entries
-        lines = new_log.split("\n")
-        if len(lines) > 20:
-            lines = lines[:20]
-            new_log = "\n".join(lines)
-
-        self.event_log.setText(new_log)
-
-
-print("=" * 60)
-print("ONLINE Hook Example")
-print("=" * 60)
-print()
-print("⚠️  IMPORTANT: This example does NOT work in dummy mode!")
-print("              You must have a real instrument connected.")
-print()
-print("Before running, edit the code to match your instrument:")
-print("  - Line 50: Change instrument class and connection address")
-print()
-print("Then test by power cycling your instrument to see the")
-print("connection events logged below.")
-print()
-print("=" * 60)
-print()
 
 main_window = Demo()
 sys.exit(main_window.app.exec_())

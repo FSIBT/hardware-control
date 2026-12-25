@@ -60,6 +60,26 @@ self.add_parameter(
   raises an error for anything else. Before, everything except the text "True"
   switched off.
 
+- To react to a value without changing it, the new `app.on_change` is easier: it is only
+  called for a new value, and you don't have to return anything. `app.on_online` replaces a
+  hook for `ONLINE`.
+
+## Names
+
+A name for a parameter is now defined once for the whole program, and not in every
+dataset. `Dataset.define_alias` and the argument `alias` raise an error:
+
+```python
+# before
+dataset.track_instrument("psu", "CH1_V_OUT", alias="Heater voltage")
+
+# now
+app.set_name("psu", "CH1_V_OUT", "Heater voltage")
+dataset.track_instrument("psu", "CH1_V_OUT")
+```
+
+A widget with `label=None` now shows this name. Use `label=""` for no label.
+
 ## Values of the drivers
 
 All drivers now return numbers, `True` and `False`, and not text:

@@ -1,9 +1,11 @@
+from collections import defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from functools import wraps
 import itertools
 import json
 import logging
+import math
 import os
 from pathlib import Path
 import platform
@@ -36,7 +38,7 @@ from .messages import (
     MessageError,
     Set,
 )
-from .parameter import check_arguments, Parameter, to_json
+from .parameter import check_arguments, is_change, Parameter, to_json, to_number
 from .result import Result, Status
 from .ZMQAdapter import ZMQAdapter
 from .ZMQRemoteAdapter import ZMQRemoteAdapter
@@ -44,6 +46,7 @@ from .hooks import (
     call_hooks,
     call_hooks_traced,
     compares_with_text,
+    keeps_unit,
     list_hook_names,
 )
 from .alarm_manager import AlarmManager
@@ -192,6 +195,7 @@ class App(QApplication):
         self._online_states = {}
         # when the last message of every instrument arrived (monotonic time)
         self.last_messages: dict[str, float] = {}
+        self._create_user_settings()
         # instruments with messages that we cannot read, to log this only once
         self._unreadable: set[str] = set()
         # Values and commands without an answer yet, by their number. The first
@@ -282,6 +286,19 @@ class App(QApplication):
 
         # default refresh rate used by many GUI elements
         self.globalRefreshRate = 1000
+
+    def _create_user_settings(self) -> None:
+        """Create the dictionaries for what a program adds with on_online, set_name, ..."""
+        # functions of the user, by instrument, and by instrument and parameter
+        self._on_online: dict[str, list[Callable]] = defaultdict(list)
+        self._on_offline: dict[str, list[Callable]] = defaultdict(list)
+        self._on_change: dict[tuple, list[Callable]] = defaultdict(list)
+        # files with settings to use when an instrument comes online
+        self._settings_files: dict[str, list] = defaultdict(list)
+        # what the user defined for (instrument, parameter)
+        self._names: dict[tuple, str] = {}
+        self._units: dict[tuple, str] = {}
+        self._limits: dict[tuple, Parameter] = {}
 
     def stop(self) -> None:
         """Stop all threads and wait until they return."""
@@ -527,20 +544,7 @@ class App(QApplication):
             )
             return
 
-        # Apply hooks
-        post_read_hooks = self._data[instrument][parameter]["post_read_hooks"]
-        value = call_hooks(post_read_hooks, value)
-
-        if value is not None:
-            # Update value
-            self._data[instrument][parameter]["read_value"] = value
-
-            # Check alarms
-            self.alarm_manager.process_update(instrument, parameter, value)
-
-            # Update widgets
-            for widget in self._data[instrument][parameter]["widgets"]:
-                widget.hc_update()
+        self._store_value(instrument, parameter, value)
 
     def add_instrument(
         self,
@@ -832,31 +836,288 @@ class App(QApplication):
             logger.debug(text)
 
     def _handle_value(self, name: str, parameter: str, value: Any) -> None:
-        """Store a value from an instrument: call the hooks, alarms and widgets."""
-        self._handling_value = True
-        try:
-            self._store_value(name, parameter, value)
-        finally:
-            self._handling_value = False
-
-    def _store_value(self, name: str, parameter: str, value: Any) -> None:
+        """Store a value from an instrument."""
         if parameter == "ONLINE":
             # instruments repeat this value, only a change is news
             if value == self._online_states.get(name):
                 return
             self._online_states[name] = value
 
-        value = call_hooks(self._data[name][parameter]["post_read_hooks"], value)
+        self._handling_value = True
+        try:
+            self._store_value(name, parameter, value)
+        finally:
+            self._handling_value = False
+
+        if parameter != "ONLINE":
+            return
+        for function in list((self._on_online if value else self._on_offline)[name]):
+            self._call_user_function(function, name, "ONLINE")
+        if value:
+            self._load_settings_files(name)
+
+    def _store_value(self, name: str, parameter: str, value: Any) -> None:
+        """Store a value: call the hooks, alarms, widgets, and functions of the user."""
+        entry = self._data[name][parameter]
+        value = call_hooks(entry["post_read_hooks"], value)
+        if value is None:
+            return
+        old = entry["read_value"]
+        entry["read_value"] = value
+
+        self.alarm_manager.process_update(name, parameter, value)
+        for widget in entry["widgets"]:
+            widget.hc_update()
+
+        functions = self._on_change.get((name, parameter))
+        if functions and is_change(old, value):
+            for function in list(functions):
+                self._call_user_function(function, name, parameter, value)
+
+    @staticmethod
+    def _call_user_function(
+        function: Callable, instrument: str, parameter: str, *args
+    ) -> None:
+        """Call a function of the user. An error in it must not stop anything else."""
+        try:
+            function(*args)
+        except Exception:
+            logger.exception(
+                f"Error in the function '{list_hook_names([function])[0]}' for "
+                f"'{instrument}-{parameter}'"
+            )
+
+    @ensure_instrument_exists
+    def on_online(self, instrument: str, function: Callable[[], Any]) -> None:
+        """Call a function each time the instrument comes online.
+
+        Use this to set up the instrument. If it is online already, the function is
+        also called right away. A virtual instrument is always online.
+
+        The settings of :meth:`add_load_settings_hook` are sent afterwards.
+
+        Parameters
+        ----------
+        instrument
+           The name of the instrument
+        function
+           A function without arguments. It runs in the GUI thread, so it must not
+           take long. An error in it is logged.
+
+        Examples
+        --------
+        .. code-block:: python
+
+            def setup():
+                app.set_instrument_parameter("psu", "CH1_V_SET", 5)
+                app.set_instrument_parameter("psu", "CH1_I_SET", 0.1)
+
+
+            app.on_online("psu", setup)
+        """
+        self._on_online[instrument].append(function)
+        if self.is_online(instrument) or instrument in self.virtual_instruments:
+            self._call_user_function(function, instrument, "ONLINE")
+
+    @ensure_instrument_exists
+    def on_offline(self, instrument: str, function: Callable[[], Any]) -> None:
+        """Call a function each time the connection to the instrument is lost.
+
+        Parameters
+        ----------
+        instrument
+           The name of the instrument
+        function
+           A function without arguments, see :meth:`on_online`
+        """
+        self._on_offline[instrument].append(function)
+
+    @ensure_parameter_and_instrument_exists
+    def on_change(
+        self,
+        instrument: str,
+        parameter: str,
+        function: Callable[[Any], Any],
+        auto_update: bool = True,
+    ) -> None:
+        """Call a function with the new value each time a parameter changes.
+
+        If there is a value already, the function is also called right away. What the
+        function returns is ignored. To change a value or to prevent that it is set, use
+        :meth:`add_hook` instead.
+
+        Parameters
+        ----------
+        instrument
+           The name of the instrument
+        parameter
+           The name of the parameter
+        function
+           A function that takes the value. It runs in the GUI thread, so it must not
+           take long. An error in it is logged.
+        auto_update
+           Read the parameter every second, see
+           :meth:`add_auto_update_instrument_parameter`
+
+        Examples
+        --------
+        .. code-block:: python
+
+            app.on_change("gauge", "PRESSURE", lambda p: button.setEnabled(p < 1e-5))
+        """
+        if "read_value" not in self._data[instrument][parameter]:
+            logger.error(
+                f"'{parameter}' of '{instrument}' is a command and has no value"
+            )
+            return
+        self._on_change[instrument, parameter].append(function)
+        if auto_update and parameter != "ONLINE":
+            self.add_auto_update_instrument_parameter(instrument, parameter)
+        value = self._data[instrument][parameter]["read_value"]
         if value is not None:
-            # update value
-            self._data[name][parameter]["read_value"] = value
+            self._call_user_function(function, instrument, parameter, value)
 
-            # check alarms
-            self.alarm_manager.process_update(name, parameter, value)
+    def _require_parameter(self, instrument: str, parameter: str) -> None:
+        if instrument not in self._data:
+            raise ValueError(f"unknown instrument '{instrument}'")
+        if not self.is_parameter(instrument, parameter):
+            raise ValueError(f"'{instrument}' has no parameter '{parameter}'")
 
-            # update widgets
-            for w in self._data[name][parameter]["widgets"]:
-                w.hc_update()
+    def set_name(
+        self, instrument: str, parameter: str, name: str, unit: str | None = None
+    ) -> None:
+        """Give a parameter a name for people, for example "Heater voltage".
+
+        This is the only place for names: widgets without a label of their own, plots,
+        tables, and files use it. In programs, a parameter is always identified by
+        the instrument and the parameter.
+
+        Parameters
+        ----------
+        instrument
+           The name of the instrument
+        parameter
+           The name of the parameter
+        name
+           The new name. An empty text removes the old one.
+        unit
+           The unit, if it is not the one of the driver, for example since a hook
+           converts the value
+
+        Raises
+        ------
+        ValueError
+           If the parameter does not exist
+        """
+        self._require_parameter(instrument, parameter)
+        key = (instrument, parameter)
+        name = name.strip()
+        for other, other_name in self._names.items():
+            if name and other_name == name and other != key:
+                logger.warning(
+                    f"'{instrument}:{parameter}' and '{':'.join(other)}' have the same "
+                    f"name '{name}'"
+                )
+        if name:
+            self._names[key] = name
+        else:
+            self._names.pop(key, None)
+        if unit is not None:
+            self._units[key] = unit
+        for widget in self._data[instrument][parameter]["widgets"]:
+            update_name = getattr(widget, "update_name", None)
+            if callable(update_name):
+                update_name()
+
+    def get_name(
+        self, instrument: str, parameter: str, default: str | None = None
+    ) -> str:
+        """Return the name from :meth:`set_name`.
+
+        Without one this is the default, or the name of the parameter in the driver.
+        """
+        if default is None:
+            default = parameter
+        return self._names.get((instrument, parameter), default)
+
+    def get_unit(self, instrument: str, parameter: str) -> str:
+        """Return the unit of a parameter, or an empty text if we don't know it.
+
+        This is the one from :meth:`set_name`, or else the one of the driver. That one is
+        not used if a hook of your own could change the unit.
+        """
+        if (instrument, parameter) in self._units:
+            return self._units[instrument, parameter]
+        entry = self._data.get(instrument, {}).get(parameter)
+        if not isinstance(entry, dict):
+            return ""
+        if not all(keeps_unit(hook) for hook in entry.get("post_read_hooks", [])):
+            return ""
+        return self.get_parameter_description(instrument, parameter).unit
+
+    def set_limits(
+        self,
+        instrument: str,
+        parameter: str,
+        minimum: float | None = None,
+        maximum: float | None = None,
+    ) -> None:
+        """Limit the values that can be set. Others are rejected.
+
+        This is in addition to the limits of the driver. The limit applies to the value
+        that the user or a program sets, before any hooks. It is not
+        checked by ``set_instrument_parameter(..., skip_hooks=True)``.
+
+        Parameters
+        ----------
+        instrument
+           The name of the instrument
+        parameter
+           The name of the parameter
+        minimum, maximum
+           The smallest and the largest value, or None for no limit. This replaces both
+           limits from an earlier call.
+
+        Raises
+        ------
+        ValueError
+           If the parameter does not exist or a limit is not possible
+        """
+        self._require_parameter(instrument, parameter)
+        if self.parameters_known(instrument):
+            _, sets, _ = self.get_instrument_parameters_and_commands(instrument)
+            if parameter not in sets:
+                raise ValueError(f"'{parameter}' of '{instrument}' cannot be set")
+            description = self.get_parameter_description(instrument, parameter)
+            if description.type not in (int, float, None):
+                raise ValueError(f"'{parameter}' of '{instrument}' is not a number")
+        if minimum is not None:
+            minimum = to_number(minimum)
+        if maximum is not None:
+            maximum = to_number(maximum)
+        if any(limit is not None and math.isnan(limit) for limit in (minimum, maximum)):
+            raise ValueError("a limit cannot be NaN")
+        self._limits[instrument, parameter] = Parameter(
+            minimum=minimum, maximum=maximum
+        )
+
+    def get_limits(
+        self, instrument: str, parameter: str
+    ) -> tuple[float | None, float | None]:
+        """Return the smallest and the largest value that can be set, None for no limit.
+
+        These are the limits from :meth:`set_limits` and the ones of the driver. Those
+        are left out if a hook of your own could change the unit of the value.
+        """
+        limits = [self._limits.get((instrument, parameter), Parameter())]
+        entry = self._data.get(instrument, {}).get(parameter)
+        hooks = entry.get("pre_set_hooks", []) if isinstance(entry, dict) else []
+        if all(keeps_unit(hook) for hook in hooks):
+            limits.append(self.get_parameter_description(instrument, parameter))
+        return (
+            max((d.minimum for d in limits if d.minimum is not None), default=None),
+            min((d.maximum for d in limits if d.maximum is not None), default=None),
+        )
 
     def update_instruments(self) -> None:
         """Update the app's dictionary of instrument parameter values in a desginated set of parameters."""
@@ -1093,6 +1354,13 @@ class App(QApplication):
             if "pre_set_hooks" not in self._data[instrument][parameter]:
                 finish(Status.REJECTED, f"'{parameter}' is not a settable parameter")
                 return
+            limits = self._limits.get((instrument, parameter))
+            if limits is not None and value is not None:
+                try:
+                    limits.check(value)
+                except (ValueError, TypeError) as e:
+                    finish(Status.REJECTED, str(e))
+                    return
             pre_set_hooks = self._data[instrument][parameter]["pre_set_hooks"]
             new_value, hook = call_hooks_traced(pre_set_hooks, value)
             if hook is not None and getattr(hook, "defers_set", False):
@@ -2068,72 +2336,83 @@ class App(QApplication):
             json.dump(app_settings, file, default=to_json)
             logger.info(f"Saved all settings to file '{filename}'")
 
+    def _read_settings(self, instrument: str, filename: str | Path) -> dict:
+        """Read the settings of an instrument from a JSON file.
+
+        The file has a dictionary with the names of the parameters and their values. A
+        file written by :meth:`save_settings`, with such a dictionary for every
+        instrument, can also be used. The result is empty if the file cannot be read.
+        """
+        try:
+            with open(filename) as file:
+                settings = json.load(file)
+        except (OSError, ValueError) as e:
+            logger.error(
+                f"Failed to read settings file '{filename}': {e}", exc_info=True
+            )
+            return {}
+        if not isinstance(settings, dict):
+            logger.error(f"The settings file '{filename}' has no dictionary")
+            return {}
+        logger.info(
+            f"Settings for instrument '{instrument}' read from file '{filename}'."
+        )
+        # a file from save_settings has the settings of all instruments
+        if isinstance(settings.get(instrument), dict):
+            settings = settings[instrument]
+        return settings
+
+    def _apply_settings(
+        self, instrument: str, settings: dict, skip_hooks: bool
+    ) -> None:
+        """Set many parameters, and what turns an output on last."""
+        for parameter in settings_order(settings):
+            if parameter not in self._data[instrument]:
+                logger.warning(
+                    f"{parameter} not found in {instrument}. Settings for {parameter} were not set."
+                )
+                continue
+            value = settings[parameter]
+            try:
+                self.set_instrument_parameter(
+                    instrument, parameter, value, skip_hooks=skip_hooks
+                )
+            except Exception:  # e.g. in a hook: still set the others
+                logger.exception(
+                    f"Could not set {parameter} of {instrument} to {value}"
+                )
+
+    def _load_settings_files(self, instrument: str) -> None:
+        """Send the settings of all files, as one, so that outputs are last."""
+        settings = {}
+        for filename in self._settings_files[instrument]:
+            settings.update(self._read_settings(instrument, filename))
+        self._apply_settings(instrument, settings, skip_hooks=False)
+
     @ensure_instrument_exists
     def load_settings_hook(
         self, instrument: str, filename: str | Path, skip_hooks: bool = True
-    ) -> None:
+    ) -> Callable[[Any], Any]:
+        """Return a hook that sends the settings in a JSON file to an instrument.
+
+        See :meth:`add_load_settings_hook` for the file. Parameters that are not in the
+        file are unchanged.
+        """
+
         def hook_function(value):
-            """Reads a JSON file to overwrite instrument's settings.
-
-            The JSON file must be a dictionary where the keys are parameter names while
-            the values are the new settings values. Parameters in the dictionary that
-            do not exist in the instrument's settings dictionary are ignored. If the
-            file does not specify a parameter held by the instrument's settings dictionary
-            then that parameter is unchanged. A file written by save_settings,
-            with such a dictionary for every instrument, can also be used.
-
-            Parameters
-            ----------
-            filename
-                Name of JSON file to read settings from.
-
-            """
-            # Read file
-            try:
-                with open(filename) as file:
-                    all_settings = json.load(file)
-                    logger.info(
-                        f"Settings for instrument '{instrument}' read from file '{filename}'."
-                    )
-            except (OSError, json.JSONDecodeError) as e:
-                logger.error(
-                    f"Failed to read settings file '{filename}': {e}", exc_info=True
-                )
-                return value
-            # Try to set instrument settings
-            if instrument not in self._data:
-                logger.warning(
-                    f"{instrument} not found in app. Settings for {instrument} were not set."
-                )
-                return value
-            # a file from save_settings has the settings of all instruments
-            if isinstance(all_settings.get(instrument), dict):
-                all_settings = all_settings[instrument]
-            for parameter in settings_order(all_settings):
-                if parameter not in self._data[instrument]:
-                    logger.warning(
-                        f"{parameter} not found in {instrument}. Settings for {parameter} were not set."
-                    )
-                    continue
-                set_value = all_settings[parameter]
-                try:
-                    self.set_instrument_parameter(
-                        instrument, parameter, set_value, skip_hooks=skip_hooks
-                    )
-                except Exception:  # e.g. in a hook: still set the others
-                    logger.exception(
-                        f"Could not set {parameter} of {instrument} to {set_value}"
-                    )
-
+            self._apply_settings(
+                instrument, self._read_settings(instrument, filename), skip_hooks
+            )
             return value
 
         return hook_function
 
     @ensure_instrument_exists
     def add_load_settings_hook(self, instrument: str, filename: str | Path) -> None:
-        """Load a file with a dictionary of instrument settings whenever the instrument comes online.
+        """Send the settings in a file whenever the instrument comes online.
 
-        This also happens each time the instrument was offline for a moment. If
+        This also happens each time the instrument was offline for a moment. The
+        functions of :meth:`on_online` are called before. If
         the file has a parameter that turns an output on (e.g. ``CH1_ENABLE``), the
         output is turned on again then, after all other settings are sent. Remove
         the parameter from the file if you don't want this.
@@ -2141,14 +2420,8 @@ class App(QApplication):
         Parameters
         ----------
         filename
-            Name of JSON file to read settings from. See load_settings method
-            for details on the formatting of the JSON file.
+            Name of a JSON file with a dictionary of parameters and values, or a file
+            from :meth:`save_settings`. If several files have the same parameter, the
+            last one is used.
         """
-        load_settings = self.load_settings_hook(instrument, filename, skip_hooks=False)
-
-        def load_settings_when_online(value):
-            return load_settings(value) if value is True else value
-
-        self.add_hook(
-            instrument, "ONLINE", "post_read_hooks", load_settings_when_online
-        )
+        self._settings_files[instrument].append(filename)

@@ -210,6 +210,11 @@ class Instrument:
                 self.ip_addr = values[0]
             elif len(values) == 2:
                 self.ip_addr, self.port_no = values
+            if self.port_no is None:
+                raise ValueError(
+                    f"{self.name}: the address '{self.connection_addr}' has no port, use "
+                    "'<address>:<port>'"
+                )
             self.port_no = int(self.port_no)
 
     def check_connection(self) -> bool:
