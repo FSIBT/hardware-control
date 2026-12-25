@@ -3,12 +3,14 @@
 import json
 import logging
 import os
+from pathlib import Path
 import subprocess
 import sys
 import threading
 import time
 
 import pytest
+from setproctitle import getproctitle
 import zmq
 
 from hardware_control.base import zmq_helper
@@ -42,7 +44,7 @@ OWN_PROCESS = "HC_TEST_APP_PROCESS"
 @pytest.fixture
 def app(monkeypatch):
     monkeypatch.setattr(zmq_helper, "CONNECTION_CHECK_INTERVAL", 0.2)
-    app = App()
+    app = App(app_name="test_app_core")
     app.zmq_timer.stop()
     app.update_instrument_timer.stop()
     yield app
@@ -85,6 +87,12 @@ def test_app_online_and_settings(app, tmp_path, caplog):
     driver = Driver("PSU")
     driver.reachable = False
     app.add_instrument(driver)
+    # one title for the program, and one for each thread
+    assert getproctitle() == "hardware-control-test_app_core"
+    if sys.platform == "linux":
+        time.sleep(0.1)
+        thread = app.threads[0].native_id
+        assert Path(f"/proc/self/task/{thread}/comm").read_text() == "PSU\n"
     seen = []
     app.add_hook("PSU", "ONLINE", "post_read_hooks", lambda v: seen.append(v) or v)
     app.add_load_settings_hook("PSU", settings)

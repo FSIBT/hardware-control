@@ -1,0 +1,97 @@
+"""The configuration file of a program that uses hardware-control."""
+
+from pathlib import Path
+import re
+import sys
+import tomllib
+
+from platformdirs import user_config_dir
+
+
+class ConfigError(ValueError):
+    """The configuration file has a mistake."""
+
+
+def config_directory() -> Path:
+    """The directory with all the settings of the user."""
+    return Path(user_config_dir("hardware-control", "lbnl"))
+
+
+def default_app_name() -> str:
+    """The name of the running program, without its directory and extension."""
+    return Path(sys.argv[0]).stem or "hardware-control"
+
+
+def safe_filename(app_name: str) -> str:
+    """Replace everything that could cause trouble in the name of a file."""
+    return re.sub(r"[^A-Za-z0-9_-]", "_", app_name)
+
+
+def config_file(app_name: str) -> Path:
+    """The configuration file of a program. It doesn't need to exist."""
+    return config_directory() / f"{safe_filename(app_name)}.toml"
+
+
+def load_config(app_name: str) -> dict:
+    """Read the configuration file of a program.
+
+    Returns
+    -------
+    dict
+        The sections of the file, empty if there is no file
+
+    Raises
+    ------
+    ConfigError
+        If the file is not valid TOML
+    """
+    filename = config_file(app_name)
+    try:
+        return tomllib.loads(filename.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except ValueError as e:  # not valid TOML or not UTF-8
+        raise ConfigError(f"Cannot read {filename}: {e}") from e
+
+
+def logging_config(app_name: str) -> dict:
+    """Read and check the section 'logging' of the configuration file.
+
+    Returns
+    -------
+    dict
+        Only the values that are in the file: directory (a Path),
+        max_total_mb and backups
+
+    Raises
+    ------
+    ConfigError
+        If the file has a mistake
+    """
+
+    def error(message):
+        return ConfigError(f"{config_file(app_name)}, section [logging]: {message}")
+
+    section = load_config(app_name).get("logging", {})
+    if not isinstance(section, dict):
+        raise error("this must be a section, not a value")
+    if unknown := set(section) - {"directory", "max_total_mb", "backups"}:
+        raise error(f"unknown setting {', '.join(sorted(unknown))}")
+
+    result = dict(section)
+    if "directory" in result:
+        if not isinstance(result["directory"], str) or not result["directory"]:
+            raise error("directory must be a path in quotes")
+        directory = Path(result["directory"]).expanduser()
+        if not directory.is_absolute():
+            raise error(f"directory must be an absolute path, not '{directory}'")
+        result["directory"] = directory
+    if "max_total_mb" in result:
+        value = result["max_total_mb"]
+        # nan is not larger than 0 and inf is not a size
+        if type(value) not in (int, float) or not 0 < value < float("inf"):
+            raise error("max_total_mb must be a number larger than 0")
+    if "backups" in result:
+        if type(result["backups"]) is not int or result["backups"] < 1:
+            raise error("backups must be an integer of at least 1")
+    return result

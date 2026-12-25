@@ -3,7 +3,7 @@ import threading
 from typing import Any
 
 import zmq
-from setproctitle import setproctitle
+from setproctitle import setthreadtitle
 
 from .zmq_helper import adapter_step, check_adapter_online
 from .error_handling import safe_cleanup
@@ -72,8 +72,8 @@ class ZMQAdapter(threading.Thread):
         Listens for ZMQ requests from the main app and if the
         instrument is not online, tries to reconnect to it.
         """
-        # Set process title for easier identification in process lists
-        setproctitle(f"hardware-control-{self.instrument.name}")
+        # For tools that list threads, e.g. "top -H". Linux shows 15 characters.
+        setthreadtitle(self.instrument.name)
 
         # Set up ZMQ poller for efficient message handling
         poller = zmq.Poller()

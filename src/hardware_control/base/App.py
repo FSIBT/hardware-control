@@ -15,6 +15,7 @@ from platformdirs import user_cache_dir
 from PyQt6.QtWidgets import QApplication
 from PyQt6.QtCore import QTimer
 import psutil
+from setproctitle import setproctitle
 import zmq
 
 from .Dataset import Dataset
@@ -23,6 +24,7 @@ from .ZMQAdapter import ZMQAdapter
 from .ZMQRemoteAdapter import ZMQRemoteAdapter
 from .hooks import call_hooks, call_hooks_traced, list_hook_names
 from .alarm_manager import AlarmManager
+from .config import default_app_name
 from .error_handling import handle_file_operation
 from .remote_access import AccessMode, RemoteAccess
 
@@ -116,6 +118,8 @@ class App(QApplication):
         self.computer = platform.system()
         # Set app name for IPC registry
         self.app_name = app_name or f"app_{os.getpid()}"
+        # for tools that list processes, e.g. ps
+        setproctitle(f"hardware-control-{app_name or default_app_name()}")
 
         self.alarm_manager = AlarmManager(app=self)
 
