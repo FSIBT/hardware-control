@@ -1,3 +1,4 @@
+import itertools
 import logging
 import logging.handlers
 import os
@@ -55,7 +56,7 @@ class LogFileHandler(logging.handlers.RotatingFileHandler):
     """A log file with a limited size, used by one program only.
 
     Two programs must not rotate the same file. If the file is already used by
-    another program, the process id is added to the name.
+    another program, a number is added to the name: -2, -3, ...
 
     Parameters
     ----------
@@ -77,13 +78,13 @@ class LogFileHandler(logging.handlers.RotatingFileHandler):
         self._lock_file = None
         # e.g. /dev/null is never rotated
         if filename.is_file() or not filename.exists():
-            try:
-                self._lock_file = _lock(filename)
-            except BlockingIOError:
-                filename = filename.with_name(
-                    f"{filename.stem}-{os.getpid()}{filename.suffix}"
-                )
-                self._lock_file = _lock(filename)
+            first = filename
+            for number in itertools.count(2):
+                try:
+                    self._lock_file = _lock(filename)
+                    break
+                except BlockingIOError:
+                    filename = first.with_name(f"{first.stem}-{number}{first.suffix}")
         super().__init__(
             filename,
             maxBytes=max(1, int(max_total_mb * 1e6 / (backups + 1))),
@@ -118,7 +119,7 @@ def setup_logging(
         logging.getLogger(__name__)
     logoutput :
         The log file to use. None or "console" logs to stdout. If another
-        program already uses the file, the process id is added to the name.
+        program already uses the file, a number is added to the name.
     loglevel :
         The log level requested
     max_total_mb :

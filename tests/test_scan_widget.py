@@ -371,3 +371,20 @@ def test_query_is_a_point_that_is_not_measured(std):
     assert GP.x_measured[-1] == 0.75
     GP.next_query_val()  # all are measured: any point, but no error
     assert len(GP.x_measured) == 6
+
+
+def test_continue_does_not_change_to_another_parameter(app, caplog):
+    widget = make(app)
+    set_range(widget, 1, 4, 1)
+    widget.new_scan()
+    widget.button_stop_scan()
+    sent = len(values(app))
+    old = widget.scan_parameter
+    widget.scan_parameter = "OTHER"
+    widget.continue_scan()
+    assert not widget.scanning and len(values(app)) == sent
+    assert "can't continue" in caplog.text
+    widget.scan_parameter = old
+    widget.continue_scan()
+    assert widget.scanning
+    widget.button_stop_scan()

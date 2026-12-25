@@ -70,6 +70,9 @@ To get the old location, set the environment variable
   app.set_instrument_parameter("psu", "CH1_V_SET", 5)
   ```
 
+- The default range of the spin boxes is now +/- 1e9 instead of 0 to 99. Call
+  `spin_box.setRange(minimum, maximum)` if, e.g., a negative value must not be
+  entered.
 - A value typed into an `HCSpinBox` is sent on Enter or when it loses the focus,
   not for every key.
 - In number inputs, the left and right keys select a digit, and the up and down
@@ -120,6 +123,10 @@ Lakeshore monitors. Check what your program sends to them.
   Functions that need the names of its parameters can wait for them with
   `app.when_parameters_known(name, function)`.
 
+- Update hardware-control on both computers, since the messages between the App
+  and the remote program changed. Only one App can use a remote instrument: if a
+  second one connects, the instrument goes offline in the first one.
+
 ## New features
 
 - {doc}`web_monitor`: the state, plots and alarms of your experiments
@@ -128,4 +135,6 @@ Lakeshore monitors. Check what your program sends to them.
   `tabs.addTab(hc.gui.HealthWidget(app), "Health")`.
 - `Alarm(..., no_data_after=30)` also warns if there are no new values.
 - The settings saved with *Save Instrument States* can be loaded again with
-  `add_load_settings_hook`.
+  `add_load_settings_hook`. This happens every time the instrument comes
+  online. If an output was on when you saved, it is turned on again then, after
+  all other settings; remove e.g. `CH1_ENABLE` from the file to avoid this.

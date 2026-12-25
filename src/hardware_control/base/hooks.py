@@ -21,6 +21,7 @@ Example
 
 from collections.abc import Callable
 import logging
+import math
 
 import numpy as np
 from PyQt6.QtCore import QObject, QTimer
@@ -342,11 +343,29 @@ class Ramp(QObject):
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.do_step)
 
+    def _read_current(self) -> float | None:
+        """The last value read back, None if there is none yet."""
+        value = self.app.get_instrument_parameter(self.instrument, self.read_parameter)
+        try:
+            value = float(value)
+        except (TypeError, ValueError):
+            return None
+        return value if math.isfinite(value) else None
+
     def do_step(self) -> None:
         """Execute one ramping step.
 
         Calculated the next value in the ramping cycle and set it via the app.
         """
+        if self.current_value is None:
+            # the ramp has to start at the value the instrument has now
+            self.current_value = self._read_current()
+            if self.current_value is None:
+                self.app.update_instrument_parameter(
+                    self.instrument, self.read_parameter
+                )
+                return
+
         delta = self.ramp_speed * (self.timer_step / 1000)
 
         if self.target_value > self.current_value:
@@ -387,8 +406,10 @@ class Ramp(QObject):
         self.target_value = value
         self.timer.start(self.timer_step)
         # adjust current value (e.g. if instrument already on when starting the program)
-        if abs(self.current_value - value) > self.epsilon:
-            read_value = float(
-                self.app.get_instrument_parameter(self.instrument, self.read_parameter)
-            )
-            self.current_value = read_value
+        if self.current_value is None or abs(self.current_value - value) > self.epsilon:
+            self.current_value = self._read_current()
+            if self.current_value is None:
+                logger.warning(
+                    f"Ramp of {self.instrument} {self.set_parameter} to {value}: waiting "
+                    f"for a value of {self.read_parameter}"
+                )

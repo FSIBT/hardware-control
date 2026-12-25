@@ -28,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   from a program no longer changes the instrument: use
   `app.set_instrument_parameter`. A value typed into a `HCSpinBox` is sent on
   Enter or when it loses the focus, no longer for every key
+- The default range of `HCSpinBox`, `HCDoubleSpinBox` and `HCDoubleSpinComboBox`
+  is +/- 1e9, no longer 0 to 99. If your program relied on it, e.g. so that
+  nobody can enter a negative value, call `setRange(minimum, maximum)`
 - `import hardware_control` no longer always loads qtpy (used by `Qtconsole`),
   which adds the short enum names of PyQt5 back to PyQt6. A program that uses,
   e.g., `Qt.AlignRight` can now fail with an `AttributeError`: use
@@ -90,6 +93,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its last message, its queue and the CPU usage of its thread, together with the CPU
   usage, memory and uptime of the program. `hc.health.HealthMonitor` collects the same
   numbers without a widget
+- `Instrument.command_delay`: the minimum time between two commands. It is 0.1 s
+  for `TENMA_72_2710` and `SRS_CIS200` (not tested on hardware)
+- Web monitor: the administrator page lists open invites and can revoke them. The
+  unused invites of an administrator who is deleted or demoted stop working
 
 ### Changed
 - `hc-mcp` rewritten for `mcp >= 2.3.0`, supporting the 2026-07-28 protocol. It
@@ -117,12 +124,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Dataset` records no value (`None`) for an instrument that is offline, instead
   of repeating the last value
 - `ScanWidget`: Continue after Stop goes on with the values that are left; after
-  a finished scan it adds the values entered now
+  a finished scan it adds the values entered now. It refuses if another
+  parameter is selected
 - Removed `ScanProcessControlWidget` from `gui.controls.RGA`, which always failed
   when it was created. Use `ScanWidget`
 - Log files have a maximum size, 500 MB in total by default, and older ones are
   kept as `.log.1` to `.log.9`. A second copy of a program that is already
-  running logs to a file with its process id in the name
+  running logs to `<name>-2.log`, a third one to `<name>-3.log`
 - The process title is the name of the program. Before, it was the name of the
   instrument that started last. Each instrument thread now has the name of its
   instrument, e.g. in `top -H`
@@ -133,7 +141,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Web monitor: a push blocks other publishers for a shorter time. What to store is
   worked out first, and a large push is stored in several steps. Times that are
   close together no longer leave a short gap if they arrive after newer ones
-- Web publisher: rows are only dropped if the server can never accept them. If the
+- Web publisher: a row is only dropped if the server can never accept it. If the
   clock of the publishing computer is wrong, the rows are kept and sent once it is
   right again. A batch that is too large is split. Rows with a time in the future,
   recorded while the clock was wrong, no longer block the others
@@ -150,9 +158,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   decimals. Error replies are logged, and a lost connection marks the
   instrument as offline (not tested on hardware)
 - `HCSpinBox`, `HCDoubleSpinBox` and `HCDoubleSpinComboBox`: a readback outside
-  of 0 to 99 was changed to fit, and could be sent back to the instrument. The
-  default range is now +/- 1e9. They also no longer send on loss of focus
-  without an edit
+  of 0 to 99 was changed to fit, and could be sent back to the instrument. They
+  also no longer send on loss of focus without an edit. While the readback is
+  `nan` or outside of the range, the value can be typed but not changed in steps
 - `HCDoubleSpinComboBox`: choosing another unit changed the value of the
   instrument, now only the display changes
 - `HCComboBox`: a readback was sent back to the instrument
@@ -259,6 +267,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `set`
 - `setup_logging(logger, "console")` logs to the console, as documented, instead
   of a file with this name
+- An exception in a hook, slot or timer is logged, and the program goes on. Before,
+  this depended on whether the program had loaded pyqtgraph; without it, PyQt6
+  ends the program
+- Remote instruments: if a second App connects to the same instrument, the first
+  one now shows it as offline. Before, it still showed it as online, its settings
+  were lost without an error, and closing it stopped the remote program. Update
+  hardware-control on both computers
+- `Ramp`: if there is no readback yet, e.g. when settings are loaded at the start,
+  the ramp waits for one instead of failing
+- Settings loaded with `add_load_settings_hook` turn outputs on last, after the
+  voltages and limits are set, and an error for one setting no longer stops the
+  others
+- A request that is not valid text raised an exception in the App
+- `HCMainWindow.statusBar()` failed after `setStatusBar(None)`
 
 ## [4.1.2] 2026-11-01
 

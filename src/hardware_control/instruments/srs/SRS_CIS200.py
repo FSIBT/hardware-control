@@ -44,6 +44,7 @@ class SRS_CIS200(Instrument):
         self.read_termination = "\n\r"
         self.write_termination = "\r"
         self.delay = 2  # the RGA needs a long delay when setting values
+        self.command_delay = 0.1
 
         self.try_connect()
         self.config_serial(baud_rate=28800, stop_bits=20, data_bits=8, parity=0)

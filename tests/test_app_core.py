@@ -14,7 +14,7 @@ from setproctitle import getproctitle
 import zmq
 
 from hardware_control.base import zmq_helper
-from hardware_control.base.App import App
+from hardware_control.base.App import App, settings_order
 from hardware_control.base.Instrument import Instrument
 
 
@@ -50,6 +50,11 @@ def app(monkeypatch):
     yield app
     if not app.stop_threads_event.is_set():
         app.close()
+
+
+def test_outputs_are_turned_on_last():
+    settings = {"CH1_ENABLE": "True", "CH1_V_SET": 5, "CH2_ENABLE": 0, "RUN": "On"}
+    assert settings_order(settings) == ["CH2_ENABLE", "CH1_V_SET", "CH1_ENABLE", "RUN"]
 
 
 @pytest.mark.skipif(OWN_PROCESS in os.environ, reason="runs the tests below")
@@ -141,6 +146,36 @@ def test_app_online_and_settings(app, tmp_path, caplog):
     app.load_settings_hook("PSU", saved_file)("True")
     assert handle(app, lambda: len(driver.calls) == 3)
     assert sorted(driver.calls) == [("A", "1"), ("B", "7"), ("C", "3")]
+
+    # an error in a hook for one setting does not stop the others
+    def broken(value):
+        raise ValueError("broken hook")
+
+    app.add_hook("PSU", "A", "pre_set_hooks", broken)
+    driver.calls.clear()
+    app.load_settings_hook("PSU", saved_file, skip_hooks=False)("True")
+    assert handle(app, lambda: len(driver.calls) == 2)
+    assert sorted(driver.calls) == [("B", "7"), ("C", "3")]
+
+    # a request that is not text gets an answer, and does not raise an exception
+    for listener, handler in (
+        (app.zmq_info, app.handle_request),
+        (app.zmq_ipc, app.handle_ipc_request),
+    ):
+        with app.zmq_context.socket(zmq.REQ) as client:
+            client.connect(listener.getsockopt_string(zmq.LAST_ENDPOINT))
+            client.send(b"\xff\xfe")
+            assert listener.poll(2000)
+            handler()
+            assert client.poll(2000)
+            assert "error" in client.recv().decode().lower()
+
+    # an exception in a slot is logged and the program goes on
+    from PyQt6.QtCore import QTimer
+
+    QTimer.singleShot(0, lambda: broken(1))
+    app.processEvents()
+    assert "Unhandled exception" in caplog.text
 
     # an instrument that hangs must not keep the App from closing
     hang = threading.Event()

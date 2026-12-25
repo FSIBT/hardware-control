@@ -144,6 +144,9 @@ class Instrument:
         self.read_termination = None
         self.startup_delay = 0.0
         self.delay = None
+        # seconds between two commands, for devices that miss one that comes too soon
+        self.command_delay = 0.0
+        self._next_command = 0.0
         self.timeout = None
 
         # We save all possible commands and settings in several dictionaries
@@ -793,6 +796,7 @@ class Instrument:
 
         try:
             logger.debug(f"write: '{command}' to '{self.name}'")
+            self._wait_for_device()
             if self.connection_type == Instrument.VISA:
                 self.device.write(command)
                 return
@@ -843,6 +847,12 @@ class Instrument:
                 break
         return data
 
+    def _wait_for_device(self) -> None:
+        """Wait until ``command_delay`` has passed since the last command."""
+        if self.command_delay > 0:
+            time.sleep(max(0.0, self._next_command - time.monotonic()))
+            self._next_command = time.monotonic() + self.command_delay
+
     def query_serial(self, command, delay):
         self.device.write(command)
         time.sleep(delay)
@@ -861,6 +871,7 @@ class Instrument:
 
         try:
             logger.debug(f"'{self.name}' sending query command '{command}'")
+            self._wait_for_device()
             if self.connection_type == Instrument.VISA:
                 if self.delay is not None:
                     inst_delay = self.delay

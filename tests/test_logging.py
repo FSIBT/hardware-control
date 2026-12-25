@@ -195,7 +195,7 @@ def test_second_program_uses_another_file(directories, logger):
             used = Path(hc_logging._current_handler.baseFilename)
         finally:
             other.kill()
-    assert used.name.startswith("a-") and used.suffix == ".log"
+    assert used.name == "a-2.log"
     assert "second program" in used.read_text()
     assert filename.read_text() == ""
 

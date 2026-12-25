@@ -400,3 +400,37 @@ class TestHookCombinations:
         result = hc.hooks.call_hooks([hook1, hook2], "10.2")
         # 10.2 + 5.7 = 15.9, format_int -> "15"
         assert result == "15"
+
+
+def test_ramp_waits_for_the_first_value():
+    class App:
+        def __init__(self):
+            self.read, self.sent, self.requests = None, [], 0
+
+        def get_instrument_parameter(self, instrument, parameter):
+            return self.read
+
+        def update_instrument_parameter(self, instrument, parameter):
+            self.requests += 1
+
+        def set_instrument_parameter(self, instrument, parameter, value, priority):
+            self.sent.append(value)
+
+    class Timer:
+        def start(self, step):
+            pass
+
+        def stop(self):
+            pass
+
+    app = App()
+    ramp = hc.hooks.Ramp(app, "PSU", "V", ramp_speed=10, timer_step=1000)
+    ramp.timer = Timer()
+    assert ramp("100") is None
+    ramp.do_step()
+    app.read = "nan"
+    ramp.do_step()
+    assert app.sent == [] and app.requests == 2
+    app.read = "50"  # the output is on: the ramp starts there
+    ramp.do_step()
+    assert app.sent == [60]

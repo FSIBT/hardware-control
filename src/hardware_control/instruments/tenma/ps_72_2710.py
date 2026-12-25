@@ -42,6 +42,7 @@ class TENMA_72_2710(Instrument):
         self.read_termination = "\n"
         self.write_termination = "\n"
         self.delay = 0.5
+        self.command_delay = 0.1  # commands have no reply and must not come too fast
 
         self.add_command("CH1_ON", "OUT1")
         self.add_command("CH1_OFF", "OUT0")

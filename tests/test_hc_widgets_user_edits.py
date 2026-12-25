@@ -270,3 +270,35 @@ def test_oscilloscope_accepts_the_keysight_driver_and_sends_nothing():
     app.get_instrument_parameters_and_commands = lambda _: driver.list_parameters()
     Oscilloscope(app, "scope", [1, 2, 3, 4], "Scope")
     assert app.sent == []
+
+
+@pytest.mark.parametrize("cls", [HCDoubleSpinBox, HCSpinBox])
+@pytest.mark.parametrize("value", ["nan", "inf", "9.91E37"])
+def test_no_steps_from_a_value_that_is_not_shown(app, cls, value, caplog):
+    spin = cls(app, "PSU", "P", "label")
+    app.show(spin, "5")
+    app.show(spin, value)
+    app.show(spin, value)
+    assert caplog.text.count("cannot display") == 1
+    before = spin.value()
+    assert spin.value() != spin.minimum()
+    spin.stepBy(1)
+    spin.value_change()
+    assert spin.value() == before and app.sent == []
+    # a typed value is sent, and a good one can be stepped again
+    type_text(spin, "7")
+    spin.value_change()
+    assert float(app.sent.pop()[1]) == 7
+    app.show(spin, "8")
+    spin.stepBy(1)
+    spin.value_change()
+    assert float(app.sent[-1][1]) == 9
+
+
+def test_a_readback_replaces_an_edit_that_was_not_sent(app):
+    spin = HCDoubleSpinBox(app, "PSU", "P", "label")
+    app.show(spin, "3")
+    spin.stepBy(1)  # e.g. the mouse wheel, without the focus
+    app.show(spin, "5.1234")
+    spin.value_change()
+    assert app.sent == []

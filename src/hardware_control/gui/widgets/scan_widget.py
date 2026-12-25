@@ -326,6 +326,7 @@ class ScanWidget(QGroupBox):
         self.pause_before = True
         self.end_time = 0.0
         self._is_GP_scan = False
+        self._scan_target = None  # (instrument, parameter) of the last scan
         # counts the scans, to notice if one was replaced during a user function
         self._run = 0
         self._waiting_for_parameters = set()
@@ -688,8 +689,16 @@ class ScanWidget(QGroupBox):
         if self.use_GP.isChecked() and self.get_measured_values is None:
             logger.error("Scan Widget: a GP scan needs a function that measures.")
             return
+        target = (self.scan_instrument, self.scan_parameter)
+        if continuing and self._scan_target not in (None, target):
+            logger.error(
+                "Scan Widget: can't continue, the scan was for "
+                f"{' '.join(self._scan_target)}. Select it again or start a new scan."
+            )
+            return
         if not self.compute_values(continuing):
             return
+        self._scan_target = target
         logger.info(
             f"Starting scan\n\tInstrument: {self.scan_instrument}\n\tParameter: {self.scan_parameter}\n\tValues:{self.val_list}"
         )

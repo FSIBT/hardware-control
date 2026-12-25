@@ -63,6 +63,7 @@ class HCMainWindow(QMainWindow):
     def setStatusBar(self, statusbar) -> None:
         """Set the status bar and show the remote access mode in it."""
         super().setStatusBar(statusbar)
+        self.remote_access_indicator = None  # deleted with the old status bar
         if statusbar is not None:
             self._add_remote_access_indicator(statusbar)
 

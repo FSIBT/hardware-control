@@ -100,7 +100,9 @@ class ZMQSingleInstrument:
                     self.zmq_new in adapter_step(self, self.poller)
                 )
                 if request:
-                    running = self._handle_request(self.zmq_new.recv_string())
+                    running = self._handle_request(
+                        self.zmq_new.recv().decode(errors="replace")
+                    )
         finally:
             safe_cleanup("Closing the instrument", self.instrument.close, self.name)
             self._cleanup_zmq_resources()
@@ -113,19 +115,28 @@ class ZMQSingleInstrument:
         bool
             False if the app asked us to stop.
         """
-        if message == "STOP" and self.zmq_subscriber is not None:
+        words = message.split()
+        command, app = [*words, "", ""][:2]
+        if (
+            command in ("STOP", "LIST_PARAMETERS")
+            and self.zmq_subscriber is not None
+            and app not in ("", self.app_publisher)
+        ):
+            logger.debug(f"Got {command} from an app that was replaced")
+            self.zmq_new.send_string("REPLACED")
+            return True
+        if command == "STOP" and self.zmq_subscriber is not None:
             logger.info("Got STOP request")
             self.zmq_new.send_string("ACK")
             return False
-        if message == "LIST_PARAMETERS" and self.zmq_subscriber is not None:
+        if command == "LIST_PARAMETERS" and self.zmq_subscriber is not None:
             logger.info("Got parameter list request")
             self.zmq_new.send_string(json.dumps(self.instrument.list_parameters()))
             # the app has already subscribed, so that this arrives
             check_adapter_online(self, repeat=True)
             return True
 
-        words = message.split()
-        if len(words) == 2 and words[0] == "APP":
+        if len(words) == 2 and command == "APP":
             try:
                 self._subscribe_to(words[1])
             except zmq.ZMQError as e:
@@ -195,12 +206,16 @@ class ZMQRemoteAdapter:
        Subscribe to the publisher of our app. The reply is the name of the
        instrument and the ip address and port of its publisher.
 
-    LIST_PARAMETERS
+    LIST_PARAMETERS <address>
        Get the available parameters and commands. This is also used to check
-       that the remote end is still there.
+       that the remote end is still there. The address is the one sent with APP.
 
-    STOP
+    STOP <address>
        End the remote program
+
+    The reply to the last two is REPLACED if another app has connected since.
+    The instrument is then offline for this app, until the remote program is
+    started again.
 
     Parameters
     ----------
@@ -226,6 +241,7 @@ class ZMQRemoteAdapter:
         self.publisher = publisher
 
         self.connected = False
+        self.replaced = False  # another app uses the instrument
         # read parameters, set parameters and commands of the remote instrument
         self.parameters: tuple[list[str], list[str], list[str]] | None = None
         # receives values from the remote instrument
@@ -257,13 +273,17 @@ class ZMQRemoteAdapter:
 
     def _start(self) -> None:
         """Ask the remote end to connect. ZMQ delivers this once it is running."""
+        self._disconnect()
+        self.replaced = False
+        self._new_socket()
+        self._last_seen = time.monotonic()
+        self._send(f"APP {self.publisher}")
+
+    def _disconnect(self) -> None:
         self.connected = False
         if self.subscriber is not None:
             self.subscriber.close(0)
             self.subscriber = None
-        self._new_socket()
-        self._last_seen = time.monotonic()
-        self._send(f"APP {self.publisher}")
 
     def _retry_later(self, error: str) -> None:
         """Log an unexpected reply (only once) and try again after some time."""
@@ -291,6 +311,12 @@ class ZMQRemoteAdapter:
             except zmq.Again:
                 if now - self._last_seen < REMOTE_TIMEOUT:
                     return False
+                if self.replaced:
+                    # don't take the instrument back from the other app
+                    self._new_socket()
+                    self._last_seen = now
+                    self._send(f"LIST_PARAMETERS {self.publisher}")
+                    return False
                 was_connected = self.connected
                 self._start()
                 return was_connected
@@ -299,13 +325,28 @@ class ZMQRemoteAdapter:
             return self._handle_reply(reply)
 
         if now >= self._next_request:
-            if self.subscriber is not None:
-                self._send("LIST_PARAMETERS")
+            if self.subscriber is not None or self.replaced:
+                self._send(f"LIST_PARAMETERS {self.publisher}")
             else:
                 self._start()
         return False
 
     def _handle_reply(self, reply: str) -> bool:
+        if reply == "REPLACED":
+            was_connected = self.connected
+            if not self.replaced:
+                logger.error(
+                    f"Another app now uses the remote instrument '{self.name}' at "
+                    f"{self.address}: it is offline in this one"
+                )
+            self._disconnect()
+            self.replaced = True
+            self._next_request = time.monotonic() + CONNECTION_CHECK_INTERVAL
+            return was_connected
+        if self.replaced:
+            # the remote program was started again and does not know any app
+            self._start()
+            return False
         if self.subscriber is None:
             # the reply to APP
             words = reply.split()
@@ -354,7 +395,7 @@ class ZMQRemoteAdapter:
                 logger.info(f"{self.name} stopping remote")
                 self._new_socket()
                 self.req_rep_socket.setsockopt(zmq.RCVTIMEO, 5000)
-                self.req_rep_socket.send_string("STOP")
+                self.req_rep_socket.send_string(f"STOP {self.publisher}")
                 self.req_rep_socket.recv_string()
         except zmq.ZMQError as e:
             logger.warning(f"Error during remote stop for '{self.name}': {e}")

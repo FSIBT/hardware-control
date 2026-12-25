@@ -160,3 +160,65 @@ def test_client_works_again_after_a_zmq_error(context, monkeypatch):
     with pytest.raises(RuntimeError, match="Timeout"):
         client.list_instruments()
     client.close()
+
+
+def test_an_app_that_was_replaced_goes_offline(context, monkeypatch, caplog):
+    monkeypatch.setattr(ZMQRemoteAdapter_module, "CONNECTION_CHECK_INTERVAL", 0.05)
+    address = free_address()
+
+    def start():
+        driver = Driver()
+        thread = threading.Thread(
+            target=ZMQSingleInstrument, args=(driver, address), daemon=True
+        )
+        thread.start()
+        return thread
+
+    thread = start()
+    first = FakeApp(context, address).connect()
+    second = FakeApp(context, address).connect()
+    assert wait_for(lambda: first.remote.check() and not first.remote.connected)
+    # it does not take the instrument back, also not after a time without a reply
+    monkeypatch.setattr(ZMQRemoteAdapter_module, "REMOTE_TIMEOUT", 0.0)
+    for _ in range(50):
+        first.remote.check()
+        time.sleep(0.01)
+    monkeypatch.setattr(ZMQRemoteAdapter_module, "REMOTE_TIMEOUT", 30.0)
+    assert not first.remote.connected
+    assert caplog.text.count("Another app now uses") == 1
+    assert not wait_for(lambda: second.remote.check(), timeout=0.3)
+    assert second.remote.connected
+
+    # the program goes on if the first app is closed before it noticed
+    first.remote.connected = True
+    first.remote.join()
+    time.sleep(0.2)
+    assert thread.is_alive()
+    second.remote.join()
+    thread.join(timeout=5)
+    assert not thread.is_alive()
+
+
+def test_an_app_that_was_replaced_uses_a_restarted_program(context, monkeypatch):
+    monkeypatch.setattr(ZMQRemoteAdapter_module, "CONNECTION_CHECK_INTERVAL", 0.05)
+    address = free_address()
+    threads = []
+
+    def start():
+        thread = threading.Thread(
+            target=ZMQSingleInstrument, args=(Driver(), address), daemon=True
+        )
+        thread.start()
+        threads.append(thread)
+
+    start()
+    first = FakeApp(context, address).connect()
+    second = FakeApp(context, address).connect()
+    assert wait_for(lambda: first.remote.check() and not first.remote.connected)
+    second.remote.join()
+    threads[0].join(timeout=5)
+    start()
+    assert wait_for(lambda: first.remote.check() and first.remote.connected)
+    first.remote.join()
+    threads[1].join(timeout=5)
+    assert not threads[1].is_alive()

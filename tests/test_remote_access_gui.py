@@ -130,6 +130,7 @@ def test_menu_opens_popup(app):
 def test_indicator_in_own_status_bar(app):
     window = main_window(app)
     statusbar = QStatusBar()
+    window.setStatusBar(None)
     window.setStatusBar(statusbar)
     assert window.remote_access_indicator.parent() is statusbar
 

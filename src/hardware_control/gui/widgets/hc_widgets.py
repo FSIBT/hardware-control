@@ -11,6 +11,7 @@ have equivalent ones in Qt directly.
 from collections.abc import Callable
 from importlib import resources
 import logging
+import math
 from typing import Any
 
 from PyQt6.QtWidgets import (
@@ -430,9 +431,15 @@ class UserEditMixin(DigitStepMixin):
 
     def _mark_edited(self) -> None:
         self._edited = True
+        self._out_of_range = None
 
     def stepBy(self, steps: int) -> None:
         """Called by Qt for the arrow buttons, the arrow keys and the mouse wheel."""
+        if self._out_of_range is not None:
+            logger.warning(
+                f"'{getattr(self, 'name', '')}' does not show the value of the instrument, {self._out_of_range}: type a new value instead of changing it in steps"
+            )
+            return
         old = self.value()
         if self._digit is None:
             super().stepBy(steps)
@@ -461,15 +468,21 @@ class UserEditMixin(DigitStepMixin):
         return edited
 
     def show_value(self, value) -> None:
-        """Display a value from the instrument."""
+        """Display a value from the instrument. This replaces an edit not yet sent."""
+        self._edited = False
+        if not math.isfinite(value):
+            if self._out_of_range != str(value):
+                logger.warning(f"'{getattr(self, 'name', '')}' cannot display {value}")
+            self._out_of_range = str(value)
+            return
         # Qt raises an exception for integers of more than 32 bits
         self.setValue(max(self.minimum(), min(value, self.maximum())))
         outside = not self.minimum() <= value <= self.maximum()
-        if outside and value != self._out_of_range:
+        if outside and str(value) != self._out_of_range:
             logger.warning(
                 f"'{getattr(self, 'name', '')}' cannot display {value}, the range is {self.minimum()} to {self.maximum()}"
             )
-        self._out_of_range = value if outside else None
+        self._out_of_range = str(value) if outside else None
 
 
 class HCDoubleSpinBox(HCMixin, UserEditMixin, QDoubleSpinBox):
@@ -971,7 +984,8 @@ class HCSpinBox(HCMixin, UserEditMixin, QSpinBox):
 
     def widget_update(self, value) -> None:
         # an integer can be reported as, e.g., "5.0" or "1E+3"
-        self.show_value(round(float(value)))
+        value = float(value)
+        self.show_value(round(value) if math.isfinite(value) else value)
 
 
 class HCHeader(QLabel):

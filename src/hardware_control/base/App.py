@@ -4,6 +4,8 @@ import logging
 import os
 from pathlib import Path
 import platform
+import re
+import sys
 import tempfile
 import threading
 import time
@@ -29,6 +31,38 @@ from .error_handling import handle_file_operation
 from .remote_access import AccessMode, RemoteAccess
 
 logger = logging.getLogger(__name__)
+
+
+# parameters that turn an output on or off, e.g. CH1_ENABLE
+OUTPUT_SWITCH = re.compile(r"(^|_)(ENABLE|ACTIVE|RUN|ON|ON_OFF)$")
+
+
+def log_exception(kind, value, traceback) -> None:
+    """Log an exception that nothing handled, and go on.
+
+    Without a hook of its own in ``sys.excepthook``, PyQt6 ends the program for
+    an exception in a slot, a timer or a hook, and leaves the outputs of the
+    instruments as they are.
+    """
+    if issubclass(kind, Exception):
+        logger.critical("Unhandled exception", exc_info=(kind, value, traceback))
+    sys.__excepthook__(kind, value, traceback)
+
+
+def settings_order(settings: dict) -> list[str]:
+    """The parameters in the order to set them.
+
+    What turns an output off comes first and what turns one on comes last, when
+    the voltages and limits are set.
+    """
+
+    def rank(parameter: str) -> int:
+        if not OUTPUT_SWITCH.search(parameter):
+            return 1
+        value = str(settings[parameter]).strip().lower()
+        return 0 if value in ("0", "0.0", "off", "false") else 2
+
+    return sorted(settings, key=rank)
 
 
 def ensure_instrument_exists(f):
@@ -102,6 +136,9 @@ class App(QApplication):
         # QApplication can take a list of strings, e.g. from sys.argv
         # we currently don't use this
         super().__init__([])
+
+        if sys.excepthook is sys.__excepthook__:  # keep one of the program
+            sys.excepthook = log_exception
 
         self.threads = []
         self.stop_threads_event = threading.Event()
@@ -247,7 +284,7 @@ class App(QApplication):
         """
         while True:
             try:
-                msg = self.zmq_info.recv_string(flags=zmq.NOBLOCK)
+                msg = self.zmq_info.recv(flags=zmq.NOBLOCK).decode(errors="replace")
                 logger.debug(f"App got request '{msg}'")
             except zmq.ZMQError:
                 break
@@ -1232,7 +1269,8 @@ class App(QApplication):
         """
         try:
             # Non-blocking receive
-            request_json = self.zmq_ipc.recv_string(flags=zmq.NOBLOCK)
+            request_json = self.zmq_ipc.recv(flags=zmq.NOBLOCK)
+            request_json = request_json.decode(errors="replace")
 
             try:
                 request = json.loads(request_json)
@@ -1769,16 +1807,21 @@ class App(QApplication):
             # a file from save_settings has the settings of all instruments
             if isinstance(all_settings.get(instrument), dict):
                 all_settings = all_settings[instrument]
-            for parameter in all_settings:
+            for parameter in settings_order(all_settings):
                 if parameter not in self._data[instrument]:
                     logger.warning(
                         f"{parameter} not found in {instrument}. Settings for {parameter} were not set."
                     )
                     continue
                 set_value = all_settings[parameter]
-                self.set_instrument_parameter(
-                    instrument, parameter, set_value, skip_hooks=skip_hooks
-                )
+                try:
+                    self.set_instrument_parameter(
+                        instrument, parameter, set_value, skip_hooks=skip_hooks
+                    )
+                except Exception:  # e.g. in a hook: still set the others
+                    logger.exception(
+                        f"Could not set {parameter} of {instrument} to {set_value}"
+                    )
 
             return value
 
@@ -1787,6 +1830,11 @@ class App(QApplication):
     @ensure_instrument_exists
     def add_load_settings_hook(self, instrument: str, filename: str | Path) -> None:
         """Load a file with a dictionary of instrument settings whenever the instrument comes online.
+
+        This also happens each time the instrument was offline for a moment. If
+        the file has a parameter that turns an output on (e.g. ``CH1_ENABLE``), the
+        output is turned on again then, after all other settings are sent. Remove
+        the parameter from the file if you don't want this.
 
         Parameters
         ----------

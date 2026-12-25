@@ -100,3 +100,20 @@ def test_modbus_error_reply_is_logged(alicat, caplog):
     alicat["RATE"] = 1
     assert caplog.text.count("rejected") == 2
     assert alicat._online
+
+
+def test_command_delay_is_the_time_between_two_commands():
+    import time
+
+    from fake_device import FakeVisa, online
+    from hardware_control.base.Instrument import Instrument
+
+    instrument = online(Instrument("x", "None"), FakeVisa({"V?": "1"}))
+    instrument.command_delay = 0.05
+    start = time.monotonic()
+    instrument.write("A")
+    assert time.monotonic() - start < 0.04
+    instrument.write("B")
+    instrument.query("V?")
+    assert time.monotonic() - start >= 0.1
+    assert instrument.device.sent == ["A", "B", "V?"]
