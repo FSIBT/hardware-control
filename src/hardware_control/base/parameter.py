@@ -1,5 +1,6 @@
 """The description of an instrument parameter: its type, unit, limits, and choices."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 import json
 import math
@@ -242,3 +243,25 @@ class Parameter:
     def from_dict(cls, data: dict) -> "Parameter":
         """Create a description from the result of :meth:`as_dict`."""
         return cls(**{**data, "type": TYPES.get(data["type"])})
+
+
+def check_arguments(descriptions: dict[str, Parameter], values: Sequence) -> list:
+    """Return the arguments of a command, converted to their types.
+
+    Raises
+    ------
+    ValueError
+        If the number of arguments is wrong, or one of them is not allowed
+    """
+    if len(values) != len(descriptions):
+        names = ", ".join(descriptions) or "none"
+        raise ValueError(
+            f"needs {len(descriptions)} arguments ({names}), got {len(values)}"
+        )
+    checked = []
+    for (name, description), value in zip(descriptions.items(), values, strict=True):
+        try:
+            checked.append(description.check(value))
+        except (ValueError, TypeError) as e:
+            raise ValueError(f"{name}: {e}") from e
+    return checked

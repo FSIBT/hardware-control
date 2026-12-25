@@ -41,6 +41,8 @@ self.add_parameter(
 
 - Hooks get numbers, `True` and `False`, and no longer text. This also applies
   to `ONLINE`: change `if value == "True"` to `if value`.
+- The program logs a warning at the start for a hook that still compares with the
+  text "True" or "False".
 - `make_negative` and `scaling_converter` return a float, `format_int` an int.
   Before, the result was text.
 - `format_bool` accepts `True`, `1`, "True", "ON" and the same for off, and
@@ -66,3 +68,20 @@ You can still set a parameter with text. These have changed in another way:
 - Rigol DS1000Z: use "BOTH" and not "RFALI" for `TRIGGER_EDGE`.
 - A value outside the limits is rejected. Some drivers used the nearest limit
   before, e.g. the Adam 6024 set 10 V if 12 V was asked for.
+
+## Results
+
+The App now knows if a value was set. This is optional, existing calls work as
+before:
+
+```python
+def show(result):
+    if not result.done:
+        print(result.status, result.message)  # e.g. "rejected", "11 is above ..."
+
+
+app.set_instrument_parameter("psu", "CH1_V_SET", 11, on_result=show)
+```
+
+`hc-query` and `hc-mcp` wait for this result, so `success` now means that the driver
+sent the value to the instrument without an error.

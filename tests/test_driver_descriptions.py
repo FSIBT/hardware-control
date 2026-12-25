@@ -45,7 +45,7 @@ DRIVERS = [
     "VQM835",
 ]
 # their type changes together with the messages, or their setting is revised
-NOT_YET = ("_WAVEFORM", "_I_PROT")
+NOT_YET = ("_I_PROT",)
 
 
 def create(name):

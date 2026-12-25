@@ -39,6 +39,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Parameters can be numpy arrays, lists, dictionaries, and text with spaces.
   Large arrays are not copied between a driver and the App if the parameter is
   added with `copy=False`
+- Setting a parameter or calling a command has a result: done, rejected, failed,
+  replaced by a newer value, or no answer. `App.set_instrument_parameter()` and
+  `App.call_instrument_command()` have the new option `on_result` for a function
+  that gets it. Without it, everything that did not work is logged
+- Commands can have arguments: `add_command(name, command, arguments={...})` and
+  `App.call_instrument_command(instrument, command, args=(...))`
+- `Instrument.report_problem()` for drivers that notice that something did not work
+- `hc-query call` and `hc-query parameters`, and `call_commands` in its config files
+- A warning for hooks that compare a value with the text "True" or "False"
 - `App.get_parameter_description()` returns the type, unit, limits, and choices
   of a parameter
 - `Instrument.add_parameter()` has the new options `type`, `unit`, `minimum`,
@@ -53,8 +62,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Simulated values for the drivers that had none
 
 ### Changed
-- A value that the driver does not allow is already rejected in the App, so that
-  other programs get an error as the reply
+- A value that the driver does not allow is already rejected in the App
+- `hc-query`, `hc-mcp`, and the Python client wait for the result of the
+  instrument, up to 5 s. `success` now means that the driver sent the value
+  without an error, and not only that it got the value
+- A parameter is read back right after it was set, if it can be read
 - On/off buttons and indicators understand all forms of on and off, e.g. "ON"
   and 1, and show an unclear value as unknown. A click on a button that shows
   unknown turns off

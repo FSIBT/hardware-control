@@ -118,8 +118,10 @@ def test_remote_program_starts_late_and_restarts(tmp_path, monkeypatch, caplog):
         one, everything = hc.Dataset("one", app), hc.Dataset("all", app)
         one.track_instrument("PSU", "V")
         everything.track_instrument("PSU")
-        assert app._send_set_request("PSU", "V", 9)[0] == "error"
-        assert app._send_command_request("PSU", "RESET")[0] == "error"
+        results = []
+        app.set_instrument_parameter("PSU", "V", 9, on_result=results.append)
+        app.call_instrument_command("PSU", "RESET", on_result=results.append)
+        assert [r.status for r in results] == ["failed", "failed"]
         assert "offline" in app._check_settable("PSU", "V", 9)
         assert "offline" in app._check_callable("PSU", "RESET")
         assert "offline" in app._check_readable("PSU", "V")

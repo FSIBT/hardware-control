@@ -1,5 +1,7 @@
 """Test internal hooks"""
 
+import functools
+
 import pytest
 
 import hardware_control as hc
@@ -440,3 +442,31 @@ def test_ramp_waits_for_the_first_value():
     app.read = "50"  # the output is on: the ramp starts there
     ramp.do_step()
     assert app.sent == [60]
+
+
+class CallableHook:
+    def __call__(self, value):
+        return value == "True"
+
+
+@pytest.mark.parametrize(
+    "function, expected",
+    [
+        (lambda value: value == "True", True),
+        (lambda value: value if value != "False" else None, True),
+        (lambda value: value in ("True", "ON"), True),
+        (lambda value: [v for v in value if (lambda: v == "True")()], True),
+        (functools.partial(lambda a, value: value == "False", 1), True),
+        (CallableHook().__call__, True),
+        (CallableHook(), True),
+        (lambda value: value is True, False),
+        (lambda value: value in (True, "True"), False),
+        (lambda value: str(value) == "True", False),
+        (lambda value: print("True or False") or value, False),
+        (hc.hooks.create_converter({"True": 1}), False),
+        (hc.hooks.format_bool, False),
+        (float, False),
+    ],
+)
+def test_hooks_that_expect_text_are_found(function, expected):
+    assert hc.hooks.compares_with_text(function) is expected

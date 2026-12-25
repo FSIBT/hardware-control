@@ -13,7 +13,8 @@ from pyvisa.constants import StopBits
 from pymodbus.client import ModbusTcpClient as ModbusClient
 
 from .hooks import create_converter, call_hooks
-from .parameter import Parameter
+from .parameter import check_arguments, Parameter
+from .result import Status
 from .error_handling import (
     handle_connection_error,
     handle_communication_error,
@@ -155,6 +156,8 @@ class Instrument:
         self.set_commands = {}  # e.g. a voltage that can be set
         self.read_commands = {}  # e.g. a voltage that can be read and return a value
         self.commands = {}  # e.g. a trigger command that does not return a value
+        # names and types of the arguments of all commands
+        self.command_arguments: dict[str, dict[str, Parameter]] = {}
 
         self.dummy_returns = {}
 
@@ -162,6 +165,8 @@ class Instrument:
         self.descriptions: dict[str, Parameter] = {}
         # parameters with arrays that the App gets without a copy
         self.shared_arrays: set[str] = set()
+        # what went wrong with the last value or command from the App
+        self.problem: tuple[Status, str] | None = None
         # parameters with a value of the wrong type, to log this only once
         self._wrong_type = set()
 
@@ -357,14 +362,46 @@ class Instrument:
 
             self.dummy_returns[parameter] = dummy_return
 
-    def add_command(self, command_name: str, command: str | Callable) -> None:
-        """Add a command to an instrument."""
+    def add_command(
+        self,
+        command_name: str,
+        command: str | Callable,
+        arguments: dict[str, Any] | None = None,
+    ) -> None:
+        """Add a command to an instrument.
+
+        Parameters
+        ----------
+        command_name
+           The name to call it with
+        command
+           The text to send to the instrument, or a function
+        arguments
+           The names of the arguments and their types, for example
+           ``{"channel": int, "voltage": Parameter(float, "V", maximum=5)}``. The
+           arguments are checked before they are passed to the function in this
+           order, or placed in the text at every ``{}``.
+        """
         if command_name in self.commands:
             logger.error(
                 f"Command {command_name} already exists in instrument {self.name}."
             )
             return
         self.commands[command_name] = command
+        self.command_arguments[command_name] = {
+            name: kind if isinstance(kind, Parameter) else Parameter(kind)
+            for name, kind in (arguments or {}).items()
+        }
+
+    def report_problem(self, message: str, status: Status = Status.FAILED) -> None:
+        """Log why a value was not set, or a command did not work.
+
+        If the App asked for it, it gets this as the result. A driver can also raise
+        an exception in the function for the parameter or command.
+        """
+        logger.error(f"{self.name}: {message}")
+        if self.problem is None:
+            self.problem = (status, message)
 
     def add_pre_hook(self, parameter: str, function: Callable) -> None:
         """Add a 'hook function' to be exectued prior to the setting of a parameter."""
@@ -525,11 +562,19 @@ class Instrument:
             try:
                 value = self.descriptions[parameter].check(value)
             except ValueError as e:
-                logger.error(f"{self.name}: {parameter} was not set: {e}")
+                self.report_problem(
+                    f"{parameter} was not set: {e}", status=Status.REJECTED
+                )
                 return
             if parameter in self.pre_hooks:
                 hooks = self.pre_hooks[parameter]
-                value = call_hooks(hooks, value)
+                converted = call_hooks(hooks, value)
+                if converted is None:
+                    self.report_problem(
+                        f"{parameter} was not set: the driver does not allow {value}",
+                        status=Status.REJECTED,
+                    )
+                value = converted
             if value is None:
                 return
             if callable(self.set_commands[parameter]):
@@ -537,8 +582,9 @@ class Instrument:
             else:
                 self.write(self.set_commands[parameter].format(value))
             return
-        logger.error(
-            f"When calling 'Instrument.set_value': '{parameter}' not available in instrument '{self.name}'"
+        self.report_problem(
+            f"When calling 'Instrument.set_value': '{parameter}' not available in instrument '{self.name}'",
+            status=Status.REJECTED,
         )
 
     def warn_if_above_limit(self, parameter: str, limit: float) -> None:
@@ -587,27 +633,40 @@ class Instrument:
             return
         super().__setattr__(parameter, value)
 
-    def command(self, command_name: str) -> None:
+    def command(self, command_name: str, *arguments) -> None:
         """Execute an instrument command.
 
         Example Usage:
         b = certain_instrument()
         b.command('trigger')
+        b.command('move', 10.5)
         """
         if command_name in self.commands:
+            try:
+                arguments = check_arguments(
+                    self.command_arguments.get(command_name, {}), arguments
+                )
+            except ValueError as e:
+                self.report_problem(
+                    f"{command_name} was not called: {e}", status=Status.REJECTED
+                )
+                return
             if self._dummy:
                 logger.debug(
                     f"{self.name}: Would call {command_name} -> {self.commands[command_name]}"
                 )
                 return
-            if callable(self.commands[command_name]):
-                self.commands[command_name]()
+            command = self.commands[command_name]
+            if callable(command):
+                command(*arguments)
             else:
-                self.write(self.commands[command_name])
+                # without arguments the text can have { and } in it
+                self.write(command.format(*arguments) if arguments else command)
             return
 
-        logger.error(
-            f"When calling 'command': {command_name} not available in instrument {self.name}"
+        self.report_problem(
+            f"When calling 'command': {command_name} not available in instrument {self.name}",
+            status=Status.REJECTED,
         )
 
     def close(self) -> None:
@@ -901,12 +960,12 @@ class Instrument:
                         address=address, values=value, device_id=unit
                     )
                 else:
-                    logger.error(
+                    self.report_problem(
                         f"modbus command for {command} currently not implemented for instrument '{self.name}'"
                     )
                     return
                 if reply.isError():
-                    logger.error(f"'{self.name}' rejected {command}: {reply}")
+                    self.report_problem(f"'{self.name}' rejected {command}: {reply}")
         except Exception:
             logger.error(f"Write {command} failed in {self.name}", exc_info=True)
             self._online = False

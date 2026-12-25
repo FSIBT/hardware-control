@@ -155,12 +155,26 @@ Set Parameters
    # Specify App
    hc-query set PSU1.VOLTAGE=42.5 --app BeamLineControl
 
-.. note::
+The program waits for the instrument, see `Status of Set Requests`_. A value that is
+not possible is an error with the reason.
 
-   ``success`` means that the value was sent to the instrument driver. The
-   driver can still reject it, for example a voltage above a limit such as
-   ``CH1_V_MAX``. This is only reported in the log of the App, so read the
-   parameter back to check it.
+Call Commands
+^^^^^^^^^^^^^
+
+.. code-block:: bash
+
+   hc-query call Scope.SINGLE_TRIGGER
+
+   # with arguments, and -- before a negative number
+   hc-query call Motor.MOVE -- -2.5
+
+List the Parameters of an Instrument
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. code-block:: bash
+
+   # with types, units, limits, and choices
+   hc-query parameters PSU1
 
 Output Formats
 ^^^^^^^^^^^^^^
@@ -215,8 +229,20 @@ Config file format for setting:
    {
      "command": "set_parameters",
      "updates": [
-       {"instrument": "PSU1", "parameter": "VOLTAGE", "value": "42.5"},
-       {"instrument": "PSU2", "parameter": "CURRENT", "value": "1.2"}
+       {"instrument": "PSU1", "parameter": "VOLTAGE", "value": 42.5},
+       {"instrument": "PSU2", "parameter": "CURRENT", "value": 1.2}
+     ]
+   }
+
+Config file format for calling commands:
+
+.. code-block:: json
+
+   {
+     "command": "call_commands",
+     "commands": [
+       {"instrument": "Scope", "command": "SINGLE_TRIGGER"},
+       {"instrument": "Motor", "command": "MOVE", "args": [2.5]}
      ]
    }
 
@@ -272,7 +298,7 @@ The MCP server exposes these tools to LLMs, depending on the access mode:
 
 * **get_access_status**: Show the access mode (always available)
 * **list_instruments**: List all instruments in the App (read-only and full)
-* **list_parameters**: List parameters and commands of an instrument (read-only and full)
+* **list_parameters**: List parameters and commands of an instrument, with types, units, limits, and arguments (read-only and full)
 * **get_parameters**: Query parameter values (read-only and full)
 * **set_parameters**: Set parameter values (full)
 * **call_commands**: Call instrument commands (full)
@@ -306,7 +332,7 @@ For custom integrations, use the Python client library:
 
    # Set parameters
    response = client.set_parameters([
-       {"instrument": "PSU1", "parameter": "VOLTAGE", "value": "42.5"}
+       {"instrument": "PSU1", "parameter": "VOLTAGE", "value": 42.5}
    ])
    print(response)
 
@@ -399,17 +425,17 @@ Available Commands
 * **get_parameters**: Query parameter values
 
   * Request: ``{"command": "get_parameters", "queries": [{"instrument": "PSU1", "parameter": "VOLTAGE"}]}``
-  * Response: ``{"status": "success", "data": [{"instrument": "PSU1", "parameter": "VOLTAGE", "value": "42.5"}]}``
+  * Response: ``{"status": "success", "data": [{"instrument": "PSU1", "parameter": "VOLTAGE", "value": 42.5}]}``
 
 * **set_parameters**: Set parameter values
 
-  * Request: ``{"command": "set_parameters", "updates": [{"instrument": "PSU1", "parameter": "VOLTAGE", "value": "50.0"}]}``
-  * Response: ``{"status": "success", "data": [{"instrument": "PSU1", "parameter": "VOLTAGE", "status": "success"}]}``
+  * Request: ``{"command": "set_parameters", "updates": [{"instrument": "PSU1", "parameter": "VOLTAGE", "value": 50.0}]}``
+  * Response: ``{"status": "success", "data": [{"instrument": "PSU1", "parameter": "VOLTAGE", "status": "success", "result": "done"}]}``
 
 * **call_commands**: Call instrument commands
 
-  * Request: ``{"command": "call_commands", "commands": [{"instrument": "PSU1", "command": "RESET"}]}``
-  * Response: ``{"status": "success", "data": [{"instrument": "PSU1", "command": "RESET", "status": "success"}]}``
+  * Request: ``{"command": "call_commands", "commands": [{"instrument": "PSU1", "command": "RESET"}]}``, with ``"args": [...]`` for a command that has arguments
+  * Response: ``{"status": "success", "data": [{"instrument": "PSU1", "command": "RESET", "status": "success", "result": "done"}]}``
 
 * **access_info**: Get the access mode, the only request that works when access is off
 
@@ -424,7 +450,7 @@ Available Commands
 * **list_parameters**: List parameters for an instrument
 
   * Request: ``{"command": "list_parameters", "instrument": "PSU1"}``
-  * Response: ``{"status": "success", "data": ["VOLTAGE", "CURRENT", "POWER"]}``
+  * Response: ``{"status": "success", "data": ["VOLTAGE", "CURRENT", "POWER"], "parameters": {"VOLTAGE": {"type": "float", "unit": "V", ...}}, "commands": {...}}``
 
 * **app_info**: Get App metadata
 
@@ -522,13 +548,19 @@ Status of Set Requests
 
 Each entry in a ``set_parameters`` response has a ``status``:
 
-* ``success``: the value was sent to the instrument. This does not confirm
-  that the instrument applied it, so read the value back to check.
+* ``success``: the driver sent the value to the instrument without an error. Most
+  instruments don't confirm a value, so read it back to be sure.
+* ``replaced``: a newer value for the same parameter arrived before this one was
+  sent.
 * ``deferred``: a hook, e.g. a ramp, will set the value later.
 * ``skipped``: the App is running in dummy mode and nothing was set.
 * ``error``: nothing was set and ``error`` gives the reason, e.g. an unknown
   or read-only parameter, an offline instrument, a value that is not possible
-  for this parameter, or a pre-set hook that rejected the value.
+  for this parameter, a pre-set hook that rejected the value, or an instrument that
+  did not answer within 5 s.
+
+The same applies to ``call_commands``. The key ``result`` has the exact
+:class:`~hardware_control.base.result.Status`.
 
 ``hc-query`` exits with 1 if any entry has the status ``error``, also with
 ``hc-query config``.
@@ -580,9 +612,9 @@ Create a config file ``setup_beam.json``:
    {
      "command": "set_parameters",
      "updates": [
-       {"instrument": "PSU1", "parameter": "VOLTAGE", "value": "100.0"},
-       {"instrument": "PSU2", "parameter": "VOLTAGE", "value": "50.0"},
-       {"instrument": "FlowController", "parameter": "SETPOINT", "value": "2.5"}
+       {"instrument": "PSU1", "parameter": "VOLTAGE", "value": 100.0},
+       {"instrument": "PSU2", "parameter": "VOLTAGE", "value": 50.0},
+       {"instrument": "FlowController", "parameter": "SETPOINT", "value": 2.5}
      ]
    }
 

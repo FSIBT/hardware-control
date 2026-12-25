@@ -20,6 +20,8 @@ Example
 """
 
 from collections.abc import Callable
+from functools import partial
+import inspect
 import logging
 import math
 from typing import Any
@@ -85,7 +87,34 @@ def call_hooks_traced(
 
 def list_hook_names(hooks_list: list[Callable]) -> list[str]:
     """List the function names of all hooks in a given list of hooks."""
-    return [hook.__name__ for hook in hooks_list]
+    return [getattr(hook, "__name__", type(hook).__name__) for hook in hooks_list]
+
+
+def compares_with_text(function: Callable) -> bool:
+    """Return True if a function seems to compare a value with "True" or "False".
+
+    Up to version 4 values that are on or off could be this text. A function that
+    handles both, or converts the value to text, is fine.
+    """
+    if isinstance(function, partial):
+        function = function.func
+    if not hasattr(function, "__code__"):  # an object, e.g. Ramp
+        function = getattr(type(function), "__call__", None)
+    code = getattr(inspect.unwrap(function), "__code__", None)
+    codes = [code] if code is not None else []
+    while codes:
+        code = codes.pop()
+        codes.extend(c for c in code.co_consts if inspect.iscode(c))
+        if "str" in code.co_names:
+            continue
+        for constant in code.co_consts:
+            if not isinstance(constant, tuple | frozenset):
+                constant = (constant,)
+            if any(c is True or c is False for c in constant):
+                continue
+            if any(isinstance(c, str) and c in ("True", "False") for c in constant):
+                return True
+    return False
 
 
 # Converters

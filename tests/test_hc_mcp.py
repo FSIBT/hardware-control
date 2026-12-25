@@ -10,6 +10,7 @@ pytest.importorskip("mcp")
 from mcp import Client
 
 from hardware_control.base.messages import Command, Set
+from hardware_control.base.parameter import Parameter
 from hardware_control.cli.hc_mcp import create_server
 from test_remote import FakeApp
 
@@ -22,7 +23,9 @@ class DirectClient:
         self.token = token
 
     def request(self, **kwargs):
-        return self.app._process_ipc_command({**kwargs, "token": self.token})
+        response = self.app._process_ipc_command({**kwargs, "token": self.token})
+        self.app.answer()
+        return response
 
     def get_access_info(self):
         return self.request(command="access_info")
@@ -118,8 +121,8 @@ def test_full_control(app):
     assert not call(app, "set_parameters", SET).is_error
     assert not call(app, "call_commands", CALL).is_error
     assert app.zmq_publisher.messages == [
-        ("PSU", Set("V_SET", 1.5)),
-        ("PSU", Command("ON")),
+        ("PSU", Set("V_SET", 1.5, 1, 1, True)),
+        ("PSU", Command("ON", 1, [], 2)),
     ]
 
 
@@ -139,3 +142,20 @@ def test_token(app):
 def test_unknown_tool(app):
     app.remote_access.configure("full")
     assert call(app, "nope").is_error
+
+
+def test_command_with_arguments_and_units(app):
+    app.remote_access.configure("full")
+    app._data["PSU"]["__capabilities__"]["arguments"] = {
+        "ON": {"channel": Parameter(int, minimum=1, maximum=2)}
+    }
+    result = call(app, "list_parameters", {"instrument": "PSU"})
+    assert result.structured_content["commands"]["ON"]["channel"]["maximum"] == 2
+
+    def on(*args):
+        entry = {"instrument": "PSU", "command": "ON", "args": args}
+        return call(app, "call_commands", {"commands": [entry]})
+
+    assert not on(1).is_error
+    assert on(3).is_error
+    assert app.zmq_publisher.messages == [("PSU", Command("ON", 1, [1], 1))]

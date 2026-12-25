@@ -7,6 +7,9 @@ import zmq
 
 from .discovery import is_app_alive
 
+# milliseconds that an App waits for the result of an instrument, see App.REPLY_TIMEOUT
+RESULT_TIMEOUT = 5000
+
 
 class HardwareControlClient:
     """Client for communicating with a hardware-control App via ZMQ IPC.
@@ -65,11 +68,12 @@ class HardwareControlClient:
         """
         return is_app_alive(self.pid)
 
-    def _send_request(self, request: dict) -> dict:
+    def _send_request(self, request: dict, extra_timeout: int = 0) -> dict:
         """Send a request to the App and receive response.
 
         Args:
             request: Request dictionary with version and command
+            extra_timeout: Milliseconds that the App may need in addition
 
         Returns:
             Response dictionary
@@ -91,6 +95,7 @@ class HardwareControlClient:
             self.socket.send_string(request_json)
 
             # Receive response
+            self.socket.setsockopt(zmq.RCVTIMEO, self.timeout + extra_timeout)
             response_json = self.socket.recv_string()
             response = json.loads(response_json)
 
@@ -103,7 +108,7 @@ class HardwareControlClient:
             self._connect()
             raise RuntimeError(
                 f"Timeout waiting for response from App '{self.app_name}' "
-                f"after {self.timeout}ms"
+                f"after {self.timeout + extra_timeout}ms"
             )
         except zmq.error.ZMQError as e:
             self.socket.close()
@@ -145,7 +150,7 @@ class HardwareControlClient:
         return self._send_request(request)
 
     def set_parameters(self, updates: list[dict]) -> dict:
-        """Set multiple parameters on instruments.
+        """Set multiple parameters on instruments and wait for the result.
 
         Args:
             updates: List of dicts with keys: instrument, parameter, value
@@ -163,25 +168,31 @@ class HardwareControlClient:
                 "timestamp": "2026-02-05T10:30:15.123456Z",
                 "app_name": "BeamLineControl",
                 "data": [
-                    {"instrument": "PSU1", "parameter": "VOLTAGE", "status": "success"}
+                    {
+                        "instrument": "PSU1",
+                        "parameter": "VOLTAGE",
+                        "status": "success",
+                        "result": "done"
+                    }
                 ]
             }
         """
         request = {"version": "1.0", "command": "set_parameters", "updates": updates}
-        return self._send_request(request)
+        return self._send_request(request, RESULT_TIMEOUT)
 
     def call_commands(self, commands: list[dict]) -> dict:
-        """Call multiple instrument commands.
+        """Call multiple instrument commands and wait for the result.
 
         Args:
-            commands: List of dicts with keys: instrument, command
-                    Example: [{"instrument": "PSU1", "command": "RESET"}]
+            commands: List of dicts with keys: instrument, command, and args for a
+                    command that has arguments
+                    Example: [{"instrument": "MOTOR", "command": "MOVE", "args": [2.5]}]
 
         Returns:
             Response dict with status, timestamp, app_name, and data array
         """
         request = {"version": "1.0", "command": "call_commands", "commands": commands}
-        return self._send_request(request)
+        return self._send_request(request, RESULT_TIMEOUT)
 
     def list_instruments(self) -> dict:
         """Get list of all instruments in the App.
@@ -203,6 +214,9 @@ class HardwareControlClient:
 
     def list_parameters(self, instrument: str) -> dict:
         """Get list of all parameters for a specific instrument.
+
+        The response also has ``parameters`` and ``commands`` with the types, units,
+        limits and choices.
 
         Args:
             instrument: Name of the instrument

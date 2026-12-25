@@ -197,14 +197,14 @@ def test_unknown_command_is_blocked_when_off(app):
 def test_read_only(app):
     app.remote_access.configure("read-only")
     assert app._process_ipc_command(GET)["status"] == "success"
-    response = app._process_ipc_command(SET)
+    response = request(app, SET)
     assert "read-only" in response["message"]
     assert app.zmq_publisher.messages == []
 
 
 def test_full(app):
     app.remote_access.configure("full")
-    assert app._process_ipc_command(SET)["data"][0]["status"] == "success"
+    assert request(app, SET)["data"][0]["status"] == "success"
     assert len(app.zmq_publisher.messages) == 1
 
 
@@ -213,7 +213,7 @@ def test_token_is_checked_first(app):
     assert "token" in app._process_ipc_command(GET)["message"]
     assert "token" in app._process_ipc_command({**SET, "token": "no"})["message"]
     assert app.zmq_publisher.messages == []
-    response = app._process_ipc_command({**SET, "token": "secret"})
+    response = request(app, {**SET, "token": "secret"})
     assert response["data"][0]["status"] == "success"
 
 
@@ -233,6 +233,13 @@ def test_access_info_hides_mode_without_token(app):
     assert info["token_valid"] is False
 
 
+def request(app, command):
+    """Send a request, and let the instruments answer."""
+    response = app._process_ipc_command(command)
+    app.answer()
+    return response
+
+
 CALL = {
     "command": "call_commands",
     "commands": [{"instrument": "PSU", "command": "ON"}],
@@ -241,7 +248,7 @@ CALL = {
 
 def call(app, **kwargs):
     item = {"instrument": "PSU", "command": "ON", **kwargs}
-    return app._process_ipc_command({"command": "call_commands", "commands": [item]})
+    return request(app, {"command": "call_commands", "commands": [item]})
 
 
 def test_commands_need_full_access(app):
@@ -254,7 +261,7 @@ def test_commands_need_full_access(app):
 def test_call_command(app):
     app.remote_access.configure("full")
     assert call(app)["data"][0]["status"] == "success"
-    assert app.zmq_publisher.messages == [("PSU", Command("ON"))]
+    assert app.zmq_publisher.messages == [("PSU", Command("ON", number=1))]
 
 
 @pytest.mark.parametrize(
@@ -291,4 +298,4 @@ def test_call_command_blocked_by_hook(app):
 
 def test_public_call_is_unchanged(app):
     assert app.call_instrument_command("PSU", "ON") is None
-    assert app.zmq_publisher.messages == [("PSU", Command("ON"))]
+    assert app.zmq_publisher.messages == [("PSU", Command("ON", number=1))]

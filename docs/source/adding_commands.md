@@ -17,6 +17,28 @@ determine the correct syntax for communicating with the instrument
 from the instrument's manual. In most cases, these are just ASCII
 strings, often in the form of SCPI instructions.
 
+A command can have arguments. They are checked against their type, and their limits
+if there are some, before they are sent:
+
+```python
+from hardware_control.base.parameter import Parameter
+
+self.add_command("TRIGGER", "*TRG")
+self.add_command(
+    "MOVE",
+    "MOVE {},{}",
+    arguments={"axis": int, "distance": Parameter(float, "mm", 0, 25)},
+)
+```
+
+In an app, call this with
+`app.call_instrument_command("motor", "MOVE", args=(1, 2.5))`. If you use a function
+instead of the text, it gets the arguments in the same order.
+
+If your driver notices that something did not work, for example since the instrument
+reports an error, call `self.report_problem("the reason")` or raise an exception. The
+app then gets "failed" as the result, see `hardware_control.base.result`.
+
 ### 2. Linking to an Existing GUI Widget
 
 Once you have added your command or parameter to the instrument driver, you need to

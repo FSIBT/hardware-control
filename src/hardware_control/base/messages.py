@@ -18,6 +18,8 @@ import msgspec
 import numpy as np
 import zmq
 
+from .result import Status
+
 # Increase this only if an older version cannot understand a message anymore.
 # Adding a field with a default value, or a new class, does not need that.
 VERSION = 5
@@ -43,18 +45,26 @@ class Get(msgspec.Struct, tag="get"):
 
 
 class Set(msgspec.Struct, tag="set"):
-    """The App sets a parameter."""
+    """The App sets a parameter.
+
+    The answer to it has the same number, or there is none if the number is 0.
+    With ``read_back`` the instrument also reports the value that it has then.
+    """
 
     parameter: str
     value: Any
     priority: int = 1
+    number: int = 0
+    read_back: bool = False
 
 
 class Command(msgspec.Struct, tag="command"):
-    """The App calls a command."""
+    """The App calls a command. The number is the same as for :class:`Set`."""
 
     command: str
     priority: int = 1
+    arguments: list = []
+    number: int = 0
 
 
 class Value(msgspec.Struct, tag="value"):
@@ -64,7 +74,16 @@ class Value(msgspec.Struct, tag="value"):
     value: Any
 
 
-Message = Get | Set | Command | Value
+class Answer(msgspec.Struct, tag="answer"):
+    """An instrument reports what happened to a Set or a Command."""
+
+    number: int
+    status: Status
+    message: str = ""
+
+
+Message = Get | Set | Command | Value | Answer
+FromInstrument = Value | Answer
 
 
 def topic(name: str) -> bytes:

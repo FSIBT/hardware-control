@@ -9,3 +9,12 @@ hardware_control.base.messages module
    :members:
    :undoc-members:
    :show-inheritance:
+
+
+hardware_control.base.result module
+-----------------------------------
+
+.. automodule:: hardware_control.base.result
+   :members:
+   :undoc-members:
+   :show-inheritance:

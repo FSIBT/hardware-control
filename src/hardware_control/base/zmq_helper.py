@@ -1,5 +1,6 @@
 """Functions that are commonly used for ZMQ functionality; these are primarily used in `ZMQAdapter` and `ZMQRemoteAdapter`."""
 
+from collections.abc import Callable
 import logging
 import time
 from typing import Any
@@ -7,7 +8,8 @@ from typing import Any
 import zmq
 
 from . import messages
-from .messages import Command, Get, Message, MessageError, Set, Value
+from .messages import Answer, Command, Get, Message, MessageError, Set, Value
+from .result import Status
 
 logger = logging.getLogger(__name__)
 
@@ -77,6 +79,28 @@ def adapter_step(adapter: Any, poller: zmq.Poller) -> dict:
     return sockets
 
 
+def send_answer(adapter: Any, message: Message, status: Status, text: str = "") -> None:
+    """Tell the App what happened to a message, if it wants to know."""
+    if message.number:
+        messages.send(
+            adapter.zmq_publisher,
+            adapter.instrument.name,
+            Answer(message.number, status, text),
+        )
+
+
+def replaces(message: Message, waiting: Message) -> bool:
+    """Return True if a waiting message is not needed anymore."""
+    if type(message) is not type(waiting):
+        return False
+    if isinstance(message, Set | Get):
+        return message.parameter == waiting.parameter
+    # arguments can be arrays, which cannot simply be compared
+    return message.command == waiting.command and not (
+        message.arguments or waiting.arguments
+    )
+
+
 def add_ZMQ_message_to_queue(adapter: Any, message: Message) -> None:
     """Sort the messages into different queues that have different priorities.
 
@@ -110,19 +134,35 @@ def add_ZMQ_message_to_queue(adapter: Any, message: Message) -> None:
     queue = adapter.priority_queue[message.priority]
     if message.priority == 2:
         queue.append(message)
-    elif isinstance(message, Set):
-        # a new value replaces the one that is still waiting
-        for i, waiting in enumerate(queue):
-            if isinstance(waiting, Set) and waiting.parameter == message.parameter:
-                queue.pop(i)
-                break
-        queue.append(message)
-    elif not any(
-        # a Set cannot be compared, its value can be an array
-        not isinstance(waiting, Set) and waiting == message
-        for waiting in queue
-    ):
-        queue.append(message)
+        return
+    for i, waiting in enumerate(queue):
+        if not replaces(message, waiting):
+            continue
+        if isinstance(message, Get):
+            return  # the waiting one is sooner
+        if isinstance(message, Set):
+            queue.pop(i)
+            queue.append(message)
+        else:
+            queue[i] = message
+        send_answer(adapter, waiting, Status.REPLACED, "a newer one was waiting")
+        return
+    queue.append(message)
+
+
+def run_request(instrument: Any, function: Callable, *args) -> tuple[Status, str]:
+    """Let a driver set a value or call a command and return what happened."""
+    instrument.problem = None
+    try:
+        function(*args)
+    except Exception as e:
+        logger.exception(f"'{instrument.name}': error while handling a message")
+        return Status.FAILED, f"{type(e).__name__}: {e}"
+    if instrument.problem is not None:
+        return instrument.problem
+    if not instrument._online:
+        return Status.FAILED, "the instrument is offline"
+    return Status.DONE, ""
 
 
 def handle_ZMQ_message_from_app(adapter: Any) -> None:
@@ -147,10 +187,19 @@ def handle_ZMQ_message_from_app(adapter: Any) -> None:
     logger.debug("'%s' working on %s", adapter.name, message)
     instrument = adapter.instrument
     if isinstance(message, Command):
-        instrument.command(message.command)
+        result = run_request(
+            instrument, instrument.command, message.command, *message.arguments
+        )
+        send_answer(adapter, message, *result)
         return
     if isinstance(message, Set):
-        instrument[message.parameter] = message.value
+        result = run_request(
+            instrument, instrument.set_value, message.parameter, message.value
+        )
+        send_answer(adapter, message, *result)
+        if message.read_back and message.parameter in instrument.read_commands:
+            # after other values that are waiting, so that this is the last one
+            add_ZMQ_message_to_queue(adapter, Get(message.parameter, message.priority))
         return
 
     parameter = message.parameter

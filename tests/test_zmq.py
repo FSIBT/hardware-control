@@ -3,7 +3,16 @@
 import numpy as np
 import pytest
 
-from hardware_control.base.messages import Command, Get, Set, Value, decode, topic
+from hardware_control.base.messages import (
+    Answer,
+    Command,
+    Get,
+    Set,
+    Value,
+    decode,
+    topic,
+)
+from hardware_control.base.result import Status
 from hardware_control.base.zmq_helper import (
     add_ZMQ_message_to_queue,
     handle_ZMQ_message_from_app,
@@ -22,13 +31,22 @@ class Instrument:
         self.values["COPY"] = self.values["SHARED"] = np.arange(3)
         self.read_commands = self.values
 
-    def command(self, name):
-        self.calls.append(name)
+        self._online = True
+        self.problem = None
+
+    def command(self, name, *arguments):
+        self.calls.append((name, *arguments) if arguments else name)
 
     def get_value(self, parameter):
         return self.values[parameter]
 
-    def __setitem__(self, parameter, value):
+    def set_value(self, parameter, value):
+        if parameter == "BAD":
+            raise RuntimeError("driver bug")
+        if parameter == "OFFLINE":
+            self._online = False
+        if parameter == "NO":
+            self.problem = (Status.REJECTED, "too high")
         self.calls.append((parameter, value))
 
 
@@ -123,3 +141,51 @@ def test_new_message_replaces_the_waiting_one(priority):
 def test_highest_priority_is_never_dropped():
     adapter = Adapter([Set("A", 1, 2), Set("A", 1, 2), Get("A", 2), Get("A", 2)])
     assert len(adapter.priority_queue[2]) == 4
+
+
+@pytest.mark.parametrize(
+    "message, answer",
+    [
+        (Set("A", 1, number=7), Answer(7, Status.DONE)),
+        (Set("NO", 1, number=7), Answer(7, Status.REJECTED, "too high")),
+        (Set("BAD", 1, number=7), Answer(7, Status.FAILED, "RuntimeError: driver bug")),
+        (
+            Set("OFFLINE", 1, number=7),
+            Answer(7, Status.FAILED, "the instrument is offline"),
+        ),
+        (Command("GO", 1, [1, "x"], 7), Answer(7, Status.DONE)),
+        (Set("A", 1), None),
+    ],
+)
+def test_answer(message, answer):
+    adapter = Adapter([message])
+    handle_ZMQ_message_from_app(adapter)
+    assert [decode(m) for m in adapter.sent] == ([answer] if answer else [])
+
+
+def test_replaced_requests_get_an_answer():
+    adapter = Adapter(
+        [
+            Set("A", 1, number=1),
+            Set("A", 2, number=2),
+            Command("GO", number=3),
+            Command("GO", number=4),
+            Command("GO", 1, [np.arange(3)], 5),
+            Command("GO", 1, [np.arange(3)], 6),
+        ]
+    )
+    answers = [decode(m) for m in adapter.sent]
+    assert [(a.number, a.status) for a in answers] == [
+        (1, Status.REPLACED),
+        (3, Status.REPLACED),
+    ]
+    assert [m.number for m in adapter.priority_queue[1]] == [2, 4, 5, 6]
+
+
+def test_read_back_comes_after_waiting_values():
+    adapter = Adapter([Set("A", 1, read_back=True), Set("B", 2, read_back=True)])
+    for _ in range(5):
+        handle_ZMQ_message_from_app(adapter)
+    assert adapter.instrument.calls == [("A", 1), ("B", 2)]
+    # B cannot be read
+    assert [decode(m) for m in adapter.sent] == [Value("A", 1)]

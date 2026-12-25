@@ -3,6 +3,8 @@
 Usage:
   hc-query get <query>... [--app=<name>] [--pid=<pid>] [--format=<fmt>]
   hc-query set <update>... [--app=<name>] [--pid=<pid>] [--format=<fmt>]
+  hc-query call <command> [--app=<name>] [--pid=<pid>] [--format=<fmt>] [--] [<argument>...]
+  hc-query parameters <instrument> [--app=<name>] [--pid=<pid>] [--format=<fmt>]
   hc-query config <file> [--app=<name>] [--pid=<pid>] [--format=<fmt>]
   hc-query list [--format=<fmt>]
   hc-query info [--app=<name>] [--pid=<pid>] [--format=<fmt>]
@@ -12,6 +14,8 @@ Usage:
 Commands:
   get         Query parameter values (INSTRUMENT.PARAMETER)
   set         Set parameter values (INSTRUMENT.PARAMETER=VALUE)
+  call        Call a command (INSTRUMENT.COMMAND), with arguments if it has some
+  parameters  List the parameters of an instrument with units and limits
   config      Execute commands from JSON config file
   list        List all running Apps
   info        Show App information
@@ -29,9 +33,14 @@ Examples:
   hc-query get PSU1.VOLTAGE PSU2.CURRENT
   hc-query set PSU1.VOLTAGE=42.5 PSU2.CURRENT=1.2
   hc-query get PSU1.VOLTAGE --format json
+  hc-query call SCOPE.SINGLE_TRIGGER
+  hc-query call MOTOR.MOVE -- -2.5
+  hc-query parameters PSU1
   hc-query config commands.json
 """
 
+from collections.abc import Callable
+from importlib.metadata import version
 import json
 import sys
 
@@ -147,146 +156,122 @@ def cmd_list(args: dict) -> int:
     return 0
 
 
-def cmd_info(args: dict) -> int:
-    """Show App information.
-
-    Args:
-        args: Parsed command-line arguments
-
-    Returns:
-        Exit code (0 for success, 1 for error)
-    """
-    try:
-        # Discover App
-        app_name = args["--app"]
-        pid = int(args["--pid"]) if args["--pid"] else None
-        app_info = discover_app(app_name, pid)
-
-        # Connect to App
-        client = HardwareControlClient(
-            ipc_address=app_info["ipc_address"],
-            pid=app_info["pid"],
-            app_name=app_info["app_name"],
-        )
-
-        # Get info
-        response = client.get_app_info()
-        client.close()
-
-        # Format and print
-        output = format_output(response, args["--format"])
-        print(output)
-        return 0
-
-    except RuntimeError as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 1
-    except Exception as e:
-        print(f"Unexpected error: {e}", file=sys.stderr)
-        return 1
-
-
 def exit_code(response: dict) -> int:
     """Return 1 if a request, or any of its entries, failed, otherwise 0."""
     if response.get("status") == "error":
         return 1
     # an entry has a status when setting and only an error when reading
-    for item in response.get("data") or []:
-        if "error" in item or item.get("status") == "error":
-            return 1
-    return 0
+    data = response.get("data")
+    entries = data if isinstance(data, list) else []
+    failed = any(
+        isinstance(item, dict) and ("error" in item or item.get("status") == "error")
+        for item in entries
+    )
+    return int(failed)
+
+
+def run(args: dict, request: Callable[[HardwareControlClient], dict]) -> int:
+    """Connect to an App, send a request, and print the response.
+
+    Args:
+        args: Parsed command-line arguments
+        request: Function that uses the client and returns the response
+
+    Returns:
+        Exit code (0 for success, 1 for error)
+    """
+    client = None
+    try:
+        pid = int(args["--pid"]) if args["--pid"] else None
+        app_info = discover_app(args["--app"], pid)
+        client = HardwareControlClient(
+            ipc_address=app_info["ipc_address"],
+            pid=app_info["pid"],
+            app_name=app_info["app_name"],
+        )
+        response = request(client)
+        print(format_output(response, args["--format"]))
+        return exit_code(response)
+    except (RuntimeError, ValueError) as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
+    except Exception as e:
+        print(f"Unexpected error: {e}", file=sys.stderr)
+        return 1
+    finally:
+        if client is not None:
+            client.close()
+
+
+def cmd_info(args: dict) -> int:
+    """Show App information."""
+    return run(args, lambda client: client.get_app_info())
 
 
 def cmd_get(args: dict) -> int:
-    """Query parameter values.
-
-    Args:
-        args: Parsed command-line arguments
-
-    Returns:
-        Exit code (0 for success, 1 for error)
-    """
-    try:
-        # Parse queries
-        queries = [parse_query(q) for q in args["<query>"]]
-
-        # Discover App
-        app_name = args["--app"]
-        pid = int(args["--pid"]) if args["--pid"] else None
-        app_info = discover_app(app_name, pid)
-
-        # Connect to App
-        client = HardwareControlClient(
-            ipc_address=app_info["ipc_address"],
-            pid=app_info["pid"],
-            app_name=app_info["app_name"],
-        )
-
-        # Get parameters
-        response = client.get_parameters(queries)
-        client.close()
-
-        # Format and print
-        output = format_output(response, args["--format"])
-        print(output)
-
-        return exit_code(response)
-
-    except ValueError as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 1
-    except RuntimeError as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 1
-    except Exception as e:
-        print(f"Unexpected error: {e}", file=sys.stderr)
-        return 1
+    """Query parameter values."""
+    return run(
+        args,
+        lambda client: client.get_parameters([parse_query(q) for q in args["<query>"]]),
+    )
 
 
 def cmd_set(args: dict) -> int:
-    """Set parameter values.
+    """Set parameter values."""
+    return run(
+        args,
+        lambda client: client.set_parameters(
+            [parse_update(u) for u in args["<update>"]]
+        ),
+    )
 
-    Args:
-        args: Parsed command-line arguments
 
-    Returns:
-        Exit code (0 for success, 1 for error)
-    """
-    try:
-        # Parse updates
-        updates = [parse_update(u) for u in args["<update>"]]
+def cmd_call(args: dict) -> int:
+    """Call a command."""
 
-        # Discover App
-        app_name = args["--app"]
-        pid = int(args["--pid"]) if args["--pid"] else None
-        app_info = discover_app(app_name, pid)
+    def request(client: HardwareControlClient) -> dict:
+        target = parse_query(args["<command>"])
+        command = {"instrument": target["instrument"], "command": target["parameter"]}
+        if args["<argument>"]:
+            command["args"] = args["<argument>"]
+        return client.call_commands([command])
 
-        # Connect to App
-        client = HardwareControlClient(
-            ipc_address=app_info["ipc_address"],
-            pid=app_info["pid"],
-            app_name=app_info["app_name"],
-        )
+    return run(args, request)
 
-        # Set parameters
-        response = client.set_parameters(updates)
-        client.close()
 
-        # Format and print
-        output = format_output(response, args["--format"])
-        print(output)
+def cmd_parameters(args: dict) -> int:
+    """List the parameters of an instrument."""
 
-        return exit_code(response)
+    def request(client: HardwareControlClient) -> dict:
+        response = client.list_parameters(args["<instrument>"])
+        if response.get("status") == "error" or args["--format"] == "json":
+            return response
+        rows = []
+        for name, info in response["parameters"].items():
+            access = [w for w in ("read", "set") if info[f"can_{w}"]]
+            rows.append(
+                {
+                    "parameter": name,
+                    "access": "/".join(access),
+                    "type": info["type"] or "",
+                    "unit": info["unit"],
+                    "minimum": "" if info["minimum"] is None else info["minimum"],
+                    "maximum": "" if info["maximum"] is None else info["maximum"],
+                    "choices": ", ".join(str(c) for c in info["choices"]),
+                }
+            )
+        for name, arguments in response["commands"].items():
+            row = dict.fromkeys(rows[0], "") if rows else {}
+            rows.append(
+                {
+                    **row,
+                    "parameter": f"{name}({', '.join(arguments)})",
+                    "access": "call",
+                }
+            )
+        return {**response, "data": rows}
 
-    except ValueError as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 1
-    except RuntimeError as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 1
-    except Exception as e:
-        print(f"Unexpected error: {e}", file=sys.stderr)
-        return 1
+    return run(args, request)
 
 
 def cmd_config(args: dict) -> int:
@@ -299,59 +284,31 @@ def cmd_config(args: dict) -> int:
         Exit code (0 for success, 1 for error)
     """
     try:
-        # Read config file
-        config_file = args["<file>"]
-        with open(config_file) as f:
+        with open(args["<file>"]) as f:
             config = json.load(f)
-
-        # Discover App
-        app_name = args["--app"]
-        pid = int(args["--pid"]) if args["--pid"] else None
-        app_info = discover_app(app_name, pid)
-
-        # Connect to App
-        client = HardwareControlClient(
-            ipc_address=app_info["ipc_address"],
-            pid=app_info["pid"],
-            app_name=app_info["app_name"],
-        )
-
-        # Execute command from config
-        command = config.get("command")
-        if command == "get_parameters":
-            response = client.get_parameters(config.get("queries", []))
-        elif command == "set_parameters":
-            response = client.set_parameters(config.get("updates", []))
-        else:
-            print(f"Error: Unknown command in config: {command}", file=sys.stderr)
-            client.close()
-            return 1
-
-        client.close()
-
-        # Format and print
-        output = format_output(response, args["--format"])
-        print(output)
-
-        return exit_code(response)
-
     except FileNotFoundError:
         print(f"Error: Config file not found: {args['<file>']}", file=sys.stderr)
         return 1
     except json.JSONDecodeError as e:
         print(f"Error: Invalid JSON in config file: {e}", file=sys.stderr)
         return 1
-    except RuntimeError as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 1
-    except Exception as e:
-        print(f"Unexpected error: {e}", file=sys.stderr)
-        return 1
+
+    def request(client: HardwareControlClient) -> dict:
+        command = config.get("command")
+        if command == "get_parameters":
+            return client.get_parameters(config.get("queries", []))
+        if command == "set_parameters":
+            return client.set_parameters(config.get("updates", []))
+        if command == "call_commands":
+            return client.call_commands(config.get("commands", []))
+        raise ValueError(f"Unknown command in config: {command}")
+
+    return run(args, request)
 
 
 def main() -> int:
     """Main entry point for hc-query CLI."""
-    args = docopt(__doc__, version="hc-query 1.0.0")
+    args = docopt(__doc__, version=f"hc-query {version('hardware-control')}")
 
     # Dispatch to command handler
     if args["list"]:
@@ -362,6 +319,10 @@ def main() -> int:
         return cmd_get(args)
     elif args["set"]:
         return cmd_set(args)
+    elif args["call"]:
+        return cmd_call(args)
+    elif args["parameters"]:
+        return cmd_parameters(args)
     elif args["config"]:
         return cmd_config(args)
     else:

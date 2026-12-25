@@ -217,14 +217,32 @@ def test_app_online_and_settings(app, tmp_path, caplog):
     assert app.get_parameter_description("NOPE", "V") == Parameter()
     caplog.clear()
     for p, value in (("V", "11"), ("V", "x"), ("V", ""), ("ON", "maybe")):
-        assert app._send_set_request("TYPED", p, value)[0] == "error"
-    assert caplog.text.count("was not set") == 4
+        app.set_instrument_parameter("TYPED", p, value)
+    assert caplog.text.count("rejected") == 4
     assert get("V", return_set_value=True) is None
     for p, value in (("V", "7"), ("ON", "off"), ("TEXT", "a b")):
         app.set_instrument_parameter("TYPED", p, value)
     assert handle(app, lambda: len(typed.calls) == 3)
     assert typed.calls == [("V", 7), ("ON", False), ("TEXT", "a b")]
     assert get("ON", return_set_value=True) is False
+
+    # the App gets the result from the driver, and the value is read back
+    results = {}
+
+    def fail(value):
+        raise RuntimeError("driver bug")
+
+    typed.set_commands["TEXT"] = fail
+    values["V"] = "8.0"
+    for name, value in (("V", 8), ("TEXT", "x")):
+        app.set_instrument_parameter(
+            "TYPED", name, value, on_result=lambda r: results.update({r.name: r})
+        )
+    assert handle(app, lambda: len(results) == 2 and get("V") == 8)
+    assert results["V"].done
+    assert (
+        results["TEXT"].status == "failed" and "driver bug" in results["TEXT"].message
+    )
 
     # an exception in a slot is logged and the program goes on
     from PyQt6.QtCore import QTimer

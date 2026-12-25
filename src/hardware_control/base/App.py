@@ -1,16 +1,19 @@
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
 from functools import wraps
+import itertools
 import json
 import logging
 import os
 from pathlib import Path
 import platform
 import re
+import secrets
 import sys
 import tempfile
 import threading
 import time
 from typing import Any
-from collections.abc import Callable
 import datetime
 
 from platformdirs import user_cache_dir
@@ -23,11 +26,17 @@ import zmq
 from .Dataset import Dataset
 from . import messages
 from .Instrument import Instrument
-from .messages import Command, Get, MessageError, Set, Value
-from .parameter import Parameter, to_json
+from .messages import Answer, Command, FromInstrument, Get, MessageError, Set
+from .parameter import check_arguments, Parameter, to_json
+from .result import Result, Status
 from .ZMQAdapter import ZMQAdapter
 from .ZMQRemoteAdapter import ZMQRemoteAdapter
-from .hooks import call_hooks, call_hooks_traced, list_hook_names
+from .hooks import (
+    call_hooks,
+    call_hooks_traced,
+    compares_with_text,
+    list_hook_names,
+)
 from .alarm_manager import AlarmManager
 from .config import default_app_name
 from .error_handling import handle_file_operation
@@ -38,6 +47,29 @@ logger = logging.getLogger(__name__)
 
 # parameters that turn an output on or off, e.g. CH1_ENABLE
 OUTPUT_SWITCH = re.compile(r"(^|_)(ENABLE|ACTIVE|RUN|ON|ON_OFF)$")
+
+
+# seconds until a value or command without an answer is reported
+ANSWER_TIMEOUT = 30.0
+# seconds that other programs wait for the result of a value or command
+REPLY_TIMEOUT = 5.0
+# the status that other programs get
+WAITING = "waiting"
+REPLY_STATUS = {
+    Status.DONE: "success",
+    Status.REJECTED: "error",
+    Status.FAILED: "error",
+    Status.NO_ANSWER: "error",
+}
+
+
+@dataclass
+class Request:
+    """A value or command that an instrument has not answered yet."""
+
+    result: Result
+    on_result: Callable[[Result], Any] | None
+    deadline: float
 
 
 def log_exception(kind, value, traceback) -> None:
@@ -153,6 +185,14 @@ class App(QApplication):
         self.last_messages: dict[str, float] = {}
         # instruments with messages that we cannot read, to log this only once
         self._unreadable: set[str] = set()
+        # Values and commands without an answer yet, by their number. The first
+        # number is random, so that an answer for an earlier App is not for us.
+        self._numbers = itertools.count(secrets.randbits(48) + 1)
+        self._requests: dict[int, Request] = {}
+        # replies to other programs that wait for a result
+        self._waiting_replies: list[tuple[list, dict, float]] = []
+        # True while handling a value that was read from an instrument
+        self._handling_value = False
         # instruments that run in another program, by name
         self._remote_instruments = {}
         # remote instruments that never connected, so that we don't know their
@@ -330,6 +370,7 @@ class App(QApplication):
         set_parameters,
         commands,
         descriptions: dict[str, Parameter] | None = None,
+        arguments: dict[str, dict[str, Parameter]] | None = None,
     ) -> None:
         """Adds all parameter names to a data dictionary and sets default values.
 
@@ -343,6 +384,7 @@ class App(QApplication):
             "commands": list(commands),
             # not a copy, since a driver can change its limits
             "descriptions": {} if descriptions is None else descriptions,
+            "arguments": {} if arguments is None else arguments,
         }
 
         for name in [*read_parameters, *set_parameters]:
@@ -536,7 +578,12 @@ class App(QApplication):
 
         reads, sets, commands = zmq_instrument.instrument.list_parameters()
         self.register_parameters_and_commands(
-            zmq_instrument.name, reads, sets, commands, instrument.descriptions
+            zmq_instrument.name,
+            reads,
+            sets,
+            commands,
+            instrument.descriptions,
+            instrument.command_arguments,
         )
 
         # register an ignore flag for the instrument
@@ -625,6 +672,7 @@ class App(QApplication):
             logger.warning(f"Lost the connection to remote instrument '{name}'")
             self.zmq_subscribers.pop(name, None)
             self._handle_value(name, "ONLINE", False)
+            self._forget_requests(name, "lost the connection to the remote program")
             return
 
         logger.info(f"Connected to remote instrument '{name}'")
@@ -695,7 +743,7 @@ class App(QApplication):
                     self._remote_instruments[name].seen()
 
                 try:
-                    message = messages.decode(parts, Value)
+                    message = messages.decode(parts, FromInstrument)
                 except MessageError as e:
                     if name not in self._unreadable:
                         logger.error(f"Cannot read a message from '{name}': {e}")
@@ -703,7 +751,6 @@ class App(QApplication):
                     continue
                 self._unreadable.discard(name)
                 logger.debug("App got %s from '%s'", message, name)
-                parameter = message.parameter
 
                 if inst_name != name:
                     logger.error(
@@ -715,14 +762,75 @@ class App(QApplication):
                     logger.error(f"{name} not available in data model")
                     continue
 
+                if isinstance(message, Answer):
+                    self._handle_answer(message.number, message.status, message.message)
+                    continue
+
+                parameter = message.parameter
                 if parameter not in self._data[name]:
                     logger.error(f"{parameter} not available for instrument {name}")
                     continue
 
                 self._handle_value(name, parameter, message.value)
+        self._check_answers()
+
+    def _handle_answer(self, number: int, status: Status, message: str) -> None:
+        """Report the result of a value or command that was sent."""
+        request = self._requests.pop(number, None)
+        if request is None:
+            logger.debug(f"Answer {number} came too late: {status} {message}")
+            return
+        self._report(
+            replace(request.result, status=status, message=message), request.on_result
+        )
+
+    def _check_answers(self) -> None:
+        """Report requests that got no answer in time."""
+        now = time.monotonic()
+        # all have the same time limit, so they are in the order of the deadlines
+        while self._requests:
+            number = next(iter(self._requests))
+            if self._requests[number].deadline > now:
+                break
+            self._handle_answer(
+                number, Status.NO_ANSWER, f"no answer within {ANSWER_TIMEOUT:g} s"
+            )
+
+    def _forget_requests(self, instrument: str, message: str) -> None:
+        """Report all requests to an instrument that is gone as failed."""
+        for number, request in list(self._requests.items()):
+            if request.result.instrument == instrument:
+                self._handle_answer(number, Status.FAILED, message)
+
+    def _report(
+        self, result: Result, on_result: Callable[[Result], Any] | None
+    ) -> None:
+        """Pass on the result of a value or command, or log it."""
+        if on_result is not None:
+            try:
+                on_result(result)
+            except Exception:
+                logger.exception(
+                    f"Error in on_result for '{result.instrument}-{result.name}'"
+                )
+            return
+        text = f"'{result.instrument}-{result.name}': {result.status}"
+        if result.message:
+            text = f"{text}, {result.message}"
+        if result.status in (Status.REJECTED, Status.FAILED, Status.NO_ANSWER):
+            logger.error(text)
+        else:
+            logger.debug(text)
 
     def _handle_value(self, name: str, parameter: str, value: Any) -> None:
         """Store a value from an instrument: call the hooks, alarms and widgets."""
+        self._handling_value = True
+        try:
+            self._store_value(name, parameter, value)
+        finally:
+            self._handling_value = False
+
+    def _store_value(self, name: str, parameter: str, value: Any) -> None:
         if parameter == "ONLINE":
             # instruments repeat this value, only a change is news
             if value == self._online_states.get(name):
@@ -891,11 +999,15 @@ class App(QApplication):
         value: Any,
         priority: int = 1,
         skip_hooks=False,
+        on_result: Callable[[Result], Any] | None = None,
     ) -> None:
         """Send the value to the instrument thread via ZMQ.
 
         Any pre_set_hooks will be called and the value will only be
         set if none of them returns None.
+
+        This does not wait for the instrument. If the parameter can be read, it is
+        read back right after it was set, except with priority 2.
 
         Parameters
         ----------
@@ -911,8 +1023,14 @@ class App(QApplication):
         skip_hooks
            If True, don't call the available hooks (usefull when
            loading settings from a file for example)
+        on_result
+           A function that is called once with the :class:`~.base.result.Result`, for
+           example that the value was rejected. Without it, a value that was not set
+           is logged as an error.
         """
-        self._send_set_request(instrument, parameter, value, priority, skip_hooks)
+        self._send_set_request(
+            instrument, parameter, value, priority, skip_hooks, on_result
+        )
 
     def get_parameter_description(self, instrument: str, parameter: str) -> Parameter:
         """Return the type, unit, limits, and choices that the driver declares.
@@ -941,56 +1059,80 @@ class App(QApplication):
         value: Any,
         priority: int = 1,
         skip_hooks: bool = False,
-    ) -> tuple[str, str]:
-        """Run the pre_set_hooks and send the value to the instrument thread.
-
-        Returns
-        -------
-        tuple[str, str]
-            A status and a message explaining it. The status is one of
-            "success" (sent to the instrument), "skipped" (dummy mode),
-            "deferred" (a hook, e.g. a ramp, will set the value later) or
-            "error".
-        """
+        on_result: Callable[[Result], Any] | None = None,
+    ) -> None:
+        """Run the pre_set_hooks and send the value to the instrument thread."""
         logger.debug(f"app: updating value '{value}' for '{instrument}-{parameter}'")
+
+        def finish(status: Status, message: str) -> None:
+            self._report(
+                Result(instrument, parameter, value, status, message), on_result
+            )
 
         # Don't try to set parameters in dummy mode
         if self.dummy:
-            return "skipped", "App is running in dummy mode"
-
+            finish(Status.SKIPPED, "App is running in dummy mode")
+            return
+        if self.stop_threads_event.is_set():
+            finish(Status.FAILED, "App is stopping")
+            return
         if self._is_disconnected(instrument):
-            logger.error(f"'{instrument}' is offline, not setting '{parameter}'")
-            return "error", f"Instrument '{instrument}' is offline"
+            finish(Status.FAILED, f"Instrument '{instrument}' is offline")
+            return
 
         if not skip_hooks:
             if "pre_set_hooks" not in self._data[instrument][parameter]:
-                logger.error(
-                    f"'{instrument}-{parameter}' seems to be a command instead of a parameter."
-                )
-                return "error", f"'{parameter}' is not a settable parameter"
+                finish(Status.REJECTED, f"'{parameter}' is not a settable parameter")
+                return
             pre_set_hooks = self._data[instrument][parameter]["pre_set_hooks"]
-            value, hook = call_hooks_traced(pre_set_hooks, value)
+            new_value, hook = call_hooks_traced(pre_set_hooks, value)
             if hook is not None and getattr(hook, "defers_set", False):
-                return "deferred", "Value will be set by a hook, e.g. a ramp"
+                finish(Status.DEFERRED, "Value will be set by a hook, e.g. a ramp")
+                return
             if hook is not None:
-                logger.info(
-                    f"Hook blocked setting of parameter '{instrument}-{parameter}'"
-                )
                 name = list_hook_names([hook])[0]
-                return "error", f"Blocked by pre-set hook '{name}'"
+                finish(Status.REJECTED, f"Blocked by pre-set hook '{name}'")
+                return
+            value = new_value
         if value is None:
-            logger.info(f"Hook blocked setting of parameter '{instrument}-{parameter}'")
-            return "error", "No value to set"
+            finish(Status.REJECTED, "No value to set")
+            return
+
+        reads, _, _ = self.get_instrument_parameters_and_commands(instrument)
+        number = next(self._numbers)
         try:
             value = self.get_parameter_description(instrument, parameter).check(value)
-            messages.send(
-                self.zmq_publisher, instrument, Set(parameter, value, priority)
+            message = Set(
+                parameter,
+                value,
+                priority,
+                number,
+                # Not for scans and ramps, where it costs time. If a hook for a value
+                # that was read sets it again, this would go round and round.
+                read_back=priority < 2
+                and parameter in reads
+                and not self._handling_value,
             )
+            messages.send(self.zmq_publisher, instrument, message)
         except (ValueError, TypeError) as e:
-            logger.error(f"'{instrument}-{parameter}' was not set: {e}")
-            return "error", str(e)
+            finish(Status.REJECTED, str(e))
+            return
         self._data[instrument][parameter]["set_value"] = value
-        return "success", "Sent to instrument"
+        self._expect_answer(number, instrument, parameter, value, on_result)
+
+    def _expect_answer(
+        self,
+        number: int,
+        instrument: str,
+        name: str,
+        value: Any,
+        on_result: Callable[[Result], Any] | None,
+    ) -> None:
+        self._requests[number] = Request(
+            Result(instrument, name, value, Status.NO_ANSWER),
+            on_result,
+            time.monotonic() + ANSWER_TIMEOUT,
+        )
 
     @ensure_parameter_and_instrument_exists
     def update_instrument_parameter(
@@ -1015,7 +1157,12 @@ class App(QApplication):
 
     @ensure_parameter_and_instrument_exists
     def call_instrument_command(
-        self, instrument: str, command: str, priority: int = 1
+        self,
+        instrument: str,
+        command: str,
+        priority: int = 1,
+        args: Sequence = (),
+        on_result: Callable[[Result], Any] | None = None,
     ) -> None:
         """Sends a command to the instrument via ZMQ.
 
@@ -1030,37 +1177,61 @@ class App(QApplication):
            The name of the command
         priority
            The priority of the message. See: :func:`.base.zmq_helper.add_ZMQ_message_to_queue`
+        args
+           The arguments, for a command that has some
+        on_result
+           A function that is called once with the :class:`~.base.result.Result`.
+           Without it, a command that was not called is logged as an error.
         """
-        self._send_command_request(instrument, command, priority)
+        self._send_command_request(instrument, command, priority, args, on_result)
 
     def _send_command_request(
-        self, instrument: str, command: str, priority: int = 1
-    ) -> tuple[str, str]:
-        """Run the pre_call_hooks and send the command to the instrument thread.
+        self,
+        instrument: str,
+        command: str,
+        priority: int = 1,
+        args: Sequence = (),
+        on_result: Callable[[Result], Any] | None = None,
+    ) -> None:
+        """Run the pre_call_hooks and send the command to the instrument thread."""
 
-        Returns
-        -------
-        tuple[str, str]
-            A status, "success" or "error", and a message explaining it.
-        """
+        def finish(status: Status, message: str) -> None:
+            self._report(
+                Result(instrument, command, list(args), status, message), on_result
+            )
+
         if self.stop_threads_event.is_set() or self.zmq_publisher.closed:
-            return "error", "App is stopping"
+            finish(Status.FAILED, "App is stopping")
+            return
         if self._is_disconnected(instrument):
-            logger.error(f"'{instrument}' is offline, not calling '{command}'")
-            return "error", f"Instrument '{instrument}' is offline"
+            finish(Status.FAILED, f"Instrument '{instrument}' is offline")
+            return
         hook = None
         try:
             pre_call_hooks = self._data[instrument][command]["pre_call_hooks"]
             value, hook = call_hooks_traced(pre_call_hooks, command)
         except KeyError:
             value = str(command)
-
-        if value:
-            messages.send(self.zmq_publisher, instrument, Command(command, priority))
-            return "success", "Sent to instrument"
         if hook is not None:
-            return "error", f"Blocked by pre-call hook '{list_hook_names([hook])[0]}'"
-        return "error", "Command was not sent"
+            name = list_hook_names([hook])[0]
+            finish(Status.REJECTED, f"Blocked by pre-call hook '{name}'")
+            return
+        if not value:
+            finish(Status.REJECTED, "Command was not sent")
+            return
+
+        number = next(self._numbers)
+        capabilities = self._data[instrument].get("__capabilities__", {})
+        try:
+            arguments = check_arguments(
+                capabilities.get("arguments", {}).get(command, {}), args
+            )
+            message = Command(command, priority, arguments, number)
+            messages.send(self.zmq_publisher, instrument, message)
+        except (ValueError, TypeError) as e:
+            finish(Status.REJECTED, str(e))
+            return
+        self._expect_answer(number, instrument, command, arguments, on_result)
 
     @ensure_parameter_and_instrument_exists
     def get_instrument_parameter(
@@ -1129,6 +1300,12 @@ class App(QApplication):
                     )
                     return
                 else:
+                    if compares_with_text(function):
+                        logger.warning(
+                            f"The hook '{list_hook_names([function])[0]}' for '{instrument}' "
+                            f'\'{parameter}\' uses the text "True" or "False". Values are '
+                            "True and False without quotes since version 5."
+                        )
                     self._data[instrument][parameter][when].append(function)
                     return
         logger.info(
@@ -1228,8 +1405,9 @@ class App(QApplication):
             temp_dir = tempfile.gettempdir()
             ipc_address = f"ipc://{temp_dir}/hc_{pid}.sock"
 
-        # Create ZMQ REP socket for IPC
-        self.zmq_ipc = self.zmq_context.socket(zmq.REP)
+        # Create ZMQ socket for IPC. Unlike REP it can answer the next client while
+        # one still waits for the result of an instrument.
+        self.zmq_ipc = self.zmq_context.socket(zmq.ROUTER)
         self.zmq_ipc.bind(ipc_address)
 
         if self.computer == "Windows":
@@ -1296,13 +1474,14 @@ class App(QApplication):
 
         This enables remote querying and control of the App via ZMQ IPC.
         """
-        try:
-            # Non-blocking receive
-            request_json = self.zmq_ipc.recv(flags=zmq.NOBLOCK)
-            request_json = request_json.decode(errors="replace")
+        while True:
+            try:
+                *client, request_json = self.zmq_ipc.recv_multipart(flags=zmq.NOBLOCK)
+            except zmq.ZMQError:
+                break  # no message available
 
             try:
-                request = json.loads(request_json)
+                request = json.loads(request_json.decode(errors="replace"))
                 response = self._process_ipc_command(request)
             except json.JSONDecodeError as e:
                 response = {
@@ -1316,14 +1495,63 @@ class App(QApplication):
                     "message": f"Internal error: {e}",
                     "timestamp": datetime.datetime.now(datetime.UTC).isoformat(),
                 }
+            self._waiting_replies.append(
+                (client, response, time.monotonic() + REPLY_TIMEOUT)
+            )
+        self._send_replies()
 
-            # Send response
-            response_json = json.dumps(response, default=to_json)
-            self.zmq_ipc.send_string(response_json)
+    def _send_replies(self) -> None:
+        """Reply to the clients that don't have to wait for an instrument anymore."""
+        still_waiting = []
+        for client, response, deadline in self._waiting_replies:
+            waiting = self._waiting_entries(response)
+            if waiting and time.monotonic() < deadline:
+                still_waiting.append((client, response, deadline))
+                continue
+            for entry in waiting:
+                entry["status"] = "error"
+                entry["result"] = str(Status.NO_ANSWER)
+                entry["error"] = (
+                    f"no answer within {REPLY_TIMEOUT:g} s, it can still happen later"
+                )
+            try:
+                self.zmq_ipc.send_multipart(
+                    [*client, json.dumps(response, default=to_json).encode()]
+                )
+            except zmq.ZMQError as e:
+                logger.warning(f"Cannot reply to a remote request: {e}")
+        self._waiting_replies = still_waiting
 
-        except zmq.ZMQError:
-            # No message available, continue
-            pass
+    @staticmethod
+    def _waiting_entries(response: dict) -> list[dict]:
+        """The entries of a response that have no result yet."""
+        entries = response.get("data")
+        if not isinstance(entries, list):
+            return []
+        return [
+            entry
+            for entry in entries
+            if isinstance(entry, dict) and entry.get("status") == WAITING
+        ]
+
+    @staticmethod
+    def _fill_entry(entry: dict) -> Callable[[Result], None]:
+        """Create a function that puts a result into an entry of a response."""
+
+        def on_result(result: Result) -> None:
+            if entry["status"] != WAITING:
+                return  # the client already got an answer
+            entry["status"] = REPLY_STATUS.get(result.status, str(result.status))
+            entry["result"] = str(result.status)
+            if result.message:
+                key = "error" if entry["status"] == "error" else "message"
+                entry[key] = result.message
+            logger.info(
+                f"Remote request {result.instrument}.{result.name}: "
+                f"{result.value}: {result.status} {result.message}"
+            )
+
+        return on_result
 
     def _process_ipc_command(self, request: dict) -> dict:
         """Process IPC command and return response.
@@ -1519,7 +1747,8 @@ class App(QApplication):
             updates: List of dicts with instrument, parameter, and value keys
 
         Returns:
-            Response dict with status array
+            Response dict with status array. The status of an entry is "waiting"
+            until the instrument answers.
         """
         data = []
         for update in updates:
@@ -1550,25 +1779,18 @@ class App(QApplication):
                 )
                 continue
 
+            entry = {
+                "instrument": instrument,
+                "parameter": parameter,
+                "status": WAITING,
+            }
+            data.append(entry)
             try:
-                status, message = self._send_set_request(instrument, parameter, value)
-                item = {
-                    "instrument": instrument,
-                    "parameter": parameter,
-                    "status": status,
-                }
-                item["error" if status == "error" else "message"] = message
-                data.append(item)
-                logger.info(f"Remote set {instrument}.{parameter}={value}: {status}")
-            except Exception as e:
-                data.append(
-                    {
-                        "instrument": instrument,
-                        "parameter": parameter,
-                        "status": "error",
-                        "error": str(e),
-                    }
+                self._send_set_request(
+                    instrument, parameter, value, on_result=self._fill_entry(entry)
                 )
+            except Exception as e:
+                entry.update(status="error", error=str(e))
 
         return {
             "status": "success",
@@ -1581,10 +1803,12 @@ class App(QApplication):
         """Handle call_commands command.
 
         Args:
-            commands: List of dicts with instrument and command keys
+            commands: List of dicts with instrument and command keys, and args
+                for the arguments of a command that has some
 
         Returns:
-            Response dict with status array
+            Response dict with status array. The status of an entry is "waiting"
+            until the instrument answers.
         """
         data = []
         for item in commands:
@@ -1597,13 +1821,17 @@ class App(QApplication):
                 data.append({**entry, "status": "error", "error": error})
                 continue
 
+            entry["status"] = WAITING
+            data.append(entry)
             try:
-                status, message = self._send_command_request(instrument, command)
-                key = "error" if status == "error" else "message"
-                data.append({**entry, "status": status, key: message})
-                logger.info(f"Remote command {instrument}.{command}: {status}")
+                self._send_command_request(
+                    instrument,
+                    command,
+                    args=item.get("args", []),
+                    on_result=self._fill_entry(entry),
+                )
             except Exception as e:
-                data.append({**entry, "status": "error", "error": str(e)})
+                entry.update(status="error", error=str(e))
 
         return {
             "status": "success",
@@ -1663,6 +1891,7 @@ class App(QApplication):
                 "timestamp": datetime.datetime.now(datetime.UTC).isoformat(),
                 "app_name": self.app_name,
                 "data": parameters,
+                **self._describe(instrument),
             }
         except Exception as e:
             return {
@@ -1671,6 +1900,28 @@ class App(QApplication):
                 "timestamp": datetime.datetime.now(datetime.UTC).isoformat(),
                 "app_name": self.app_name,
             }
+
+    def _describe(self, instrument: str) -> dict:
+        """What can be read and set, with types, units and limits, for other programs."""
+        reads, sets, commands = self.get_instrument_parameters_and_commands(instrument)
+        arguments = self._data[instrument]["__capabilities__"].get("arguments", {})
+        return {
+            "parameters": {
+                name: {
+                    **self.get_parameter_description(instrument, name).as_dict(),
+                    "can_read": name in reads,
+                    "can_set": name in sets,
+                }
+                for name in dict.fromkeys([*reads, *sets])
+            },
+            "commands": {
+                name: {
+                    argument: description.as_dict()
+                    for argument, description in arguments.get(name, {}).items()
+                }
+                for name in commands
+            },
+        }
 
     def _handle_app_info(self) -> dict:
         """Handle app_info command.

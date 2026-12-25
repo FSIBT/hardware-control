@@ -44,15 +44,21 @@ VALUE_SCHEMA = {"type": ["string", "number", "boolean"]}
 INSTRUMENT_SCHEMA = {"type": "string", "description": "Instrument name"}
 
 
-def schema(properties: dict | None = None) -> dict:
-    """Create the input schema of a tool, where all properties are required."""
+def schema(properties: dict | None = None, optional: dict | None = None) -> dict:
+    """Create the input schema of a tool."""
     properties = properties or {}
-    return {"type": "object", "properties": properties, "required": list(properties)}
+    return {
+        "type": "object",
+        "properties": {**properties, **(optional or {})},
+        "required": list(properties),
+    }
 
 
-def list_schema(name: str, description: str, properties: dict) -> dict:
+def list_schema(
+    name: str, description: str, properties: dict, optional: dict | None = None
+) -> dict:
     """Create the input schema of a tool that takes a list of objects."""
-    items = schema(properties)
+    items = schema(properties, optional)
     return schema({name: {"type": "array", "description": description, "items": items}})
 
 
@@ -76,7 +82,10 @@ READ_TOOLS = [
     ),
     types.Tool(
         name="list_parameters",
-        description="List the parameters and commands of an instrument.",
+        description=(
+            "List the parameters and commands of an instrument, with the type, unit, "
+            "limits and choices of each parameter and the arguments of each command."
+        ),
         input_schema=schema({"instrument": INSTRUMENT_SCHEMA}),
         annotations=READ_ANNOTATIONS,
     ),
@@ -98,9 +107,10 @@ WRITE_TOOLS = [
     types.Tool(
         name="set_parameters",
         description=(
-            "Set parameters on real hardware. Each entry reports success (sent, "
-            "not confirmed, so read the value back), deferred (e.g. ramping), "
-            "skipped (dummy mode) or error."
+            "Set parameters on real hardware. Each entry reports success (the "
+            "instrument driver sent it without an error; most instruments don't "
+            "confirm a value, so read it back), deferred (e.g. ramping), replaced "
+            "(by a newer value), skipped (dummy mode) or error with the reason."
         ),
         input_schema=list_schema(
             "updates",
@@ -122,6 +132,13 @@ WRITE_TOOLS = [
             {
                 "instrument": INSTRUMENT_SCHEMA,
                 "command": {"type": "string", "description": "Command name"},
+            },
+            {
+                "args": {
+                    "type": "array",
+                    "description": "The arguments, for a command that has some",
+                    "items": VALUE_SCHEMA,
+                }
             },
         ),
         annotations=WRITE_ANNOTATIONS,

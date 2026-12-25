@@ -1,0 +1,55 @@
+"""The result of setting a parameter or calling a command."""
+
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Any
+
+
+class Status(StrEnum):
+    """What happened to a value or a command that was sent to an instrument."""
+
+    DONE = "done"
+    """The driver sent it to the instrument without an error. Most instruments don't
+    confirm a value, so read it back to be sure."""
+    REJECTED = "rejected"
+    """A hook, or a type, limit or choice of the parameter did not allow it."""
+    FAILED = "failed"
+    """There was an error in the driver, or the instrument is offline."""
+    REPLACED = "replaced"
+    """A newer value for the same parameter arrived before this one was sent."""
+    NO_ANSWER = "no answer"
+    """The instrument did not answer in time. It can still happen later."""
+    DEFERRED = "deferred"
+    """A hook sets the value later, e.g. a ramp."""
+    SKIPPED = "skipped"
+    """The App runs in dummy mode, where nothing is set."""
+
+
+@dataclass(frozen=True)
+class Result:
+    """The result of ``App.set_instrument_parameter`` or ``call_instrument_command``.
+
+    Parameters
+    ----------
+    instrument
+        The name of the instrument
+    name
+        The name of the parameter or command
+    value
+        The value that was sent, or the arguments of the command
+    status
+        What happened
+    message
+        The reason, if it is not done
+    """
+
+    instrument: str
+    name: str
+    value: Any
+    status: Status
+    message: str = ""
+
+    @property
+    def done(self) -> bool:
+        """True if the driver sent it to the instrument without an error."""
+        return self.status is Status.DONE

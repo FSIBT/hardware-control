@@ -1,7 +1,11 @@
 """Tests for the remote access interface of the App and the client."""
 
+import datetime
+import inspect
+import itertools
 import json
 import socket
+import sys
 import threading
 import time
 
@@ -12,7 +16,9 @@ from hardware_control.base.App import App
 from hardware_control.base.hooks import call_hooks, call_hooks_traced, Ramp
 from hardware_control.base.Instrument import Instrument
 from hardware_control.base.messages import Command, Set, decode
+from hardware_control.base.parameter import Parameter
 from hardware_control.base.remote_access import RemoteAccess
+from hardware_control.base.result import Result, Status
 from hardware_control.base.ZMQRemoteAdapter import ZMQSingleInstrument
 from hardware_control.cli import hc_query
 from hardware_control.remote import formatters, HardwareControlClient
@@ -36,32 +42,10 @@ class FakeApp:
 
     app_name = "fake"
     WRITE_COMMANDS = App.WRITE_COMMANDS
-    get_instrument_parameters_and_commands = App.get_instrument_parameters_and_commands
-    get_instrument_parameter = App.get_instrument_parameter
-    set_instrument_parameter = App.set_instrument_parameter
-    call_instrument_command = App.call_instrument_command
-    call_continuous_commands = App.call_continuous_commands
-    list_instrument_parameters = App.list_instrument_parameters
-    handle_request = App.handle_request
-    is_parameter = App.is_parameter
-    parameters_known = App.parameters_known
-    is_online = App.is_online
-    get_parameter_description = App.get_parameter_description
-    _is_disconnected = App._is_disconnected
-    _send_set_request = App._send_set_request
-    _send_command_request = App._send_command_request
-    _check_callable = App._check_callable
-    _handle_call_commands = App._handle_call_commands
-    _check_readable = App._check_readable
-    _check_settable = App._check_settable
-    _handle_get_parameters = App._handle_get_parameters
-    _handle_set_parameters = App._handle_set_parameters
-    _handle_list_parameters = App._handle_list_parameters
-    _handle_list_instruments = App._handle_list_instruments
-    _handle_app_info = App._handle_app_info
-    _handle_access_info = App._handle_access_info
-    _check_access = App._check_access
-    _process_ipc_command = App._process_ipc_command
+
+    def __getattr__(self, name):
+        method = inspect.getattr_static(App, name)
+        return method.__get__(self, type(self))
 
     def __init__(self, dummy=False, directory=None):
         self.dummy = dummy
@@ -70,6 +54,10 @@ class FakeApp:
         self.stop_threads_event = threading.Event()
         self.continuous_commands = set()
         self._unknown_parameters = {}
+        self._numbers = itertools.count(1)
+        self._requests = {}
+        self._waiting_replies = []
+        self._handling_value = False
         self._remote_instruments = {}
         self._online_states = {"PSU": True}
         self._data = {"PSU": self._instrument()}
@@ -98,15 +86,22 @@ class FakeApp:
             "IGNORE": False,
         }
 
-    def set_one(self, parameter="V_SET", value="1", instrument="PSU"):
+    def answer(self, status=Status.DONE, message=""):
+        """Answer everything that was sent, like the instruments would."""
+        for number in list(self._requests):
+            self._handle_answer(number, status, message)
+
+    def set_one(self, parameter="V_SET", value="1", instrument="PSU", **answer):
         update = {"instrument": instrument, "parameter": parameter, "value": value}
-        return self._handle_set_parameters([update])["data"][0]
+        result = self._handle_set_parameters([update])["data"][0]
+        self.answer(**answer)
+        return result
 
 
 def test_set_success():
     app = FakeApp()
     assert app.set_one()["status"] == "success"
-    assert app.zmq_publisher.messages == [("PSU", Set("V_SET", "1"))]
+    assert app.zmq_publisher.messages == [("PSU", Set("V_SET", "1", 1, 1, True))]
     assert app._data["PSU"]["V_SET"]["set_value"] == "1"
 
 
@@ -129,6 +124,126 @@ def test_set_rejected_without_sending(kwargs, reason):
     assert result["status"] == "error"
     assert reason in result["error"]
     assert app.zmq_publisher.messages == []
+
+
+@pytest.mark.parametrize(
+    "status, expected",
+    [
+        (Status.REJECTED, "error"),
+        (Status.FAILED, "error"),
+        (Status.NO_ANSWER, "error"),
+        (Status.REPLACED, "replaced"),
+    ],
+)
+def test_result_of_the_instrument_is_the_reply(status, expected):
+    app = FakeApp()
+    result = app.set_one(status=status, message="the reason")
+    assert (result["status"], result["result"]) == (expected, status)
+    assert result["error" if expected == "error" else "message"] == "the reason"
+
+
+def test_on_result():
+    results = []
+
+    def set_value(value, parameter="V_SET"):
+        app.set_instrument_parameter(
+            "PSU", parameter, value, skip_hooks=False, on_result=results.append
+        )
+
+    app = FakeApp()
+    set_value(1)
+    assert results == []
+    app.answer()
+    assert results == [Result("PSU", "V_SET", 1, Status.DONE)]
+    assert results[0].done
+    app._data["PSU"]["V_SET"]["pre_set_hooks"].append(lambda value: None)
+    set_value(2)
+    assert results[-1].status is Status.REJECTED and not results[-1].done
+    assert app._requests == {}
+    # also for a command, and an error in the function is only logged
+    app.call_instrument_command("PSU", "ON", on_result=lambda result: 1 / 0)
+    app.answer()
+    app.stop_threads_event.set()
+    set_value(3)
+    assert results[-1].message == "App is stopping"
+
+
+def test_a_value_that_was_not_set_is_logged(caplog):
+    app = FakeApp()
+    for status in Status:
+        caplog.clear()
+        app.set_instrument_parameter("PSU", "V_SET", 1)
+        app.answer(status, "some reason")
+        bad = status in (Status.REJECTED, Status.FAILED, Status.NO_ANSWER)
+        assert ("some reason" in caplog.text) is bad
+
+
+def test_no_answer_in_time(monkeypatch):
+    app = FakeApp()
+    results = []
+    app.set_instrument_parameter("PSU", "V_SET", 1, on_result=results.append)
+    app._check_answers()
+    assert results == []
+    monkeypatch.setitem(App._check_answers.__globals__, "ANSWER_TIMEOUT", 0)
+    app.set_instrument_parameter("PSU", "V_SET", 2, on_result=results.append)
+    number = max(app._requests)
+    next(iter(app._requests.values())).deadline = 0
+    app._check_answers()
+    assert [r.status for r in results] == [Status.NO_ANSWER] * 2
+    app._handle_answer(number, Status.DONE, "")  # too late
+    assert len(results) == 2
+
+
+def test_only_the_lost_instrument_fails():
+    app = FakeApp()
+    app._data["PSU2"] = app._instrument()
+    results = []
+    for name in ("PSU", "PSU2"):
+        app.set_instrument_parameter(name, "V_SET", 1, on_result=results.append)
+    app._forget_requests("PSU", "it is gone")
+    assert results == [Result("PSU", "V_SET", 1, Status.FAILED, "it is gone")]
+    assert len(app._requests) == 1
+
+
+@pytest.mark.parametrize("priority, expected", [(0, True), (1, True), (2, False)])
+def test_read_back_after_a_set(priority, expected):
+    app = FakeApp()
+    app.set_instrument_parameter("PSU", "V_SET", 1, priority)
+    assert app.zmq_publisher.messages[-1][1].read_back is expected
+
+
+def test_no_read_back_for_a_set_in_a_read_hook():
+    """It would be read and set again and again."""
+    app = FakeApp()
+    app._data["PSU"]["V_READ"]["post_read_hooks"].append(
+        lambda value: app.set_instrument_parameter("PSU", "V_SET", value)
+    )
+    app._handle_value("PSU", "V_READ", 1)
+    assert not app.zmq_publisher.messages[-1][1].read_back
+    app.set_instrument_parameter("PSU", "V_SET", 1)
+    assert app.zmq_publisher.messages[-1][1].read_back
+
+
+def test_command_with_arguments():
+    app = FakeApp()
+    move = {"distance": Parameter(float, "mm", 0, 10), "fast": Parameter(bool)}
+    app._data["PSU"]["__capabilities__"]["arguments"] = {"ON": move}
+
+    def call(*args):
+        entry = {"instrument": "PSU", "command": "ON", "args": args}
+        result = app._handle_call_commands([entry])["data"][0]
+        app.answer()
+        return result
+
+    assert call("2.5", "on")["status"] == "success"
+    assert app.zmq_publisher.messages[-1][1].arguments == [2.5, True]
+    assert "distance: 11 is above the maximum" in call(11, True)["error"]
+    assert "needs 2 arguments (distance, fast), got 1" in call(1)["error"]
+    assert len(app.zmq_publisher.messages) == 1
+    described = app._handle_list_parameters("PSU")
+    assert described["commands"]["ON"]["distance"]["unit"] == "mm"
+    assert described["parameters"]["V_READ"]["can_set"] is False
+    json.dumps(described)
 
 
 def test_set_offline_instrument():
@@ -179,6 +294,7 @@ def test_set_continues_after_error():
         {"instrument": "PSU", "parameter": "V_SET", "value": "2"},
     ]
     data = app._handle_set_parameters(updates)["data"]
+    app.answer()
     assert [d["status"] for d in data] == ["error", "success"]
 
 
@@ -188,7 +304,7 @@ def test_public_set_is_unchanged():
     assert app.set_instrument_parameter("PSU", "V_SET", "1") is None
     # text can contain spaces
     assert app.set_instrument_parameter("PSU", "V_SET", "1 2") is None
-    assert app.zmq_publisher.messages[-1] == ("PSU", Set("V_SET", "1 2"))
+    assert app.zmq_publisher.messages[-1] == ("PSU", Set("V_SET", "1 2", 1, 2, True))
 
 
 def test_hooks_only_run_once():
@@ -239,7 +355,7 @@ def test_continuous_commands_skip_only_offline_instruments():
     app._online_states = {"PSU": False, "PSU2": True}
     app.continuous_commands = {("PSU", "ON", True), ("PSU2", "ON", True)}
     app.call_continuous_commands()
-    assert app.zmq_publisher.messages == [("PSU2", Command("ON", 0))]
+    assert app.zmq_publisher.messages == [("PSU2", Command("ON", 0, [], 1))]
 
 
 def free_port():
@@ -286,6 +402,59 @@ def test_handle_request_always_replies(rep_socket, tmp_path):
 
     client.close()
     context.term()
+
+
+def test_waiting_client_does_not_block_others(tmp_path):
+    app = FakeApp(directory=tmp_path)
+    app.remote_access.configure("full")
+    with zmq.Context() as context:
+        context.linger = 0
+        app.zmq_ipc = context.socket(zmq.ROUTER)
+        address = (
+            f"tcp://127.0.0.1:{app.zmq_ipc.bind_to_random_port('tcp://127.0.0.1')}"
+        )
+        clients = [HardwareControlClient(address, pid=1) for _ in range(3)]
+        replies = [None] * 3
+        update = {"instrument": "PSU", "parameter": "V_SET", "value": 1}
+        requests = [
+            lambda: clients[0].set_parameters([update]),
+            lambda: clients[1].list_instruments(),
+            lambda: clients[2].call_commands([{"instrument": "PSU", "command": "ON"}]),
+        ]
+
+        def request(i):
+            clients[i].is_alive = lambda: True
+            replies[i] = requests[i]()
+
+        def handle_until(condition):
+            end = time.monotonic() + 5
+            while time.monotonic() < end and not condition():
+                app.handle_ipc_request()
+                time.sleep(0.01)
+            assert condition()
+
+        threads = [threading.Thread(target=request, args=(i,)) for i in range(3)]
+        for thread in threads:
+            thread.start()
+        handle_until(lambda: replies[1] and len(app._requests) == 2)
+        assert replies[0] is None and replies[2] is None
+        app._handle_answer(
+            next(n for n, r in app._requests.items() if r.result.name == "V_SET"),
+            Status.REJECTED,
+            "too high",
+        )
+        handle_until(lambda: replies[0])
+        assert replies[0]["data"][0]["error"] == "too high"
+        # no answer in time
+        client, response, _ = app._waiting_replies[0]
+        app._waiting_replies = [(client, response, 0)]
+        handle_until(lambda: replies[2])
+        assert "no answer" in replies[2]["data"][0]["error"]
+        app.answer()
+        for thread, client in zip(threads, clients, strict=True):
+            thread.join()
+            client.close()
+        app.zmq_ipc.close()
 
 
 def test_client_recovers_after_timeout(rep_socket):
@@ -390,3 +559,58 @@ def test_query_config_exit_code(
     filename.write_text(json.dumps({"command": command}))
     args = {"<file>": filename, "--app": None, "--pid": None, "--format": "json"}
     assert hc_query.cmd_config(args) == expected
+
+
+@pytest.mark.parametrize(
+    "arguments, code, expected",
+    [
+        ("get PSU.V_READ", 0, "3.5"),
+        ("set PSU.V_SET=2", 0, "success"),
+        ("set PSU.V_SET=20", 1, "above the maximum of 10"),
+        ("call PSU.ON", 0, "success"),
+        ("call PSU.MOVE -- -2.5", 0, "success"),
+        ("call PSU.MOVE --format=json 9", 0, "done"),
+        ("call PSU.MOVE", 1, "needs 1 arguments"),
+        ("call PSU", 1, "Expected INSTRUMENT.PARAMETER"),
+        ("parameters PSU", 0, "MOVE(distance)"),
+        ("parameters PSU --format csv", 0, "V_SET,read/set,float,V,,10,"),
+        ("parameters PSU --format json", 0, "can_read"),
+        ("parameters NOPE", 1, "Unknown instrument"),
+        ("info --format json", 0, "fake"),
+    ],
+)
+def test_hc_query(monkeypatch, capsys, tmp_path, arguments, code, expected):
+    app = FakeApp(directory=tmp_path)
+    app.birth_time = datetime.datetime.now(datetime.UTC)
+    app.list_instruments = lambda: ["PSU"]
+    app.remote_access.configure("full")
+    capabilities = app._data["PSU"]["__capabilities__"]
+    capabilities["commands"].append("MOVE")
+    capabilities["descriptions"] = {"V_SET": Parameter(float, "V", maximum=10)}
+    capabilities["arguments"] = {"MOVE": {"distance": Parameter(float, "mm")}}
+    app._data["PSU"]["MOVE"] = {"pre_call_hooks": [], "widgets": []}
+    app._data["PSU"]["V_READ"]["read_value"] = 3.5
+
+    class Client(HardwareControlClient):
+        def __init__(self, **kwargs):
+            pass
+
+        def _send_request(self, request, extra_timeout=0):
+            response = app._process_ipc_command(request)
+            app.answer()
+            return response
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(hc_query, "HardwareControlClient", Client)
+    info = {"ipc_address": "", "pid": 1, "app_name": "test"}
+    monkeypatch.setattr(hc_query, "discover_app", lambda *a: info)
+    monkeypatch.setattr(sys, "argv", ["hc-query", *arguments.split()])
+    monkeypatch.setenv("COLUMNS", "200")
+    assert hc_query.main() == code
+    output = capsys.readouterr()
+    assert expected in output.out + output.err
+    if "MOVE" in arguments and code == 0:
+        value = float(arguments.split()[-1])
+        assert app.zmq_publisher.messages[-1][1].arguments == [value]
