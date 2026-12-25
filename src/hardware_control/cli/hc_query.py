@@ -48,6 +48,7 @@ from docopt import docopt
 
 from ..remote import HardwareControlClient, discover_app, list_running_apps
 from ..remote.formatters import (
+    describe_arrays,
     format_compact,
     format_csv,
     format_json,
@@ -120,7 +121,8 @@ def format_output(data: dict, format_type: str) -> str:
             f"Valid formats: {', '.join(formatters.keys())}"
         )
 
-    return formatter(data)
+    # JSON is for other programs, which can use all the values
+    return formatter(data if format_type == "json" else describe_arrays(data))
 
 
 def cmd_list(args: dict) -> int:

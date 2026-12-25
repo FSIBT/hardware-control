@@ -160,6 +160,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `App.call_instrument_command(instrument, command, args=(...))`
 - `Instrument.report_problem()` for drivers that notice that something did not work
 - `hc-query call` and `hc-query parameters`, and `call_commands` in its config files
+- `hc-query` and `hc-mcp` describe large arrays by type and shape. `hc-query --format json`
+  returns all values
+- `skills/hardware-control/SKILL.md` teaches AI coding assistants how to write programs and
+  drivers with hardware-control
 - A warning for hooks that compare a value with the text "True" or "False"
 - `App.get_parameter_description()` returns the type, unit, limits, and choices
   of a parameter

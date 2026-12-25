@@ -39,6 +39,7 @@ except ImportError:
     sys.exit(1)
 
 from ..remote import HardwareControlClient, discover_app
+from ..remote.formatters import describe_arrays
 
 VALUE_SCHEMA = {"type": ["string", "number", "boolean"]}
 INSTRUMENT_SCHEMA = {"type": "string", "description": "Instrument name"}
@@ -203,6 +204,7 @@ def create_server(client: HardwareControlClient) -> Server:
             response = await in_thread(
                 call_client, client, params.name, params.arguments or {}
             )
+            response = describe_arrays(response)
         except RuntimeError as e:
             response = {"status": "error", "message": str(e)}
 

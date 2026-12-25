@@ -3,9 +3,43 @@
 import csv
 import io
 import json
+from typing import Any
 
 from rich.console import Console
 from rich.table import Table
+
+
+# longer lists of values are described and not printed
+MAX_VALUES = 100
+
+
+def describe_array(value: Any) -> Any:
+    """Return e.g. "array of float, shape 480 x 640" for a large array.
+
+    Everything else is returned as it is.
+    """
+    shape, size, item = [], 1, value
+    while isinstance(item, list) and item:
+        shape.append(len(item))
+        size *= len(item)
+        item = item[0]
+    if size <= MAX_VALUES:
+        return value
+    return f"array of {type(item).__name__}, shape {' x '.join(map(str, shape))}"
+
+
+def describe_arrays(data: dict) -> dict:
+    """Return a response in which large arrays are only described."""
+    entries = data.get("data")
+    if not isinstance(entries, list):
+        return data
+    entries = [
+        {**item, "value": describe_array(item["value"])}
+        if isinstance(item, dict) and "value" in item
+        else item
+        for item in entries
+    ]
+    return {**data, "data": entries}
 
 
 def _all_keys(items: list[dict]) -> list[str]:

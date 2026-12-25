@@ -33,6 +33,12 @@ Or use pip:
 
     pip install hardware-control
 
+## Write programs with an AI assistant
+
+[`SKILL.md`](https://github.com/FSIBT/hardware-control/blob/main/skills/hardware-control/SKILL.md)
+teaches coding agents how to use this package, see the
+[documentation](https://hardware-control.readthedocs.io/en/latest/ai_assistants.html).
+
 ## Examples
 
 All examples run without hardware, since `--dummy` simulates the instruments:

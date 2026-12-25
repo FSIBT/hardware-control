@@ -201,6 +201,9 @@ Use the ``--format`` option to control output formatting:
    # Compact (single line: INSTRUMENT.PARAMETER=VALUE)
    hc-query get PSU1.VOLTAGE --format compact
 
+An array with more than 100 values, e.g. a trace or a picture, is only described: ``array of
+float, shape 480 x 640``. Use ``--format json`` to get all values.
+
 Config Files
 ^^^^^^^^^^^^
 

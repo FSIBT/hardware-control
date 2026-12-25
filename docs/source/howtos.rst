@@ -6,6 +6,7 @@ How To
    :caption: Build your program
 
    which_one.md
+   ai_assistants.md
    widget_gallery.md
    virtual_instruments.md
    plots_and_alarms.md

@@ -61,3 +61,4 @@ file in a spreadsheet, and HDF5 or Parquet if your other programs need it. See
 | look at your experiments in a browser | the [web monitor](web_monitor.rst) |
 | read or set a value from a script or the command line | [`hc-query`](remote_access.rst) |
 | let an AI assistant read or set values | [`hc-mcp`](remote_access.rst) |
+| let an AI assistant write your program | [the skill](ai_assistants.md) |

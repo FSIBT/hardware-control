@@ -116,6 +116,14 @@ def test_read_returns_json(app):
     assert json.loads(result.content[0].text)["data"][0]["value"] == "3"
 
 
+def test_large_arrays_are_described(app):
+    app.remote_access.configure("read-only")
+    app._data["PSU"]["V_READ"]["read_value"] = [0.5] * 1000
+    result = call(app, "get_parameters", GET)
+    for data in (result.structured_content, json.loads(result.content[0].text)):
+        assert data["data"][0]["value"] == "array of float, shape 1000"
+
+
 def test_full_control(app):
     app.remote_access.configure("full")
     assert not call(app, "set_parameters", SET).is_error

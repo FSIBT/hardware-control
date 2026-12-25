@@ -405,6 +405,21 @@ def test_formatters_show_errors_of_later_entries():
         assert "bad" in getattr(formatters, name)(data)
 
 
+def test_large_arrays_are_described(capsys):
+    trace = [[0.5] * 640] * 480
+    entries = [
+        {"instrument": "A", "parameter": "TRACE", "value": trace},
+        {"instrument": "A", "parameter": "SMALL", "value": [1, 2]},
+    ]
+    data = {"status": "success", "data": entries}
+    for name in ("markdown", "csv", "sheets", "compact"):
+        text = hc_query.format_output(data, name)
+        assert "array of float, shape 480 x 640" in text
+        assert "[1, 2]" in text
+    # for other programs
+    assert json.loads(hc_query.format_output(data, "json")) == data
+
+
 @pytest.mark.parametrize(
     "command, response, expected",
     [
