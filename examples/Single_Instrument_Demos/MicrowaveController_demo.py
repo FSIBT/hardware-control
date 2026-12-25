@@ -45,7 +45,7 @@ class Demo(hc.HCMainWindow):
 
         # Create a FlowController GUI control that connects to the instrument backend
         self.instr_ctrl = hc.gui.MicrowaveController(
-            self.app, "MW", "Mirowave Controller"
+            self.app, "MW", "Microwave Controller"
         )
 
         # Create an interactive ipython console

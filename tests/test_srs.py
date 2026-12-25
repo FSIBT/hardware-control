@@ -65,3 +65,33 @@ def test_cis200_only_reads_what_has_a_query():
     assert instrument.read_commands["INITIAL_MASS"] == "MI?"
     assert "ANALOG_SCANS" not in instrument.read_commands
     assert "ANALOG_SCANS" in instrument.set_commands
+
+
+def test_cis200_configures_the_serial_port_at_each_connection(monkeypatch):
+    """Without this, an instrument that is switched on later stays offline."""
+    instrument = SRS_CIS200("rga", "None")
+    instrument.startup_delay = instrument.delay = 0
+    instrument.connection_type = Instrument.VISA
+    devices = []
+
+    def connect(self):
+        self.device = FakeVisa({})
+        devices.append(self.device)
+        return len(devices) > 1  # switched off at the first attempt
+
+    monkeypatch.setattr(SRS_CIS200, "establish_connection", connect)
+    assert instrument.try_connect() is False
+    assert instrument.try_connect() is True
+    assert devices[1].baud_rate == 28800
+    instrument._online = False
+    assert instrument.try_connect() is True
+    assert devices[2].baud_rate == 28800
+
+
+def test_simulated_cis200_does_not_open_a_port(monkeypatch):
+    opened = []
+    monkeypatch.setattr(
+        SRS_CIS200, "establish_connection", lambda self: opened.append(self)
+    )
+    SRS_CIS200("rga", "ASRL1::INSTR")
+    assert not opened

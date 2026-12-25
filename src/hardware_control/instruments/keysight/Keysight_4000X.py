@@ -9,6 +9,7 @@ import logging
 import numpy as np
 
 from ...base import Instrument
+from ..utility import simulated_waveform
 from ...base.hooks import (
     format_float,
     format_int,
@@ -44,7 +45,7 @@ class Keysight_4000X(Instrument):
         * CH<X>_OFFSET (*float*)
             * The voltage offset for channel 'X'.
         * CH<X>_IMPEDANCE (*50*, *1e6*)
-            * The imedance for channnel 'X'.
+            * The impedance for channel 'X'.
         * CH<X>_LABEL (*str*)
             * Label for channel 'X'.
         * CH<X>_PROBE_ATTEN (*float*)
@@ -243,7 +244,7 @@ class Keysight_4000X(Instrument):
             self.add_parameter(
                 f"CH{channel}_WAVEFORM",
                 read_command=partial(self._read_waveform, channel),
-                dummy_return=self._read_waveform_dummy,
+                dummy_return=partial(simulated_waveform, channel),
                 type=np.ndarray,
                 copy=False,
             )
@@ -347,7 +348,3 @@ class Keysight_4000X(Instrument):
             return np.empty((2, 0))
 
         return np.array([t, fmt])
-
-    def _read_waveform_dummy(self):
-        """Return random values between 0 and 10, in the same form as a real waveform."""
-        return np.array([np.arange(1.0, 11.0), np.random.uniform(0.0, 10.0, 10)])

@@ -5,7 +5,7 @@ Based on hooks.py example. The sound files are in the public domain taken from h
 
 
 Usage:
-  hooks.py [--dummy] [--debug] [--console] [--info]
+  alarm.py [--dummy] [--debug] [--console] [--info]
 
 Options:
   --dummy    use dummy connection for instruments that return semi-random data
@@ -17,6 +17,7 @@ Options:
 
 import logging
 import sys
+from pathlib import Path
 
 from docopt import docopt
 
@@ -71,13 +72,28 @@ class Demo(hc.HCMainWindow):
         # pre-defined hooks available in hc.hooks
 
         # now we define 2 alarms that will play a sound
+        sounds = Path(__file__).parent
         self.app.alarm_manager.add_alarm(
             hc.Alarm(
-                "alicat1", "RATE", "rate alias 1", ">", 800, 0, action="alarm_clock.wav"
+                "alicat1",
+                "RATE",
+                "rate alarm 1",
+                ">",
+                800,
+                0,
+                action=sounds / "alarm_clock.wav",
             )
         )
         self.app.alarm_manager.add_alarm(
-            hc.Alarm("alicat2", "RATE", "rate alarm 2", ">", 8, 0, action="siren.wav")
+            hc.Alarm(
+                "alicat2",
+                "RATE",
+                "rate alarm 2",
+                ">",
+                8,
+                0,
+                action=sounds / "siren.wav",
+            )
         )
 
         # create QT elements to show both GUIs in the main window

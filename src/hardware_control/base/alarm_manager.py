@@ -1,10 +1,11 @@
+"""Keeps the list of all alarms, checks them, and plays their sounds."""
+
 from typing import Any
 import logging
 
 from pathlib import Path
 
 from PyQt6.QtCore import QObject, pyqtSignal, QUrl
-from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 
 from .alarm import Alarm
 
@@ -12,12 +13,19 @@ logger = logging.getLogger(__name__)
 
 
 class AlarmManager(QObject):
-    """Handle alarms.
+    """The alarms of an App, available as ``app.alarm_manager``.
 
-    Keep a list of different alarms and call actions if the alarm triggers.
+    It checks every new value, and calls the action of an alarm that goes off: a sound
+    file is played until the alarm is cleared, and a function is called with the alarm::
 
-    Currently only playing sound is implemented, although other actions
-    should be easy to add.
+        app.alarm_manager.add_alarm(
+            hc.Alarm("gauge", "PRESSURE", "vacuum", ">", 1e-5, action="siren.wav")
+        )
+
+    A cleared alarm goes off again if its condition is still met. See
+    :class:`~hardware_control.gui.widgets.alarm_widgets.AlarmPanel` for a table with all
+    alarms, and :class:`~hardware_control.gui.widgets.status_bar.AlarmButton` for a small
+    button in the status bar.
     """
 
     alarm_triggered = pyqtSignal(Alarm)
@@ -151,12 +159,11 @@ class AlarmManager(QObject):
     def _trigger(self, alarm: Alarm) -> None:
         """Call the action on the alarm.
 
-        If the action is a string, we assume it's a sounds file and will
-        try to play it.
+        If the action is a text or a path, it is a sound file that is played.
         """
         if not alarm.no_data:
             logger.warning(f"Alarm '{self.get_name(alarm)}': {alarm.condition}")
-        if isinstance(alarm.action, str):
+        if isinstance(alarm.action, str | Path):
             file = Path(alarm.action)
             if file.exists():
                 self.play_sound(alarm, file)
@@ -175,11 +182,14 @@ class AlarmManager(QObject):
         self.alarm_triggered.emit(alarm)
 
     def play_sound(self, alarm: Alarm, filename: Path) -> None:
-        """Play a sound.
-
-        We probably should add more error checking here, e.g., if this
-        actually is a sound file.
-        """
+        """Play a sound file until the alarm is cleared."""
+        # Imported here, since it needs an audio library of the system that small
+        # computers may not have. Everything except the sound works without it.
+        try:
+            from PyQt6.QtMultimedia import QAudioOutput, QMediaPlayer
+        except ImportError as e:
+            logger.error(f"Cannot play the sound of an alarm: {e}")
+            return
         player = QMediaPlayer(self)
         audio = QAudioOutput(self)
         player.setAudioOutput(audio)

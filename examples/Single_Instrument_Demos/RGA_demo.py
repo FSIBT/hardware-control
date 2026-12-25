@@ -1,4 +1,4 @@
-"""Temperature Monitor demo
+"""Residual gas analyzer demo
 
 Usage:
   RGA_demo.py [--conn_addr=CONN_ADD] [--dummy] [--debug] [--console] [--info]
@@ -16,7 +16,7 @@ Options:
 import logging
 import sys
 
-from PyQt6.QtWidgets import QMainWindow, QWidget, QGridLayout
+from PyQt6.QtWidgets import QWidget, QGridLayout
 from docopt import docopt
 
 import hardware_control as hc
@@ -45,25 +45,10 @@ class RGA_CIS(hc.HCMainWindow):
         # Create an RGA GUI control that connects to the instrument backend
         self.rga_wdgt = hc.gui.RGA(self.app, "CIS200")
 
-        # # Create data_sets
-        # for ch in ["A", "B", "C1", "D1"]:
-        #     self.app.set_name("lakeshore", f"CH{ch}_READ_TEMP", f"Temp {ch}")
-        # self.app.data_sets["Temps"] = hc.Dataset("Temps", self.app)
-        # for ch in ["A", "B", "C1", "D1"]:
-        #     self.app.data_sets["Temps"].track_instrument(
-        #         self.temp_wdgt.instrument, f"CH{ch}_READ_TEMP"
-        #     )
-        # self.app.data_sets["Temps"].start_updates(3)
-        # self.app.data_sets["Temps"].start_autosave()
-
         # Add control to the main Widget
         self.grid = QGridLayout()
         self.grid.addWidget(self.rga_wdgt, 1, 0)
         self.main_widget.setLayout(self.grid)
-
-        # self.plot_wdgt = hc.gui.PlotTool(self.app, "Temperature Plot")
-        # self.plot_wdgt.set_dataset("Temps")  # Could add
-        # self.grid.addWidget(self.plot_wdgt, 0, 0)
 
         self.setCentralWidget(self.main_widget)
         self.show()

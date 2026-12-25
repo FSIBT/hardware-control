@@ -14,6 +14,7 @@ import numpy as np
 
 from ...base.hooks import format_bool, format_float, max_len_converter, substring_hook
 from ...base import Instrument
+from ..utility import simulated_waveform
 
 logger = logging.getLogger(__name__)
 
@@ -250,7 +251,7 @@ class Rigol_DS1000Z(Instrument):
             self.add_parameter(
                 f"CH{ch}_WAVEFORM",
                 read_command=partial(self._read_waveform, ch),
-                dummy_return=self._read_waveform_dummy,
+                dummy_return=partial(simulated_waveform, channel),
                 type=np.ndarray,
                 copy=False,
             )
@@ -283,7 +284,3 @@ class Rigol_DS1000Z(Instrument):
         t = xorigin + np.linspace(0, xincr * (len(volts) - 1), len(volts))
 
         return np.array([t, volts])
-
-    def _read_waveform_dummy(self):
-        """Return random values between 0 and 10, in the same form as a real waveform."""
-        return np.array([np.arange(1.0, 11.0), np.random.uniform(0.0, 10.0, 10)])

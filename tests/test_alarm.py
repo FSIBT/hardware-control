@@ -1,5 +1,8 @@
 """Tests for alarms that trigger since there is no data."""
 
+from pathlib import Path
+import sys
+
 import pytest
 
 from hardware_control.base import alarm as alarm_module
@@ -204,3 +207,25 @@ def test_unknown_parameter_is_logged(manager, caplog):
     assert caplog.text == ""
     manager.add_alarm(Alarm("psu", "V", threshold=1, compare_to="V_SETT"))
     assert "'V_SETT', which 'psu' does not have" in caplog.text
+
+
+@pytest.mark.parametrize("kind", [str, Path])
+def test_sound_file(manager, monkeypatch, tmp_path, kind):
+    file = tmp_path / "siren.wav"
+    file.touch()
+    played = []
+    monkeypatch.setattr(manager, "play_sound", lambda alarm, name: played.append(name))
+    manager.add_alarm(Alarm("psu", "V", threshold=1, action=kind(file)))
+    manager.process_update("psu", "V", 11)
+    assert played == [file]
+
+
+def test_sound_without_audio_library(manager, monkeypatch, tmp_path, caplog):
+    monkeypatch.setitem(sys.modules, "PyQt6.QtMultimedia", None)
+    file = tmp_path / "siren.wav"
+    file.touch()
+    alarm = Alarm("psu", "V", threshold=1, action=file)
+    manager.add_alarm(alarm)
+    manager.process_update("psu", "V", 11)
+    assert alarm.latched
+    assert "Cannot play the sound of an alarm" in caplog.text

@@ -56,7 +56,7 @@ class Demo(hc.HCMainWindow):
         self.iomodule = hc.gui.IOModule(
             self.app,
             "NI-9000",
-            Path.cwd() / "settings_files" / "nidaq_grid_conf.json",
+            Path(__file__).parent / "settings_files" / "nidaq_grid_conf.json",
             num_columns=2,
         )
 

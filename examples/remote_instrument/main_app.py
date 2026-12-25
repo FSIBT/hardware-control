@@ -30,8 +30,8 @@ hc.setup_logging_docopt(logger, commands)
 
 
 class Demo(hc.HCMainWindow):
-    def __init__(self, app, dummy):
-        super().__init__(app=app, dummy=dummy)
+    def __init__(self, dummy):
+        super().__init__(dummy=dummy)
 
         self.setWindowTitle("Remote Demo")
 

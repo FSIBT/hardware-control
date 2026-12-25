@@ -46,17 +46,6 @@ class SRS_CIS200(Instrument):
         self.delay = 2  # the RGA needs a long delay when setting values
         self.command_delay = 0.1
 
-        self.try_connect()
-        self.config_serial(baud_rate=28800, stop_bits=20, data_bits=8, parity=0)
-
-        # a bit of hack, this seems to work, but there seems to be some issue with already buffered data or something like this
-        # Without it, the first query always got a timedout exception. For some reason adding the \r helps here, although we do
-        # get a warning that the \r is already added by the driver.
-        for i in range(3):
-            try:
-                self.device.query("ID?\r")
-            except Exception:
-                pass
         # self.check_connection_commands = ["ID?", "IN0"]
 
         self.add_command("CALIBRATION_ALL", "CA")
@@ -180,3 +169,14 @@ class SRS_CIS200(Instrument):
             type=float,
             unit="amu",
         )  # followed by the mass of the measurement
+
+    def on_connect(self):
+        self.config_serial(baud_rate=28800, stop_bits=20, data_bits=8, parity=0)
+
+        # The first queries always time out, probably because of old data in a buffer.
+        # The additional \r helps, although pyvisa warns that it is sent twice.
+        for _ in range(3):
+            try:
+                self.device.query("ID?\r")
+            except Exception:
+                pass

@@ -170,10 +170,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - All drivers have types, units, and, where known, limits and choices for their
   parameters. Upper and lower case do not matter for choices
 - Simulated values for the drivers that had none
+- Documentation: a searchable table of all instruments, tables with the parameters and
+  commands of each driver, and pictures of all controls and widgets
 - Examples `first_program.py` and `small_lab.py`, a complete program with simulated
   instruments
 
 ### Changed
+- With `--dummy`, the oscilloscopes show a damped oscillation instead of random values
 - With `--dummy`, a value that was set is read back from then on, unless the driver has
   a function for it. The simulated temperatures of Lake Shore change slowly
 - The indicators for remote access and the web monitor have a colored dot, and the one
@@ -228,6 +231,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that is used to set them
 - SRS DG535: the trigger mode "Internal" of the control was not accepted
 - Vortran Stradus: `RATED_POWER` could not be read
+- SRS CIS200: an RGA that was switched on or plugged in after the start of the program
+  stayed offline (not tested with the instrument)
+- An alarm with a `Path` as the action was ignored. It now plays the sound
+- The package can be used without an audio library. Only alarms with a sound need it
+- Controls that are made larger keep their rows together at the top
+- The example `remote_instrument` failed at the start, and `alarm.py` and
+  `IOModule_demo.py` only found their files when started from their own folder
 
 ## [4.2.0] 2026-12-25
 

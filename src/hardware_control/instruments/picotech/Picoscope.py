@@ -13,6 +13,7 @@ import logging
 import numpy as np
 
 from ...base import Instrument
+from ..utility import simulated_waveform
 
 logger = logging.getLogger(__name__)
 
@@ -63,8 +64,6 @@ class Picoscope(Instrument):
             * The voltage per division for channel 'X'.
         * CH<X>_OFFSET (*float*)
             * The voltage offset for channel 'X'.
-        * CH<X>_ACTIVE
-            * On/off status of channel 'X'.
         * CH<X>_PROBE_ATTEN (*float*)
             * Probe attenuation for channel 'X'. For example, providing the value '10' would indicate a 10x or 10:1 probe.
         * CH<X>_COUPLING (*AC*, *DC*)
@@ -198,7 +197,7 @@ class Picoscope(Instrument):
                 f"CH{channel}_WAVEFORM",
                 read_command=partial(self._read_waveform, channel),
                 set_command=None,
-                dummy_return=self._read_waveform_dummy,
+                dummy_return=partial(simulated_waveform, channel),
                 type=np.ndarray,
                 copy=False,
             )
@@ -396,7 +395,3 @@ class Picoscope(Instrument):
             return
 
         return np.array([t, volts])
-
-    def _read_waveform_dummy(self):
-        """Return random values between 0 and 10, in the same form as a real waveform."""
-        return np.array([np.arange(1.0, 11.0), np.random.uniform(0.0, 10.0, 10)])

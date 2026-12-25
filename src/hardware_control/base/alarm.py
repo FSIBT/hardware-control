@@ -1,8 +1,11 @@
+"""The condition of an alarm."""
+
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 import math
 import time
+from pathlib import Path
 from typing import Any, ClassVar
 
 COMPARATORS = {
@@ -32,7 +35,7 @@ class Alarm:
     threshold: float = math.nan  # required
     duration: float = 0.0  # seconds the condition must hold
     # a sound file, or a function that gets the alarm. None only shows the alarm.
-    action: str | Callable[["Alarm"], Any] | None = None
+    action: str | Path | Callable[["Alarm"], Any] | None = None
     latched: bool = False  # becomes True when alarm fires
     _t0: float = 0.0  # private – when the limit was first crossed
     # also trigger if there is no new number for this many seconds (0 is off),

@@ -6,6 +6,10 @@ updated.
 
 This module also provides some more additional widgets that do not
 have equivalent ones in Qt directly.
+
+.. image:: /images/widgets/hc_widgets.png
+   :width: 520
+   :class: hc-shot
 """
 
 from collections.abc import Callable
@@ -123,6 +127,9 @@ class HCGridLayout(QGridLayout):
                 self.addWidget(w.combo, row + offset, 2 + col * width)
             else:
                 self.addWidget(w, row + offset, 1 + col * width)
+
+        # free space goes below the widgets, not between them
+        self.setRowStretch(self.rowCount(), 1)
 
 
 class HCMixin(BorderMixin):
@@ -1353,7 +1360,8 @@ class HCHeader(QLabel):
 class HCFixedLabel(HCMixin, QLabel):
     """A simple control widget with a label (QLabel) that fixes its width to the given initial string.
 
-    The unit has to be given here, since it needs to fit into the width.
+    The initial string needs to be as long as the longest value, including the
+    unit, e.g. "00.00 V". The unit has to be given separately, too.
     """
 
     def __init__(
