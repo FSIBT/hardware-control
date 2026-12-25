@@ -40,6 +40,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   parameters to read, not commands. As commands, their reply was never read and
   returned as the value of the next parameter. `HP_33401A`: `CONF_RES` and
   `CONF_4RES` return the present configuration (not tested on hardware)
+- The log file is no longer `hardware-control.log` in the current directory. It
+  is now `<program name>.log` in the log directory of the user, on Linux
+  `~/.local/state/hardware-control/log`, and the full path is printed at the
+  start. Set `HARDWARE_CONTROL_LOGFILE=hardware-control.log` to get the old
+  location, or set a directory in the new configuration file
 
 ### Added
 - Remote access modes: off, read-only and full control, with an optional time
@@ -74,6 +79,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   digit, e.g. by 100, 10, 1 or 0.1
 - `ValidatedControl`: `_optional_parameters` for the documentation, and
   `for_channels` to require parameters only for the channels in use
+- A configuration file for each program, `<program name>.toml` in the
+  configuration directory of the user. For now it sets the directory, total size
+  and number of log files, see `setup_logging_docopt`
 
 ### Changed
 - `hc-mcp` rewritten for `mcp >= 2.3.0`, supporting the 2026-07-28 protocol. It
@@ -104,6 +112,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a finished scan it adds the values entered now
 - Removed `ScanProcessControlWidget` from `gui.controls.RGA`, which always failed
   when it was created. Use `ScanWidget`
+- Log files have a maximum size, 500 MB in total by default, and older ones are
+  kept as `.log.1` to `.log.9`. A second copy of a program that is already
+  running logs to a file with its process id in the name
+- The process title is the name of the program. Before, it was the name of the
+  instrument that started last. Each instrument thread now has the name of its
+  instrument, e.g. in `top -H`
 
 ### Fixed
 - Virtual instruments are no longer queried for the `ONLINE` parameter in the
@@ -222,6 +236,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Rigol_DP832`: reading `CH<X>_I_OUT` sent a misspelled command (not tested on hardware)
 - `Caen_RSeries`: `CH<X>_RAMP_UP`, `CH<X>_RAMP_DOWN` and `CH<X>_RAMP_UPDOWN` returned
   the whole reply (not tested on hardware)
+- `hc-query config` exits with 1 if any of its entries failed, like `get` and
+  `set`
+- `setup_logging(logger, "console")` logs to the console, as documented, instead
+  of a file with this name
 
 ## [4.1.2] 2026-11-01
 

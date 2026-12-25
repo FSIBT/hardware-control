@@ -11,7 +11,7 @@ import re
 import secrets
 import time
 
-from platformdirs import user_config_dir
+from .config import config_directory, safe_filename
 
 logger = logging.getLogger(__name__)
 
@@ -88,7 +88,7 @@ class RemoteAccess:
     def __init__(self, app_name: str, directory: str | Path | None = None) -> None:
         self.app_name = app_name
         if directory is None:
-            directory = Path(user_config_dir("hardware-control", "lbnl"))
+            directory = config_directory()
         self.directory = Path(directory) / "remote_access"
 
         self._mode = AccessMode.OFF
@@ -102,8 +102,7 @@ class RemoteAccess:
     def filename(self) -> Path:
         """The file with the saved settings of this App."""
         digest = hashlib.sha256(self.app_name.encode()).hexdigest()[:16]
-        safe_name = re.sub(r"[^A-Za-z0-9_-]", "_", self.app_name)
-        return self.directory / f"{safe_name}-{digest}.json"
+        return self.directory / f"{safe_filename(self.app_name)}-{digest}.json"
 
     @property
     def mode(self) -> AccessMode:

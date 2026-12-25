@@ -10,3 +10,10 @@ hardware_control.base.logging module
    :undoc-members:
    :show-inheritance:
 
+Configuration file
+------------------
+
+.. automodule:: hardware_control.base.config
+   :members:
+   :undoc-members:
+   :show-inheritance:

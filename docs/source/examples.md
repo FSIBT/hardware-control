@@ -11,8 +11,8 @@ without any hardware connected, you should add `--dummy` to the
 command line, which will start them in dummy mode.
 
 To get logging output you can add `--console` to reroute the logging
-error to the console (otherwise it will go into a file in the
-directory you are running the code). You can also change the loglevel
+output to the console (otherwise it goes into a file, whose path is
+printed at the start). You can also change the loglevel
 to `--info` or if you want a lot more output to `--debug`.
 
 ## Featured Examples
