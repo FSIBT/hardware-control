@@ -1030,6 +1030,9 @@ class App(QApplication):
         if parameter != "ONLINE":
             self.settings_restore.value_read(name, parameter)
             return
+        if value:
+            # some drivers know types and units only now
+            self._tell_widgets("update_description", name)
         self._tell_widgets("update_state", name)
         for function in list((self._on_online if value else self._on_offline)[name]):
             self._call_user_function(function, name, "ONLINE")

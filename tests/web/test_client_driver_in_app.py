@@ -1,6 +1,7 @@
 """The HCWebServer driver in an App."""
 
 import logging
+import math
 import os
 import subprocess
 import sys
@@ -40,12 +41,10 @@ def test_driver_in_app_dummy_mode(tmp_path, caplog):
     app = App(dummy=True)
     try:
         app.add_instrument(driver)
-        for name in driver.read_commands:
-            driver.dummy_returns[name] = "nan"
         registered = set(app.list_instrument_parameters("web"))
         assert {"B_hv", "B_ng_on", "B_online", "ONLINE", "refresh"} <= registered
-        assert driver.get_value("B_hv") == "nan"
-        assert driver.get_value("B_online") == "nan"
+        assert math.isnan(driver.get_value("B_hv"))
+        assert driver.get_value("B_online") is False
         driver.command("refresh")  # a dummy command does nothing
         assert not (tmp_path / "h.sqlite").exists()  # and nothing was polled
 

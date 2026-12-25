@@ -74,11 +74,6 @@ def _state_value(raw) -> str | None:
     return str(raw)
 
 
-def _alarm_name(alarm) -> str:
-    """The name of an alarm on the server: its alias, else instrument:parameter."""
-    return alarm.alias or f"{alarm.instrument}:{alarm.parameter}"
-
-
 class _Worker:
     """What the worker thread does. Owns the backlog; no Qt except ``emit``."""
 
@@ -97,7 +92,7 @@ class _Worker:
         self.backlog_file = backlog_file
         self.run_id = run
         self.interval = interval
-        self.channels = channels  # shared with the publisher, only appended to
+        self.channels = channels  # shared: the publisher adds or replaces items
         self.items = items
         self.stopping = stopping
         self.emit = emit
@@ -111,7 +106,7 @@ class _Worker:
         self.last_count = 0
         self.store_retry_at = 0.0  # monotonic, after a backlog error
         self.started = time.time()  # nothing of this run is older
-        self.declared = 0  # how many of the channels the backlog knows
+        self.declared: list = []  # the channels as the backlog knows them
         self.lock: QLockFile | None = None  # held while the file is in use
 
     # -- thread -------------------------------------------------------------
@@ -232,10 +227,10 @@ class _Worker:
             return False
         while self.pending:
             try:
-                if self.declared < len(self.channels):
-                    channels = list(self.channels)
+                channels = list(self.channels)
+                if channels != self.declared:
                     self.backlog.declare(channels)
-                    self.declared = len(channels)
+                    self.declared = channels
                 self.backlog.add(*self.pending[0], self.interval)
             except Exception as e:
                 self._storage_failed(e)
@@ -501,7 +496,8 @@ class WebPublisher(QObject):
         self.run_id: str | None = None
 
         self._channels: list[dict] = []  # declared to the server, read by the worker
-        self._sources: list[tuple[str, str, str, str]] = []  # inst, param, name, kind
+        # per channel: instrument, parameter, and what the user chose for it
+        self._sources: list[tuple[str, str, dict]] = []
         self._latched: tuple = ()
         self._queue: queue.Queue | None = None
         self._thread: threading.Thread | None = None
@@ -525,16 +521,33 @@ class WebPublisher(QObject):
         instrument: str,
         parameter: str,
         channel: str | None = None,
-        kind: str = "sampled",
+        kind: str | None = None,
         unit: str | None = None,
         label: str | None = None,
     ) -> None:
-        """Send ``instrument``'s ``parameter`` as channel ``channel``.
+        """Send a parameter to the server.
 
-        The channel defaults to ``<instrument>_<parameter>``. ``kind`` is
-        "sampled" (a number, e.g. a voltage) or "state" (a string such as
-        "on", sent at every interval like the others; the server keeps only the
-        changes).
+        Parameters
+        ----------
+        instrument
+            The name of the instrument
+        parameter
+            The name of the parameter
+        channel
+            The name of the channel on the server, by default
+            ``<instrument>_<parameter>``
+        kind
+            "sampled" for a number, e.g. a voltage, or "state" for a text such as
+            "on". All values are sent, but the server keeps only the changes of
+            a state. By default this depends on the type that the driver
+            declares: a text and True/False are a state, everything else is
+            sampled.
+        unit
+            By default the unit that the App knows, see
+            :meth:`~hardware_control.base.App.App.get_unit`
+        label
+            What the web pages show, by default the name from
+            :meth:`~hardware_control.base.App.App.set_name`
         """
         if channel is None:
             channel = f"{instrument}_{parameter}"
@@ -543,7 +556,7 @@ class WebPublisher(QObject):
                 f"channel name {channel!r} must be 1-64 characters of "
                 "A-Z a-z 0-9 _ . -; pass channel= to choose another one"
             )
-        if kind not in KINDS:
+        if kind is not None and kind not in KINDS:
             raise ValueError(f"kind must be one of {KINDS}, got {kind!r}")
         for name, text in (("unit", unit), ("label", label)):
             if text is not None and not isinstance(text, str):
@@ -551,10 +564,33 @@ class WebPublisher(QObject):
         if any(c["name"] == channel for c in self._channels):
             raise ValueError(f"channel {channel!r} is already published")
         self.app.add_auto_update_instrument_parameter(instrument, parameter)
-        self._sources.append((instrument, parameter, channel, kind))
-        self._channels.append(
-            {"name": channel, "kind": kind, "unit": unit, "label": label}
-        )
+        chosen = {"name": channel, "kind": kind, "unit": unit, "label": label}
+        self._sources.append((instrument, parameter, chosen))
+        self._channels.append(self._describe(instrument, parameter, chosen))
+
+    def _describe(self, instrument: str, parameter: str, chosen: dict) -> dict:
+        """Fill in what the user did not choose for a channel."""
+        app = self.app
+        channel = dict(chosen)
+        if channel["kind"] is None:
+            is_state = app.get_parameter_description(instrument, parameter).type in (
+                bool,
+                str,
+            )
+            channel["kind"] = "state" if is_state else "sampled"
+        if channel["unit"] is None:
+            channel["unit"] = app.get_unit(instrument, parameter) or None
+        if channel["label"] is None:
+            channel["label"] = app.get_name(instrument, parameter, default="") or None
+        return channel
+
+    def _update_channels(self) -> None:
+        """Names can change, and remote instruments describe themselves later."""
+        for i, source in enumerate(self._sources):
+            channel = self._describe(*source)
+            if channel != self._channels[i]:
+                # a new dictionary: the worker may be reading the old one
+                self._channels[i] = channel
 
     def start(self) -> None:
         """Start the timer and the worker thread, with a new run id."""
@@ -643,8 +679,17 @@ class WebPublisher(QObject):
     def _set_status(self, state: str, count: int, message: str) -> None:
         self.status = (state, count, message)
 
+    def _alarm_name(self, alarm) -> str:
+        """The name of an alarm on the server."""
+        return alarm.alias or self.app.get_name(
+            alarm.instrument,
+            alarm.parameter,
+            default=f"{alarm.instrument}:{alarm.parameter}",
+        )
+
     def _latched_aliases(self) -> tuple:
-        return tuple(_alarm_name(a) for a in self.app.alarm_manager.alarms if a.latched)
+        alarms = self.app.alarm_manager.alarms
+        return tuple(self._alarm_name(a) for a in alarms if a.latched)
 
     def _instrument_offline(self, instrument: str) -> bool:
         """True if the App knows that ``instrument`` is offline.
@@ -667,10 +712,14 @@ class WebPublisher(QObject):
         queue_ = self._queue
         if queue_ is None:
             return
+        self._update_channels()
         t = time.time()
         points = []
         offline: dict[str, bool] = {}
-        for instrument, parameter, channel, kind in self._sources:
+        for (instrument, parameter, _), description in zip(
+            self._sources, self._channels, strict=True
+        ):
+            channel, kind = description["name"], description["kind"]
             if instrument not in offline:
                 offline[instrument] = self._instrument_offline(instrument)
             try:
@@ -698,7 +747,7 @@ class WebPublisher(QObject):
         t = time.time()
         event = {
             "t": t,
-            "alarm": _alarm_name(alarm),
+            "alarm": self._alarm_name(alarm),
             "action": action,
             "message": alarm.condition,
         }

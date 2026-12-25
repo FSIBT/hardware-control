@@ -62,7 +62,7 @@ logger = logging.getLogger(__name__)
 hc.setup_logging_docopt(logger, commands)
 
 HV_LIMIT = 30.0  # kV
-MODES = ["off", "<5V", "on"]  # a state value is shown as it is, without spaces
+MODES = ["off", "warm up", "on"]
 
 
 class Demo(hc.HCMainWindow):
@@ -84,10 +84,12 @@ class Demo(hc.HCMainWindow):
         self.publisher = WebPublisher(
             self.app, url, token, interval=interval, backlog_file=tmp / "backlog"
         )
-        self.publisher.publish("source", "hv", channel="hv", unit="kV", label="HV")
-        self.publisher.publish(
-            "source", "mode", channel="mode", kind="state", label="Mode"
-        )
+        # the web pages show these names and the unit
+        self.app.set_name("source", "hv", "High voltage", unit="kV")
+        self.app.set_name("source", "mode", "Mode")
+        self.publisher.publish("source", "hv", channel="hv")
+        # we don't have a driver that tells that this is a text
+        self.publisher.publish("source", "mode", channel="mode", kind="state")
         self.app.alarm_manager.add_alarm(
             hc.Alarm("source", "hv", "HV high", ">", HV_LIMIT, action=self.alarm_action)
         )
@@ -117,9 +119,9 @@ class Demo(hc.HCMainWindow):
         # -- window: what is published, what is pulled, the alarms
         layout = QVBoxLayout()
         for instrument, parameter, text in [
-            ("source", "hv", "HV published (kV):"),
+            ("source", "hv", "HV published:"),
             ("source", "mode", "Mode published:"),
-            ("server", f"{experiment}_hv", "HV pulled (kV):"),
+            ("server", f"{experiment}_hv", "HV pulled:"),
             ("server", f"{experiment}_mode", "Mode pulled:"),
             ("server", f"{experiment}_online", "Experiment online:"),
         ]:
@@ -149,7 +151,7 @@ class Demo(hc.HCMainWindow):
         hv = 15 + 10 * math.sin(n / 5)  # stays below the limit
         if self.alarm_after is not None and n >= self.alarm_after:
             hv = HV_LIMIT + 5
-        self.app.update_virtual_instrument_parameter("source", "hv", f"{hv:.2f}")
+        self.app.update_virtual_instrument_parameter("source", "hv", round(hv, 2))
         self.app.update_virtual_instrument_parameter(
             "source", "mode", MODES[(n // 10) % len(MODES)]
         )

@@ -65,11 +65,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Widgets are disabled while their instrument is offline
 - `HCLabel` and the spin boxes show the unit of the parameter, unless the label has it or
   `unit` is given. Prefixes, e.g. "mV", are only used for units where this makes sense
+- `HCWebServer`: channels are numbers, or text for a state, and `<experiment>_online` is
+  `True` or `False`. Before, everything was text. If the server cannot be reached,
+  `<experiment>_online` is `False` and no longer "nan"
+- `WebPublisher.publish()` sends parameters that are True/False or text as a state, unless
+  `kind` is given. Before, all were sent as numbers
 - Remote instruments: the App and the remote program use a single connection, to
   the port of the remote program. The App has no open port anymore, and
   `App.zmq_publisher_address` is gone
 
 ### Added
+- Web monitor: the pages show the names from `App.set_name()` and the units of the
+  drivers, and `HCWebServer` knows the units of its channels
 - Settings can be restored after a crash of the program, see the menu "Settings". This is off
   by default. The program can ask first, or always do it. Outputs are never turned on.
   Drivers mark what can be restored with `add_parameter(..., restore=True)`

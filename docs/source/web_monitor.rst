@@ -222,20 +222,26 @@ alarms of the App. Use a write token of the experiment:
    from hardware_control.web import WebPublisher, WebPublisherIndicator
 
    publisher = WebPublisher(app, "https://monitor.example.org", token, interval=10)
-   publisher.publish("psu", "VOLTAGE", channel="hv", unit="V", label="HV")
+   app.set_name("psu", "VOLTAGE", "High voltage")  # also for the web pages
+   publisher.publish("psu", "VOLTAGE", channel="hv")
    publisher.publish("gauge", "PRESSURE")  # channel "gauge_PRESSURE"
-   publisher.publish("mw", "ON", channel="mw_on", kind="state", label="MW on")
+   publisher.publish("mw", "ON", channel="mw_on", label="Microwave")
    publisher.start()
    # in a main window, show the state in the status bar
    self.add_to_status_bar(WebPublisherIndicator(publisher))
 
-* A channel is ``sampled`` (a number) or ``state`` (a string such as ``on`` or
-  ``<5V``). Both are sent at every interval; the server stores a state only
+* The web pages show the name from ``App.set_name()`` and the unit that the App
+  knows, also if you change them while the publisher runs. ``label=`` and
+  ``unit=`` choose something else for the web pages only.
+* A channel is ``sampled`` (a number) or ``state`` (a text such as ``on`` or
+  ``<5V``). By default, parameters that the driver declares as text or as
+  True/False are a state. Use ``kind="state"`` for others, for example a text in
+  a virtual instrument, or if a hook of yours changes a number to a text.
+  Both are sent at every interval; the server stores a state only
   when it changes, or when the experiment was offline in between, so that the
   state is known again right after a gap. Values that are not numbers in a
   sampled channel, ``nan`` and ``None`` are unknown.
-* The server does not convert units. ``unit`` and ``label`` are only for the
-  plots. Convert in your own code (see below).
+* The server does not convert units. Convert in your own code (see below).
 * The publisher stops when the App quits, after a last push that tells the
   server that the shutdown is clean. You can also call ``publisher.stop()``.
 * While the server cannot be reached, the data is kept in a backlog file for up
@@ -279,7 +285,7 @@ calculated in your program and published through a virtual instrument:
        if math.isnan(hv) or math.isnan(pressure):
            on = "nan"  # unknown
        else:
-           on = int(mw_on) * int(hv > 30) * int(pressure > 1)
+           on = mw_on and hv > 30 and pressure > 1
        self.app.update_virtual_instrument_parameter("derived", "hv_kV", hv)
        self.app.update_virtual_instrument_parameter("derived", "plasma_on", on)
 
@@ -318,9 +324,15 @@ channels of any experiment from the server. A read token is enough:
 
 ``"B/ng_on"`` becomes the parameter ``B_ng_on``. Pass a dict
 ``{"ng_on": "B/ng_on"}`` to choose the parameter names. The parameter
-``B_online`` is ``True`` or ``False`` for the experiment as a whole. Unknown
-values (the experiment is offline, the channel has no value, the server cannot
-be reached) are ``nan``. The command ``refresh`` polls right away.
+``B_online`` is ``True`` if the experiment is sending data, and ``False`` if not
+or if the server cannot be reached.
+
+A sampled channel gives numbers and a state gives text, so ``True`` of the other
+experiment arrives as the text ``"True"``. Units are the ones of the server.
+Unknown values (the experiment is offline, the channel has no value, the server
+cannot be reached) are ``math.nan``, or the text ``"nan"`` for a state. Test for it
+with ``math.isnan()``: a comparison such as ``value > 30`` is ``False`` for an
+unknown value. The command ``refresh`` polls right away.
 
 The driver also keeps everything it receives, including state changes and the
 times when the experiment was offline, in a history file (by default in the
@@ -346,11 +358,8 @@ plot of the frame breaks there.
    * The driver polls from the thread of its adapter. If the server hangs, the
      connection check of the driver can be delayed by up to the timeout of the
      client (10 s) and so can other work of that thread.
-   * Values cannot contain spaces: hardware-control sends values in messages
-     that strip them. Use ``HV_on``, not ``HV on``, for state values (also
-     when you push them with another client).
    * In dummy mode an App does not contact any hardware, and this driver then
-     only returns ``nan``.
+     only returns unknown values.
 
 Using the API without hardware-control
 --------------------------------------

@@ -8,6 +8,7 @@ import time
 
 import pytest
 
+from hardware_control.base.parameter import Parameter
 from hardware_control.instruments import HCWebServer
 from hardware_control.web import ChannelHistory, WebClient
 
@@ -249,8 +250,8 @@ def test_channel_names_become_parameters(tmp_path):
     )
     assert sets == []
     assert commands == ["refresh"]
-    assert driver["B_hv"] == "nan"  # nothing was polled yet
-    assert driver["B_online"] == "nan"
+    assert math.isnan(driver["B_hv"])  # nothing was polled yet
+    assert driver["B_online"] is False
 
     driver = make_plain({"hv": "B/hv", "hv_again": "B/hv", "t": "C/temp"}, tmp_path)
     reads = driver.list_parameters()[0]
@@ -342,8 +343,8 @@ def test_backfill_on_first_start(live_server, make_driver):
         (now - 100, 3.0),
         (now - 10, 4.0),
     ]
-    assert driver["B_hv"] == "4.0"
-    assert driver["B_online"] == "True"
+    assert driver["B_hv"] == 4.0
+    assert driver["B_online"] is True
 
 
 def test_restart_and_overlap_no_duplicates(live_server, make_driver, monkeypatch):
@@ -380,7 +381,7 @@ def test_filled_gap_replaced(live_server, clock, make_driver):
     driver = make_driver(url, read, ["B/hv"], backfill_hours=1)
     assert driver.poll(force=True)
     assert driver.history.open_gap_start("B") == pytest.approx(t0)
-    assert driver["B_online"] == "False"
+    assert driver["B_online"] is False
 
     # the publisher comes back with its backlog, which covers the gap
     backlog = [("hv", t0 + i, float(i)) for i in range(10, 101, 10)]
@@ -390,8 +391,8 @@ def test_filled_gap_replaced(live_server, clock, make_driver):
     # what is left is the time before the first data, as on the server
     assert [g for g in driver.history.gaps("B") if g[1] is None or g[1] > t0 - 10] == []
     assert len(driver.history.points("B/hv")) == 12
-    assert driver["B_online"] == "True"
-    assert driver["B_hv"] == "100.0"
+    assert driver["B_online"] is True
+    assert driver["B_hv"] == 100.0
 
 
 def test_open_gap_start_does_not_creep(live_server, clock, make_driver):
@@ -414,22 +415,22 @@ def test_current_value_and_offline_nan(live_server, clock, make_driver):
     pub.push([("hv", t0, 3.5), ("ng_on", t0, "1")], now=t0)
     driver = make_driver(url, read)
     assert driver.poll(force=True)
-    assert driver["B_hv"] == "3.5"
+    assert driver["B_hv"] == 3.5
     assert driver["B_ng_on"] == "1"
-    assert driver["B_online"] == "True"
+    assert driver["B_online"] is True
 
     # the publisher dies without a shutdown; the server waits for 3 intervals
     clock.now = t0 + 100
     assert driver.poll(force=True)
-    assert driver["B_hv"] == "nan"
+    assert math.isnan(driver["B_hv"])
     assert driver["B_ng_on"] == "nan"
-    assert driver["B_online"] == "False"
+    assert driver["B_online"] is False
 
     pub.push([("hv", t0 + 100, 4.0)], now=t0 + 100)
     assert driver.poll(force=True)
-    assert driver["B_hv"] == "4.0"
+    assert driver["B_hv"] == 4.0
     assert driver["B_ng_on"] == "1"
-    assert driver["B_online"] == "True"
+    assert driver["B_online"] is True
 
 
 def test_state_value_before_the_window_seeds_the_current_value(
@@ -452,7 +453,59 @@ def test_state_value_before_the_window_seeds_the_current_value(
     assert driver.poll(force=True)
     assert calls[0][1] > now - 200
     assert driver["B_ng_on"] == "1"
-    assert driver["B_hv"] == "3.0"
+    assert driver["B_hv"] == 3.0
+
+
+def test_types_and_units_are_the_ones_of_the_server(live_server, make_driver):
+    url, write, read = live_server
+    now = time.time()
+    Publisher(url, write).push([("hv", now, 3), ("ng_on", now, "warm up")], now=now)
+    driver = make_driver(url, read, ["B/hv", "B/ng_on", "B/ghost"])
+    assert driver.descriptions["B_hv"] == Parameter()  # not known yet
+    assert driver.descriptions["B_online"] == Parameter(bool)
+    assert driver.poll(force=True)
+    assert driver.descriptions["B_hv"] == Parameter(float, "V")
+    assert driver.descriptions["B_ng_on"] == Parameter(str)
+    assert driver.descriptions["B_ghost"] == Parameter()
+    assert isinstance(driver["B_hv"], float)
+    assert driver["B_ng_on"] == "warm up"
+
+
+def test_a_channel_that_was_a_state_before(live_server, make_driver, caplog):
+    url, write, read = live_server
+    web = WebClient(url, write)
+    now = time.time()
+
+    def push(kind, t, value):
+        web.push(
+            {
+                "run": "A",
+                "interval": 10,
+                "channels": [{"name": "x", "kind": kind}],
+                "points": [{"channel": "x", "t": t, "v": value}],
+                "ticks": [t],
+            }
+        )
+
+    push("state", now - 5, "on")
+    driver = make_driver(url, read, ["B/x"])
+    assert driver.poll(force=True)
+    assert driver["B_x"] == "on"
+    web.push(
+        {
+            "run": "A",
+            "interval": 10,
+            "channels": [{"name": "x", "kind": "sampled"}],
+            "points": [],
+            "ticks": [now - 3],
+        }
+    )
+    assert driver.poll(force=True)
+    assert math.isnan(driver["B_x"])
+    push("sampled", now - 1, 2.5)
+    assert driver.poll(force=True)
+    assert driver["B_x"] == 2.5
+    assert "wrong value" not in caplog.text
 
 
 def test_null_value_is_nan(live_server, make_driver):
@@ -462,8 +515,8 @@ def test_null_value_is_nan(live_server, make_driver):
     pub.push([("hv", now - 10, 1.0), ("hv", now, None)], now=now)
     driver = make_driver(url, read, ["B/hv"])
     assert driver.poll(force=True)
-    assert driver["B_hv"] == "nan"
-    assert driver["B_online"] == "True"
+    assert math.isnan(driver["B_hv"])
+    assert driver["B_online"] is True
     assert driver.history.points("B/hv")[-1] == (pytest.approx(now), None)
 
 
@@ -473,13 +526,13 @@ def test_unreachable_server_makes_values_nan(restartable_server, make_driver, ca
     Publisher(server.url, write).push([("hv", now, 2.5)], now=now)
     driver = make_driver(server.url, read, ["B/hv"])
     assert driver.poll(force=True)
-    assert driver["B_hv"] == "2.5"
+    assert driver["B_hv"] == 2.5
 
     server.stop()
     with caplog.at_level(logging.DEBUG):
         assert driver.poll(force=True) is False
-    assert driver["B_hv"] == "nan"
-    assert driver["B_online"] == "nan"
+    assert math.isnan(driver["B_hv"])
+    assert driver["B_online"] is False
     warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
     assert any("cannot reach" in r.getMessage() for r in warnings)
     assert read not in caplog.text and write not in caplog.text
@@ -487,8 +540,8 @@ def test_unreachable_server_makes_values_nan(restartable_server, make_driver, ca
 
     server.start()
     assert driver.poll(force=True) is True
-    assert driver["B_hv"] == "2.5"
-    assert driver["B_online"] == "True"
+    assert driver["B_hv"] == 2.5
+    assert driver["B_online"] is True
 
 
 def test_poll_never_raises(live_server, make_driver, monkeypatch, caplog):
@@ -503,7 +556,7 @@ def test_poll_never_raises(live_server, make_driver, monkeypatch, caplog):
         assert driver.poll(force=True) is False
         assert driver.check_connection() is True  # still not offline
     assert "boom" in caplog.text
-    assert driver["B_hv"] == "nan"
+    assert math.isnan(driver["B_hv"])
 
 
 def test_http_errors_are_not_fatal(live_server, make_driver, caplog):
@@ -527,10 +580,10 @@ def test_poll_waits_for_the_interval(live_server, make_driver, monkeypatch):
     pub.push([("hv", now, 2.0)], now=now)
     assert driver.poll() is True  # too early: nothing is fetched
     assert len(calls) == 1
-    assert driver["B_hv"] == "1.0"
+    assert driver["B_hv"] == 1.0
     assert driver.poll(force=True) is True
     assert len(calls) == 2
-    assert driver["B_hv"] == "2.0"
+    assert driver["B_hv"] == 2.0
 
 
 def test_failed_poll_is_retried_before_the_interval(restartable_server, make_driver):
@@ -544,7 +597,7 @@ def test_failed_poll_is_retried_before_the_interval(restartable_server, make_dri
     server.start()
     driver._next_poll = 0  # as if the retry delay had passed
     assert driver.poll() is True
-    assert driver["B_hv"] == "2.5"
+    assert driver["B_hv"] == 2.5
 
 
 def test_refresh_command_forces_poll(live_server, make_driver):
@@ -554,12 +607,12 @@ def test_refresh_command_forces_poll(live_server, make_driver):
     pub.push([("hv", now - 10, 1.0)], now=now)
     driver = make_driver(url, read, ["B/hv"], poll_interval=3600)
     assert driver.poll()
-    assert driver["B_hv"] == "1.0"
+    assert driver["B_hv"] == 1.0
     pub.push([("hv", now, 2.0)], now=now)
     assert driver.poll()
-    assert driver["B_hv"] == "1.0"
+    assert driver["B_hv"] == 1.0
     driver.command("refresh")
-    assert driver["B_hv"] == "2.0"
+    assert driver["B_hv"] == 2.0
 
 
 def test_unknown_channel_does_not_spoil_the_others(live_server, make_driver, caplog):
@@ -569,11 +622,11 @@ def test_unknown_channel_does_not_spoil_the_others(live_server, make_driver, cap
     driver = make_driver(url, read, ["B/hv", "B/ghost", "X/foo"], poll_interval=3600)
     with caplog.at_level(logging.WARNING):
         assert driver.poll(force=True) is True  # nothing failed
-    assert driver["B_hv"] == "7.0"
-    assert driver["B_ghost"] == "nan"
-    assert driver["X_foo"] == "nan"
-    assert driver["B_online"] == "True"
-    assert driver["X_online"] == "nan"  # no such experiment
+    assert driver["B_hv"] == 7.0
+    assert math.isnan(driver["B_ghost"])
+    assert math.isnan(driver["X_foo"])
+    assert driver["B_online"] is True
+    assert driver["X_online"] is False  # no such experiment
     assert "B/ghost" in caplog.text and "X/foo" in caplog.text
 
     caplog.clear()
@@ -593,8 +646,8 @@ def test_unknown_channel_does_not_spoil_the_others(live_server, make_driver, cap
         }
     )
     assert driver.poll(force=True) is True
-    assert driver["B_ghost"] == "9.0"
-    assert driver["B_hv"] == "7.0"
+    assert driver["B_ghost"] == 9.0
+    assert driver["B_hv"] == 7.0
 
 
 def test_experiments_are_polled_separately(
@@ -615,8 +668,8 @@ def test_experiments_are_polled_separately(
     driver = make_driver(url, read, ["B/hv", "C/hv"], backfill_hours=1)
     calls = record_since(driver, monkeypatch)
     assert driver.poll(force=True)
-    assert driver["B_hv"] == "1.0" and driver["C_hv"] == "2.0"
-    assert driver["B_online"] == "True" and driver["C_online"] == "True"
+    assert driver["B_hv"] == 1.0 and driver["C_hv"] == 2.0
+    assert driver["B_online"] is True and driver["C_online"] is True
     assert sorted(c[0][0] for c in calls) == ["B/hv", "C/hv"]  # one request each
 
     # B keeps publishing, C does not: only C goes offline
@@ -628,8 +681,8 @@ def test_experiments_are_polled_separately(
     since = {c[0][0]: c[1] for c in calls}
     assert since["B/hv"] == pytest.approx(t0 - 5 - 60)
     assert since["C/hv"] == pytest.approx(t0 - 60)
-    assert driver["B_online"] == "True" and driver["B_hv"] == "3.0"
-    assert driver["C_online"] == "False" and driver["C_hv"] == "nan"
+    assert driver["B_online"] is True and driver["B_hv"] == 3.0
+    assert driver["C_online"] is False and math.isnan(driver["C_hv"])
     assert driver.history.open_gap_start("C") == pytest.approx(t0)
     assert driver.history.open_gap_start("B") is None
 
@@ -658,17 +711,17 @@ def test_try_connect_flow(restartable_server, make_driver):
     server.start()
     assert driver.try_connect() is True
     assert driver["ONLINE"] is True
-    assert driver["B_hv"] == "2.5"  # connecting polled once
+    assert driver["B_hv"] == 2.5  # connecting polled once
 
     server.stop()
     assert driver.try_connect() is True  # still online
     assert driver["ONLINE"] is True
-    assert driver["B_hv"] == "nan"
-    assert driver["B_online"] == "nan"
+    assert math.isnan(driver["B_hv"])
+    assert driver["B_online"] is False
 
     server.start()
     assert driver.try_connect() is True
-    assert driver["B_hv"] == "2.5"
+    assert driver["B_hv"] == 2.5
 
 
 def test_history_is_closed_with_the_driver_and_still_readable(live_server, make_driver):
@@ -746,7 +799,8 @@ def test_a_channel_that_ended_is_unknown_and_not_fetched_from_its_end(
     push("two", ["new"], now)
     driver = make_driver(url, read, ["B/old", "B/new"])
     assert driver.poll(force=True)
-    assert (driver.get_value("B_old"), driver.get_value("B_new")) == ("nan", "1.0")
+    assert math.isnan(driver.get_value("B_old"))
+    assert driver.get_value("B_new") == 1.0
     kinds = {"B/old": "sampled", "B/new": "sampled"}
     since = driver._since(["B/old", "B/new"], kinds, "none", time.time())
     assert since > now - 100

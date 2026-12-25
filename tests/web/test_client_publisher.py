@@ -19,6 +19,7 @@ from PyQt6.QtWidgets import QApplication  # noqa: E402
 
 from hardware_control.base.alarm import Alarm  # noqa: E402
 from hardware_control.base.alarm_manager import AlarmManager  # noqa: E402
+from hardware_control.base.parameter import Parameter  # noqa: E402
 from hardware_control.web import WebClient, WebClientError, WebPublisher  # noqa: E402
 from hardware_control.web.backlog import Backlog  # noqa: E402
 from hardware_control.web import publisher as publisher_module  # noqa: E402
@@ -62,6 +63,8 @@ class FakeApp:
         self.aboutToQuit = MagicMock()
         self.auto_updates = []
         self.alarm_manager = AlarmManager(app=self)
+        self.names = {}
+        self.descriptions = {}
 
     def get_instrument_parameter(self, instrument, parameter, return_set_value=False):
         self.reads.append((instrument, parameter))
@@ -72,7 +75,13 @@ class FakeApp:
         return self.values[(instrument, parameter)]
 
     def get_name(self, instrument, parameter, default):
-        return default
+        return self.names.get((instrument, parameter), default)
+
+    def get_unit(self, instrument, parameter):
+        return self.get_parameter_description(instrument, parameter).unit
+
+    def get_parameter_description(self, instrument, parameter):
+        return self.descriptions.get((instrument, parameter), Parameter())
 
     def add_auto_update_instrument_parameter(self, instrument, parameter):
         self.auto_updates.append((instrument, parameter))
@@ -1062,3 +1071,79 @@ def test_readings_during_a_push_that_hangs_are_stored_at_the_end(app, make_publi
 def test_interval_has_the_maximum_of_the_server(app, make_publisher):
     with pytest.raises(ValueError, match="86400"):
         make_publisher("http://localhost:1", "1.x", interval=86401)
+
+
+# -- names, units, and types from the App ------------------------------------------
+
+
+def channels_on_server(web):
+    channels = web.status()["experiments"].get("B", {"channels": []})["channels"]
+    return {c["name"]: (c["kind"], c["unit"], c["label"]) for c in channels}
+
+
+def test_names_units_and_kinds_are_the_ones_of_the_app(app, make_publisher):
+    app.descriptions = {
+        ("psu", "V"): Parameter(float, "V"),
+        ("psu", "ON"): Parameter(bool),
+        ("psu", "MODE"): Parameter(str),
+    }
+    app.names[("psu", "V")] = "Heater voltage"
+    pub = make_publisher("http://127.0.0.1:1", "token")
+    for parameter in ("V", "ON", "MODE", "OTHER"):
+        pub.publish("psu", parameter)
+    # what is given here is used
+    pub.publish("psu", "V", channel="own", kind="state", unit="kV", label="HV")
+    pub.publish("psu", "V", channel="empty", unit="", label="")
+    assert [tuple(c.values()) for c in pub._channels] == [
+        ("psu_V", "sampled", "V", "Heater voltage"),
+        ("psu_ON", "state", None, None),
+        ("psu_MODE", "state", None, None),
+        ("psu_OTHER", "sampled", None, None),
+        ("own", "state", "kV", "HV"),
+        ("empty", "sampled", "", ""),
+    ]
+
+
+def test_a_name_or_type_that_is_known_later_reaches_the_server(
+    app, live_server, make_publisher
+):
+    url, write, _read = live_server
+    pub = make_publisher(url, write)
+    app.values = {("remote", "MODE"): "warm up", ("remote", "T"): 4.5}
+    pub.publish("remote", "MODE")
+    pub.publish("remote", "T")
+    start_manual(pub)
+    tick(pub)
+    web = reader(live_server)
+    assert wait_until(lambda: len(channels_on_server(web)) == 2)
+    assert channels_on_server(web)["remote_MODE"] == ("sampled", None, None)
+
+    # a remote instrument connects, and the program gives a name
+    app.descriptions = {
+        ("remote", "MODE"): Parameter(str),
+        ("remote", "T"): Parameter(float, "K"),
+    }
+    app.names[("remote", "T")] = "Sample"
+    tick(pub)
+    assert wait_until(lambda: last_values(web)["remote_MODE"] == "warm up")
+    assert channels_on_server(web) == {
+        "remote_MODE": ("state", None, None),
+        "remote_T": ("sampled", "K", "Sample"),
+    }
+    # also for rows that are sent by a later run
+    pub.stop()
+    backlog = Backlog(pub.backlog)
+    try:
+        known = backlog._conn.execute("SELECT data FROM channels").fetchall()
+    finally:
+        backlog.close()
+    assert any("Sample" in data for (data,) in known)
+
+
+def test_an_alarm_without_a_name_uses_the_name_of_the_parameter(app, make_publisher):
+    pub = make_publisher("http://127.0.0.1:1", "token")
+    alarm = Alarm("psu", "V", None, ">", 1)
+    assert pub._alarm_name(alarm) == "psu:V"
+    app.names[("psu", "V")] = "Heater voltage"
+    assert pub._alarm_name(alarm) == "Heater voltage"
+    assert pub._alarm_name(Alarm("psu", "V", "too hot", ">", 1)) == "too hot"

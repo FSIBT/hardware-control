@@ -9,6 +9,7 @@ another one.
 
 import hashlib
 import logging
+import math
 import re
 import threading
 import time
@@ -17,6 +18,7 @@ from pathlib import Path
 from platformdirs import user_data_dir
 
 from ...base import Instrument
+from ...base.parameter import Parameter
 from ...web.history import ChannelHistory
 from hc_web.client import WebClient, WebClientError
 
@@ -28,7 +30,7 @@ RESERVED_PARAMETERS = ("ONLINE", "IGNORE")
 OVERLAP = 60.0  # seconds of data that are fetched again, to not miss a point
 MAX_NAMES_LENGTH = 2000  # of the channel names in one request
 RETRY_INTERVAL = 60.0  # seconds before a failed poll is tried again, at most
-UNKNOWN = "nan"  # what an unknown value is inside hardware-control
+UNKNOWN = math.nan  # what an unknown value is inside hardware-control
 
 
 def default_history_file(instrument_name: str) -> Path:
@@ -122,11 +124,14 @@ class HCWebServer(Instrument):
         Check the certificate of an https server.
 
     PARAMETERS
-        * <experiment>_<channel> (*str*)
-            * The newest value, or "nan" if it is unknown: the experiment is
-              offline, the last poll failed, or the value is null.
-        * <experiment>_online (*str*)
-            * "True" or "False", or "nan" if the last poll failed.
+        * <experiment>_<channel> (*float* or *str*)
+            * The newest value: a number for a sampled channel, a text for a
+              state. The unit is the one of the server. The value is NaN, or
+              the text "nan" for a state, if it is unknown: the experiment is
+              offline, the last poll failed, or there is no value.
+        * <experiment>_online (*bool*)
+            * If the experiment is sending data. False also if the last poll
+              failed.
 
     COMMANDS
         * refresh
@@ -168,20 +173,24 @@ class HCWebServer(Instrument):
 
         # What get_value returns. The adapter thread writes it in poll and reads
         # it for the app; assigning a dict item is atomic, so no lock is needed.
-        self._values = {parameter: UNKNOWN for parameter in self._channels}
+        self._values: dict[str, float | str | bool] = dict.fromkeys(
+            self._channels, UNKNOWN
+        )
         for experiment in self._experiments:
-            self._values[f"{experiment}_online"] = UNKNOWN
+            self._values[f"{experiment}_online"] = False
         self._poll_lock = threading.Lock()
         self._next_poll = 0.0  # time.monotonic() of the next poll
         self._last_ok = False
         self._missing: frozenset[str] = frozenset()  # channels already warned about
         self._connect_failed = False
 
-        for name in self._values:
+        # the types and units of the channels are known after the first poll
+        for name, value in self._values.items():
             self.add_parameter(
                 name,
                 read_command=lambda name=name: self._values[name],
-                dummy_return=UNKNOWN,
+                dummy_return=value,
+                type=bool if value is False else None,
             )
         self.add_command("refresh", self._refresh)
 
@@ -219,7 +228,7 @@ class HCWebServer(Instrument):
         """Fetch what is new from the server, if ``poll_interval`` has passed.
 
         Returns True if the data is up to date, False if the server could not
-        be reached (the values are then "nan"). Before the interval is over,
+        be reached (the values are then unknown). Before the interval is over,
         nothing is fetched and the result of the last poll is returned. This
         never raises; problems are logged as warnings.
         """
@@ -242,7 +251,7 @@ class HCWebServer(Instrument):
     def _set_unknown(self, experiments=None) -> None:
         """Make all values of the experiments (default: all) unknown."""
         for experiment in self._experiments if experiments is None else experiments:
-            self._values[f"{experiment}_online"] = UNKNOWN
+            self._values[f"{experiment}_online"] = False
             for parameter, _channel in self._experiments[experiment]:
                 self._values[parameter] = UNKNOWN
 
@@ -352,6 +361,8 @@ class HCWebServer(Instrument):
         present = [c for c in wanted if c in kinds]
         missing = {c for c in wanted if c not in kinds}
 
+        self._describe(pairs, info["channels"], experiment)
+
         online = bool(info["online"])
         if present:
             since = self._since(present, kinds, experiment, time.time())
@@ -368,16 +379,33 @@ class HCWebServer(Instrument):
                 experiment, since, answer["now"], [(s, e) for s, e in gaps]
             )
 
-        self._values[f"{experiment}_online"] = str(online)
+        self._values[f"{experiment}_online"] = online
         for parameter, channel in pairs:
-            self._values[parameter] = self._current(channel, online, missing)
+            if online and channel not in missing:
+                self._values[parameter] = self._current(channel, kinds[channel])
+            else:
+                self._values[parameter] = UNKNOWN
         return missing
 
-    def _current(self, channel: str, online: bool, missing: set[str]) -> str:
-        """The value of a channel as hardware-control wants it."""
-        if not online or channel in missing:
-            return UNKNOWN
+    def _describe(
+        self, pairs: list[tuple[str, str]], channels: list[dict], experiment: str
+    ) -> None:
+        """Use the types and units that the server knows."""
+        known = {f"{experiment}/{c['name']}": c for c in channels}
+        for parameter, channel in pairs:
+            if channel in known:
+                self.descriptions[parameter] = Parameter(
+                    type=str if known[channel]["kind"] == "state" else float,
+                    unit=known[channel]["unit"] or "",
+                )
+
+    def _current(self, channel: str, kind: str) -> float | str:
+        """The newest value of a channel."""
         point = self.history.last_point(channel)
         if point is None or point[1] is None:
             return UNKNOWN
-        return str(point[1])
+        value = point[1]
+        if kind == "state":
+            return str(value)
+        # a text is from a time when the channel was a state
+        return UNKNOWN if isinstance(value, str) else value
