@@ -311,13 +311,26 @@ def test_csv_bad_parameters_400(client, viewer, data, query_string):
     assert "error" in r.get_json()
 
 
-def test_csv_refuses_more_than_the_row_cap(client, viewer, data, monkeypatch):
-    monkeypatch.setattr(query, "MAX_CSV_POINTS", 5)
-    ok = client.get("/api/v1/data.csv?channels=B/hv&since=0")
-    assert ok.status_code == 200  # 3 points
-    r = client.get("/api/v1/data.csv?channels=B/hv,B/mode&since=0")  # 6 points
+def test_csv_is_streamed_in_chunks(client, viewer, data, monkeypatch):
+    url = "/api/v1/data.csv?channels=B/hv,B/mode&since=10&until=30"
+    whole = rows(client.get(url))
+    assert len(whole) == 7
+    for chunk in (1, 2, 3, 4):
+        monkeypatch.setattr(query, "CSV_CHUNK", chunk)
+        response = client.get(url)
+        assert response.is_streamed
+        assert rows(response) == whole
+
+
+def test_data_has_a_limit_but_not_the_csv(client, server_app, viewer, data):
+    server_app.config["HC"].max_data_points = 5
+    assert client.get("/api/v1/data?channels=B/hv&since=0").status_code == 200
+    r = client.get("/api/v1/data?channels=B/hv,B/mode&since=0")  # 6 points
     assert r.status_code == 413
-    assert "narrow" in r.get_json()["error"]
+    assert "fewer channels" in r.get_json()["error"]
+    assert (
+        client.get("/api/v1/data.csv?channels=B/hv,B/mode&since=0").status_code == 200
+    )
 
 
 def test_csv_does_not_turn_state_values_into_formulas(client, viewer, conn, exp):
@@ -440,6 +453,42 @@ def test_merge_gaps_joins_what_touches(tmp_path):
         "return [S.mergeGaps([[0,50],[60,null]],[[70,null]],70), S.mergeGaps([[0,50],[80,null]],[[70,null]],70)];",
     )
     assert out == [[[0, 50], [60, None]], [[0, 50], [70, None]]]
+
+
+def test_too_many_points_are_fetched_in_parts(tmp_path):
+    if NODE is None:
+        pytest.skip("node is not installed")
+    page = tmp_path / "fetch.js"
+    page.write_text(
+        'const vm = require("vm"), fs = require("fs");\n'
+        "const ctx = { window: {}, document: undefined };\n"
+        "vm.createContext(ctx);\n"
+        f"vm.runInContext(fs.readFileSync({str(STATIC / 'plots.js')!r}, 'utf8'), ctx);\n"
+        """
+        const S = ctx.window.hcSeries;
+        const urls = [];
+        async function getJSON(url) {
+          const names = new URL(url, "http://x").searchParams.get("channels").split(",");
+          urls.push(names.length);
+          if (names.length > 2 || names[0] === "big") {
+            throw Object.assign(new Error("too many"), { status: 413 });
+          }
+          return { now: 1, channels: Object.fromEntries(names.map((n) => [n, n])) };
+        }
+        (async function () {
+          const all = await S.fetchData(getJSON, ["a", "b", "c", "d", "e"], 5);
+          let error = null;
+          try { await S.fetchData(getJSON, ["big"], 5); } catch (e) { error = e.message; }
+          console.log(JSON.stringify([Object.keys(all.channels), urls, error]));
+        })();"""
+    )
+    done = subprocess.run(
+        [NODE, str(page)], capture_output=True, text=True, timeout=60, check=True
+    )
+    channels, sizes, error = json.loads(done.stdout)
+    assert channels == ["a", "b", "c", "d", "e"]
+    assert sizes == [5, 3, 2, 1, 2, 1]
+    assert error == "too many"
 
 
 def run_overview(tmp_path, body: str):

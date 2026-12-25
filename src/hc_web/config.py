@@ -63,6 +63,10 @@ class Config:
     # Reverse proxies in front of the app whose X-Forwarded-For/-Proto/-Host
     # headers are trusted (the documented Apache setup is one hop); 0 trusts none
     proxy_hops: int = 1
+    # Limits of a single request; a larger one gets a 413
+    max_body_mb: float = 16
+    max_push_points: int = 100_000  # points, ticks and events together
+    max_data_points: int = 500_000  # in an answer of /data; the CSV has no limit
 
     def __post_init__(self):
         self.origin = _normalise_origin(self.origin)
@@ -95,6 +99,24 @@ class Config:
             "a whole number, 0 or more",
             hops,
         )
+        size = self.max_body_mb
+        _check(
+            "max_body_mb",
+            isinstance(size, int | float)
+            and not isinstance(size, bool)
+            and math.isfinite(size)
+            and size > 0,
+            "a number of megabytes greater than zero",
+            size,
+        )
+        for name in ("max_push_points", "max_data_points"):
+            limit = getattr(self, name)
+            _check(
+                name,
+                isinstance(limit, int) and not isinstance(limit, bool) and limit > 0,
+                "a whole number greater than zero",
+                limit,
+            )
 
     @property
     def rp_id(self) -> str:

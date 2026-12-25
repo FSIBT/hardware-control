@@ -7,9 +7,17 @@ import math
 import time
 from datetime import UTC, datetime
 
-from flask import Blueprint, abort, current_app, jsonify, make_response, request
+from flask import (
+    Blueprint,
+    Response,
+    abort,
+    current_app,
+    jsonify,
+    make_response,
+    request,
+)
 
-from . import auth, query
+from . import auth, db, query
 from .app import get_db
 from .ingest import PushError, ingest_push
 from .retention import maybe_cleanup
@@ -91,7 +99,9 @@ def push():
     if not isinstance(body, dict):
         return _error(400, "body must be a JSON object")
     try:
-        ingest_push(get_db(), token, body, now)
+        ingest_push(
+            get_db(), token, body, now, current_app.config["HC"].max_push_points
+        )
     except PushError as e:
         return _error(e.status, e.message)
     return jsonify({"ok": True})
@@ -116,10 +126,16 @@ def data():
     require_reader()
     now = time.time()
     names, since, until = _data_params()
+    limit = current_app.config["HC"].max_data_points
     try:
-        return jsonify(query.get_data(get_db(), names, since, until, now))
+        return jsonify(query.get_data(get_db(), names, since, until, now, limit))
     except query.UnknownChannel as e:
         return _error(404, f"unknown channel {e.args[0]}")
+    except query.TooManyPoints:
+        return _error(
+            413,
+            f"more than {limit} points; ask for fewer channels or a shorter time",
+        )
 
 
 def _iso(t: float) -> str:
@@ -145,31 +161,43 @@ def _csv_cell(v):
     return v
 
 
+def _csv_lines(rows) -> str:
+    out = io.StringIO()
+    csv.writer(out).writerows(rows)
+    return out.getvalue()
+
+
 @bp.get("/data.csv")
 def data_csv():
     """The points of ``/data`` as a download: ``time,time_iso,channel,value``.
 
     Channel by channel in the requested order, each oldest first. ``time`` is
-    unix seconds, an unknown value is an empty cell. Over ``MAX_CSV_POINTS``
-    points the answer is 413: the file is built in memory.
+    unix seconds, an unknown value is an empty cell. The file is sent while it
+    is read from the database, so its size is not limited.
     """
     require_reader()
     names, since, until = _data_params()
     try:
-        result = query.get_data(
-            get_db(), names, since, until, time.time(), max_points=query.MAX_CSV_POINTS
-        )
+        channels = query.find_channels(get_db(), names)
     except query.UnknownChannel as e:
         return _error(404, f"unknown channel {e.args[0]}")
-    except query.TooManyPoints:
-        return _error(413, "too many points to export; narrow the time range")
-    out = io.StringIO()
-    writer = csv.writer(out)
-    writer.writerow(["time", "time_iso", "channel", "value"])
-    for name, channel in result["channels"].items():
-        for t, v in channel["points"]:
-            writer.writerow([t, _iso(t), name, _csv_cell(v)])
-    response = make_response(out.getvalue())
+
+    database = current_app.config["HC"].database
+
+    def lines():
+        # the connection of the request is closed before the file is sent
+        conn = db.connect(database)
+        try:
+            yield _csv_lines([("time", "time_iso", "channel", "value")])
+            for name, row in channels:
+                for points in query.iter_points(conn, row["id"], since, until):
+                    yield _csv_lines(
+                        (t, _iso(t), name, _csv_cell(v)) for t, v in points
+                    )
+        finally:
+            conn.close()
+
+    response = Response(lines())
     response.headers["Content-Type"] = "text/csv; charset=utf-8"
     response.headers["Content-Disposition"] = 'attachment; filename="hc_web_data.csv"'
     response.headers["Cache-Control"] = "no-store"

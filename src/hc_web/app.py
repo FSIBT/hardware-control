@@ -11,9 +11,6 @@ from . import db
 from .config import Config, load_config
 
 
-MAX_BODY_BYTES = 16 * 1024 * 1024  # a push of 500 points is a few hundred kB
-
-
 def get_db() -> sqlite3.Connection:
     """Return the database connection of the current request."""
     if "db" not in g:
@@ -55,7 +52,7 @@ def create_app(config: Config | None = None) -> Flask:
             x_proto=config.proxy_hops,
             x_host=config.proxy_hops,
         )
-    app.config["MAX_CONTENT_LENGTH"] = MAX_BODY_BYTES
+    app.config["MAX_CONTENT_LENGTH"] = int(config.max_body_mb * 1024 * 1024)
     app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=30)
     app.config["SESSION_COOKIE_SECURE"] = config.secure_cookies
     app.config["SESSION_COOKIE_HTTPONLY"] = True

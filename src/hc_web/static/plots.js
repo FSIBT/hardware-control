@@ -159,6 +159,23 @@
     return out;
   }
 
+  // The points of the channels. If they are too many for one answer (413), ask
+  // for half of the channels at a time.
+  async function fetchData(getJSON, channels, since) {
+    try {
+      return await getJSON(
+        "/api/v1/data?channels=" + encodeURIComponent(channels.join(",")) + "&since=" + since
+      );
+    } catch (e) {
+      if (e.status !== 413 || channels.length < 2) throw e;
+    }
+    const half = Math.ceil(channels.length / 2);
+    const first = await fetchData(getJSON, channels.slice(0, half), since);
+    const second = await fetchData(getJSON, channels.slice(half), since);
+    Object.assign(first.channels, second.channels);
+    return first;
+  }
+
   window.hcSeries = {
     plain: plain,
     toX: toX,
@@ -166,6 +183,7 @@
     sampledSeries: sampledSeries,
     stateSeries: stateSeries,
     decimate: decimate,
+    fetchData: fetchData,
   };
 
   // --- page --------------------------------------------------------------------
@@ -201,16 +219,6 @@
   }
 
   // --- data ----------------------------------------------------------------------
-
-  function fetchUrls(since) {
-    const channels = model.channels.map(function (c) {
-      return experiment + "/" + c.name;
-    });
-    return [
-      "/api/v1/data?channels=" + encodeURIComponent(channels.join(",")) + "&since=" + since,
-      "/api/v1/events?since=" + since,
-    ];
-  }
 
   function noteCategory(ch, v) {
     if (v === null || v === undefined) return;
@@ -528,8 +536,10 @@
       // a little before the newest point, in case a publisher batch was split
       if (newest !== null) since = Math.max(since, newest - model.interval);
     }
-    const urls = fetchUrls(since);
-    const results = await Promise.all(urls.map(window.hc.getJSON));
+    const results = await Promise.all([
+      fetchData(window.hc.getJSON, model.channels.map(function (c) { return c.full; }), since),
+      window.hc.getJSON("/api/v1/events?since=" + since),
+    ]);
     apply(results[0], results[1], since, replace);
     drawStatus();
     drawPlots();

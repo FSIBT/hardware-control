@@ -118,6 +118,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The process title is the name of the program. Before, it was the name of the
   instrument that started last. Each instrument thread now has the name of its
   instrument, e.g. in `top -H`
+- Web monitor: `max_body_mb`, `max_push_points` and `max_data_points` in the
+  server config limit the size of one request, which gets a 413 if it is larger.
+  The plots and `HCWebServer` then ask for less at a time. The CSV download is
+  sent while it is read, and no longer has a limit
 
 ### Fixed
 - Virtual instruments are no longer queried for the `ONLINE` parameter in the

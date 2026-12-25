@@ -269,6 +269,16 @@ def test_an_oversized_body_gets_a_json_413(client, conn, clock, write_token):
     assert count(conn, "points") == 0
 
 
+def test_too_many_rows_get_a_413(client, server_app, conn, clock, write_token):
+    server_app.config["HC"].max_push_points = 3
+    points = [{"channel": "hv", "t": 990.0 + i, "v": i} for i in range(3)]
+    r = push(client, write_token, points=points, ticks=[1000.0])
+    assert r.status_code == 413
+    assert "at most 3" in r.get_json()["error"]
+    assert count(conn, "points") == 0
+    assert push(client, write_token, points=points).status_code == 200
+
+
 def test_a_body_at_the_limit_is_read(client, conn, clock, write_token):
     limit = client.application.config["MAX_CONTENT_LENGTH"]
     r = push(client, write_token, raw=b"[]" + b" " * (limit - 2))

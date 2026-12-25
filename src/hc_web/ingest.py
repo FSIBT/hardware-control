@@ -369,15 +369,27 @@ def _apply(conn, token: TokenInfo, p: dict, now: float) -> None:
 
 
 def ingest_push(
-    conn: sqlite3.Connection, token: TokenInfo, body: dict, now: float
+    conn: sqlite3.Connection,
+    token: TokenInfo,
+    body: dict,
+    now: float,
+    max_rows: int | None = None,
 ) -> None:
-    """Store a push in one transaction. Raises ``PushError`` (400, 403, 409)."""
+    """Store a push in one transaction. Raises ``PushError`` (400, 403, 409, 413).
+
+    ``max_rows`` limits the points, ticks and events together.
+    """
     if token.scope != "write":
         raise PushError(403, "token is read-only")
     try:
         parsed = _parse(body, now)
     except RecursionError:
         raise _bad("push is nested too deeply") from None
+    rows = sum(len(parsed[key]) for key in ("points", "ticks", "events"))
+    if max_rows is not None and rows > max_rows:
+        raise PushError(
+            413, f"{rows} points, ticks and events; at most {max_rows} are accepted"
+        )
     # Take the write lock up front, so the run-conflict check cannot race.
     conn.execute("BEGIN IMMEDIATE")
     try:

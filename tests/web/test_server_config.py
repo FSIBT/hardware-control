@@ -72,6 +72,22 @@ def test_a_refused_origin_does_not_print_a_password(tmp_path):
     assert "hunter2" not in str(info.value)
 
 
+@pytest.mark.parametrize(
+    "line",
+    [
+        "max_body_mb = 0",
+        'max_body_mb = "16"',
+        "max_body_mb = inf",
+        "max_push_points = 0",
+        "max_push_points = 1.5",
+        "max_data_points = true",
+    ],
+)
+def test_bad_limits_are_refused(tmp_path, line):
+    with pytest.raises(ConfigError, match=line.split()[0]):
+        load_config(write(tmp_path, config_text(extra=line + "\n")))
+
+
 @pytest.mark.parametrize("hops", ["0", "1", "3"])
 def test_proxy_hops_accepts_non_negative_integers(tmp_path, hops):
     cfg = load_config(write(tmp_path, config_text(extra=f"proxy_hops = {hops}\n")))

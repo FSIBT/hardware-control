@@ -679,3 +679,45 @@ def test_history_is_closed_with_the_driver_and_still_readable(live_server, make_
     driver.poll(force=True)
     driver.close()
     assert driver.history.points("B/hv") == [(pytest.approx(now), 2.5)]
+
+
+# -- answers with too many points ----------------------------------------------
+
+
+@pytest.mark.parametrize("limit", [4, 7, 100])
+def test_too_many_points_are_fetched_in_parts(live_server, make_driver, config, limit):
+    url, write, read = live_server
+    now = time.time()
+    publisher = Publisher(url, write)
+    times = [now - 3000 + 10 * i + (900 if i > 9 else 0) for i in range(20)]
+    points = [("hv", t, float(i)) for i, t in enumerate(times)]
+    states = [("ng_on", t, str(i % 2)) for i, t in enumerate(times)]
+    ticks = [p[1] for p in points]
+    publisher.push(points + states, now=now, ticks=ticks)
+
+    whole = make_driver(url, read)
+    assert whole.poll(force=True)
+    config.max_data_points = limit
+    parts = make_driver(url, read, history_file=config.database.parent / "parts.sqlite")
+    assert parts.poll(force=True)
+    for channel in ("B/hv", "B/ng_on"):
+        assert parts.history.points(channel) == whole.history.points(channel)
+        assert len(parts.history.points(channel)) == 20
+
+    def gaps(history):
+        """The end of the gap before the first point, and all the later gaps."""
+        first, *others = history.gaps("B")
+        return first[1], others
+
+    assert gaps(parts.history) == gaps(whole.history)
+    assert gaps(parts.history) == (times[0], [(times[9], times[10])])
+    assert parts.get_value("B_online") == whole.get_value("B_online")
+
+
+def test_a_limit_that_is_too_small_is_an_error(live_server, make_driver, config):
+    url, write, read = live_server
+    now = time.time()
+    Publisher(url, write).push([("hv", now - i / 100, 1.0) for i in range(5)], now=now)
+    config.max_data_points = 1
+    driver = make_driver(url, read, ["B/hv"], backfill_hours=0.01)
+    assert not driver.poll(force=True)

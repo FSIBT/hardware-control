@@ -9,9 +9,8 @@ import sqlite3
 DEFAULT_INTERVAL = 60.0
 OFFLINE_FACTOR = 3
 
-
-# Most points one CSV export may contain (it is built in memory).
-MAX_CSV_POINTS = 500_000
+# Points read at a time for a CSV export.
+CSV_CHUNK = 10_000
 
 
 class UnknownChannel(LookupError):
@@ -93,6 +92,51 @@ def covered(conn: sqlite3.Connection, experiment_id: int, t0: float, t1: float):
     return not gaps(conn, experiment_id, t0, t1, math.inf)
 
 
+def find_channels(
+    conn: sqlite3.Connection, channels: list[str]
+) -> list[tuple[str, sqlite3.Row]]:
+    """The rows of ``experiment/channel`` names, each once, in this order.
+
+    Raises ``UnknownChannel``.
+    """
+    found = []
+    for full in dict.fromkeys(channels):
+        experiment, _, name = full.partition("/")
+        row = conn.execute(
+            "SELECT c.id, c.kind, c.unit, c.label, e.id AS experiment_id, "
+            "e.name AS experiment, e.interval "
+            "FROM channels c JOIN experiments e ON e.id = c.experiment_id "
+            "WHERE e.name = ? AND c.name = ?",
+            (experiment, name),
+        ).fetchone()
+        if row is None:
+            raise UnknownChannel(full)
+        found.append((full, row))
+    return found
+
+
+def iter_points(
+    conn: sqlite3.Connection, channel_id: int, since: float, until: float | None
+):
+    """Lists of ``(t, v)`` of a channel, oldest first, ``CSV_CHUNK`` at a time.
+
+    Every list is a query of its own, so that a slow reader neither needs much
+    memory nor keeps the database from cleaning up its write-ahead log.
+    """
+    upper = math.inf if until is None else until
+    sql = "SELECT t, v FROM points WHERE channel_id = ? AND t {} ? AND t <= ? ORDER BY t LIMIT ?"
+    compare, start = ">=", since
+    while True:
+        rows = conn.execute(
+            sql.format(compare), (channel_id, start, upper, CSV_CHUNK)
+        ).fetchall()
+        if rows:
+            yield [(r["t"], _clean(r["v"])) for r in rows]
+        if len(rows) < CSV_CHUNK:
+            return
+        compare, start = ">", rows[-1]["t"]
+
+
 def get_data(
     conn: sqlite3.Connection,
     channels: list[str],
@@ -109,19 +153,7 @@ def get_data(
     ``now`` (a skewed publisher clock must not hide its newest points), while
     the gaps cover ``[since, now]``.
     """
-    found = []
-    for full in dict.fromkeys(channels):
-        experiment, _, name = full.partition("/")
-        row = conn.execute(
-            "SELECT c.id, c.kind, c.unit, c.label, e.id AS experiment_id, "
-            "e.name AS experiment, e.interval "
-            "FROM channels c JOIN experiments e ON e.id = c.experiment_id "
-            "WHERE e.name = ? AND c.name = ?",
-            (experiment, name),
-        ).fetchone()
-        if row is None:
-            raise UnknownChannel(full)
-        found.append((full, row))
+    found = find_channels(conn, channels)
 
     upper = math.inf if until is None else until
     out_channels = {}

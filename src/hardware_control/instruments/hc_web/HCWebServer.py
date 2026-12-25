@@ -298,6 +298,42 @@ class HCWebServer(Instrument):
             candidates.append(gap)  # what we do not know yet: from its start
         return min(candidates or states)
 
+    def _fetch(self, channels: list[str], since: float, until: float | None = None):
+        """The answer of the server for channels of one experiment.
+
+        If the points are too many for one answer (413), ask for half of the
+        channels at a time, and for half of the time once it is only one.
+        """
+        try:
+            return self._client.data(channels, since, until)
+        except WebClientError as e:
+            if e.status != 413:
+                raise
+            middle = (since + (time.time() if until is None else until)) / 2
+            if len(channels) == 1 and middle - since < 1:
+                raise
+        if len(channels) > 1:
+            half = len(channels) // 2
+            answer = self._fetch(channels[:half], since, until)
+            other = self._fetch(channels[half:], since, until)
+            answer["channels"].update(other["channels"])
+            return answer
+        first = self._fetch(channels, since, middle)
+        answer = self._fetch(channels, middle, until)
+        for name, data in answer["channels"].items():
+            data["before"] = first["channels"][name]["before"]
+            data["points"] = first["channels"][name]["points"] + data["points"]
+        for name, data in answer["experiments"].items():
+            earlier, later = first["experiments"][name]["gaps"], data["gaps"]
+            # A gap at the end of the first part goes on in the second one.
+            # Otherwise it is no gap, the data has only not arrived yet.
+            if earlier and earlier[-1][1] == middle:
+                start, _ = earlier.pop()
+                if later and later[0][0] == middle:
+                    later[0] = [start, later[0][1]]
+            data["gaps"] = earlier + later
+        return answer
+
     def _poll_experiment(self, experiment: str, status: dict) -> set[str]:
         """Fetch one experiment and update its values; returns channels not found."""
         pairs = self._experiments[experiment]
@@ -313,7 +349,7 @@ class HCWebServer(Instrument):
         online = bool(info["online"])
         if present:
             since = self._since(present, kinds, experiment, time.time())
-            answer = self._client.data(present, since)
+            answer = self._fetch(present, since)
             online = bool(answer["experiments"][experiment]["online"])
             for channel, data in answer["channels"].items():
                 points = [(t, v) for t, v in data["points"]]
