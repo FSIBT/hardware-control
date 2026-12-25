@@ -36,6 +36,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `scipy` is no longer installed with hardware-control, since nothing in it uses
   it any more. If your own program imports it, install it yourself (`pip install
   scipy`).
+- `Keithley_2400`, `Keithley_2001` and `HP_33401A`: `FETCH` and `DATA` are now
+  parameters to read, not commands. As commands, their reply was never read and
+  returned as the value of the next parameter. `HP_33401A`: `CONF_RES` and
+  `CONF_4RES` return the present configuration (not tested on hardware)
 
 ### Added
 - Remote access modes: off, read-only and full control, with an optional time

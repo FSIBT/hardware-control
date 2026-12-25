@@ -42,8 +42,10 @@ class Keithley_2001(Instrument):
 
         ## add some low level command
         self.add_command(f"SEND_TRIG", f"*TRG")
-        self.add_command(f"FETCH", f":FETC?")
-        self.add_command(f"DATA", f":DATA?")
+
+        # queries: these return the last reading
+        self.add_parameter("FETCH", read_command=":FETC?")
+        self.add_parameter("DATA", read_command=":DATA?")
 
         ## add high level measurement command for resistance
         self.add_parameter(

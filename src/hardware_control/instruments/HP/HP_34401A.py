@@ -31,6 +31,10 @@ class HP_33401A(Instrument):
             * 2 wire automated resistance measurement
         * MEAS_4RES (*float*)
             * 4 wire automated resistance measurement
+        * FETCH (*str*)
+            * Readings of the last INIT command
+        * CONF_RES, CONF_4RES (*str*)
+            * Present configuration of the multimeter
 
     """
 
@@ -53,14 +57,16 @@ class HP_33401A(Instrument):
         self.add_command("SET_TRIG_EXT", "TRIG:SOUR EXT")
         self.add_command("SET_TRIG_INT", "TRIG:SOUR INT")
         self.add_command("INIT", "INIT")
-        self.add_command("FETCH", "FETC?")
         self.add_command("REMOTE", "SYSTEM:REMOTE")
+
+        # returns the readings of the last INIT
+        self.add_parameter("FETCH", read_command="FETC?")
 
         ## add high level measurement command for resistance
         self.add_parameter("MEAS_RES", read_command="MEAS:RES?")
         self.add_parameter("MEAS_4RES", read_command="MEAS:FRES?")
-        self.add_parameter("CONF_RES", read_command="CONF:RES?")
-        self.add_parameter("CONF_4RES", read_command="CONF:FRES?")
+        self.add_parameter("CONF_RES", read_command="CONF?")
+        self.add_parameter("CONF_4RES", read_command="CONF?")
 
     def enable_remote(self):
         """Change connection to enable remote commands."""
