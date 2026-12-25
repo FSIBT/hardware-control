@@ -161,6 +161,28 @@ def test_all_datasets_and_files_that_exist(dialogs, tmp_path):
     assert save_datasets(None, datasets) == files
 
 
+def test_ask_if_the_ending_was_added(dialogs, tmp_path):
+    (tmp_path / "x.csv").write_text("important")
+    dialogs.filter = next(t for t, name in file_filters().items() if name == "CSV")
+    dialogs.filename = str(tmp_path / "x")
+    dialogs.replace = False
+    assert save_datasets(None, [dataset("a")]) == []
+    assert "x.csv" in dialogs.shown[0][1]
+    assert (tmp_path / "x.csv").read_text() == "important"
+    # the file dialog has already asked for this one
+    dialogs.filename = str(tmp_path / "x.csv")
+    assert save_datasets(None, [dataset("a")]) == [tmp_path / "x.csv"]
+    assert len(dialogs.shown) == 1
+
+
+def test_similar_names(dialogs, tmp_path):
+    dialogs.filename = str(tmp_path / "x.csv")
+    names = ["a b", "a/b", "A_B", "a_b-2"]
+    files = save_datasets(None, [dataset(name) for name in names])
+    assert [Dataset.load(file).name for file in files] == names
+    assert len({file.name.lower() for file in files}) == 4
+
+
 def test_errors_are_shown(dialogs, tmp_path, caplog):
     dialogs.filename = str(tmp_path / "missing" / "x.csv")
     assert save_datasets(None, [dataset("a")]) == []

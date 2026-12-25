@@ -6,12 +6,15 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, fields, replace
 import io
 import json
+import logging
 import os
 from pathlib import Path
 import tempfile
 from typing import Any
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 TIME = "time:time"
 # version of the files, to be able to read them if they change later
@@ -20,6 +23,10 @@ FORMAT_VERSION = 1
 
 class FormatError(ValueError):
     """The file is damaged, or was not written by hardware-control."""
+
+
+class NewerFormat(FormatError):
+    """The file was written by a newer version of hardware-control."""
 
 
 class DifferentFile(ValueError):
@@ -144,9 +151,9 @@ class Info:
 
 
 def check_version(version: Any) -> None:
-    """Raise a FormatError if the file is from a newer version."""
+    """Raise a NewerFormat error if the file is from a newer version."""
     if not isinstance(version, int) or version > FORMAT_VERSION:
-        raise FormatError(
+        raise NewerFormat(
             f"the file has the format {version}, please update hardware-control"
         )
 
@@ -190,24 +197,35 @@ class Table:
         )
 
 
-def merge_info(old: Info, new: Info) -> Info:
+def merge_info(old: Info, new: Info, same_units: bool = True) -> Info:
     """Return what a file needs after adding rows with other columns.
 
     New columns are added at the end. Names and units are the latest ones, but the
     type stays the one of the file, since the values were written with it.
 
+    Parameters
+    ----------
+    same_units
+        If False, a column can have another unit than before, and gets the latest one
+
     Raises
     ------
     DifferentFile
-        If the file belongs to another dataset
+        If the file belongs to another dataset, or a column has another unit
     """
     if old.dataset != new.dataset:
         raise DifferentFile(f"the file belongs to the dataset '{old.dataset}'")
     latest = {column.key: column for column in new.columns}
-    columns = [
-        replace(latest[c.key], type=c.type) if c.key in latest else c
-        for c in old.columns
-    ]
+    columns = []
+    for c in old.columns:
+        if (now := latest.get(c.key)) is not None:
+            if same_units and c.unit and now.unit and c.unit != now.unit:
+                raise DifferentFile(
+                    f"the unit of {c.key} is '{c.unit}' and not '{now.unit}'"
+                )
+            # the unit is not known before a remote instrument has connected
+            c = replace(now, type=c.type, unit=now.unit or c.unit)
+        columns.append(c)
     known = set(old.keys)
     columns += [c for c in new.columns if c.key not in known]
     started = {run.get("started") for run in old.runs}
@@ -215,11 +233,20 @@ def merge_info(old: Info, new: Info) -> Info:
     return Info(old.dataset, columns, runs)
 
 
-def merge_tables(tables: Iterable[Table]) -> Table:
-    """Put the rows of several tables below each other. Missing values are None."""
+def merge_tables(tables: Iterable[Table], same_units: bool = False) -> Table:
+    """Put the rows of several tables below each other. Missing values are None.
+
+    Parameters
+    ----------
+    same_units
+        If True, a column with different units is an error, see :func:`merge_info`
+    """
     info, data, length = None, {}, 0
     for table in tables:
-        info = table.info if info is None else merge_info(info, table.info)
+        if info is None:
+            info = table.info
+        else:
+            info = merge_info(info, table.info, same_units)
         for column in info.columns:
             values = data.setdefault(column.key, [None] * length)
             values.extend(table.data.get(column.key) or [None] * len(table))
@@ -239,7 +266,10 @@ def plain(value: Any) -> Any:
     if value is None or type(value) in (float, int, bool, str, bytes, list, dict):
         return value
     if isinstance(value, np.generic):
-        return plain(value.item())
+        item = value.item()
+        if isinstance(item, np.generic):  # Python has no such type, e.g. longdouble
+            return float(item) if isinstance(item, np.floating) else str(item)
+        return plain(item)
     if isinstance(value, np.ndarray):
         return value.tolist() if value.dtype.hasobject else value
     if isinstance(value, tuple):
@@ -248,6 +278,22 @@ def plain(value: Any) -> Any:
         if isinstance(value, python_type):
             return python_type(value)
     return str(value)
+
+
+def plain_key(key: Any) -> Any:
+    """Convert a key of a dictionary like :func:`plain`, e.g. a tuple to text."""
+    result = plain(key)
+    return str(key) if isinstance(result, list | dict | np.ndarray) else result
+
+
+def all_plain(value: Any) -> Any:
+    """Convert a value like :func:`plain`, and also what is in lists and dictionaries."""
+    value = plain(value)
+    if isinstance(value, list):
+        return [all_plain(v) for v in value]
+    if isinstance(value, dict):
+        return {plain_key(k): all_plain(v) for k, v in value.items()}
+    return value
 
 
 def type_of(value: Any) -> str | None:
@@ -298,7 +344,7 @@ def pack(value: Any) -> Any:
     if isinstance(value, dict):
         if all(type(k) is str and not k.startswith("__") for k in value):
             return {k: pack(v) for k, v in value.items()}
-        return {"__items__": [[pack(k), pack(v)] for k, v in value.items()]}
+        return {"__items__": [[pack(plain_key(k)), pack(v)] for k, v in value.items()]}
     if isinstance(value, list):
         return [pack(v) for v in value]
     return value

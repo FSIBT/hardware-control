@@ -35,8 +35,35 @@ def file_filters() -> dict[str, str]:
     return filters
 
 
-def ask_filename(parent: QWidget | None, suggestion: str) -> tuple[Path, str] | None:
-    """Return the filename and the format, or None if the user cancels."""
+def confirm_replace(
+    parent: QWidget | None, title: str, files: list[Path], entered: str | Path
+) -> bool:
+    """Ask before files are replaced. Return False if the user does not want this.
+
+    Parameters
+    ----------
+    files
+        What will be written
+    entered
+        The name from the file dialog, which has already asked for exactly this one
+    """
+    old = [file.name for file in files if file.exists() and file != Path(entered)]
+    if not old:
+        return True
+    reply = QMessageBox.question(
+        parent, title, "Replace these files?\n\n" + "\n".join(old)
+    )
+    return reply == QMessageBox.StandardButton.Yes
+
+
+def ask_filename(
+    parent: QWidget | None, suggestion: str
+) -> tuple[Path, str, str] | None:
+    """Return the filename, the format, and the name that was entered.
+
+    The filename can have an ending that was not entered. Returns None if the user
+    cancels.
+    """
     filters = file_filters()
     name, selected = QFileDialog.getSaveFileName(
         parent, "Save Data", suggestion, ";;".join(filters)
@@ -44,10 +71,24 @@ def ask_filename(parent: QWidget | None, suggestion: str) -> tuple[Path, str] | 
     if not name:
         return None
     try:
-        return Path(name), storage.format_of(name)
+        return Path(name), storage.format_of(name), name
     except storage.FormatError:
         file_format = filters.get(selected, "SQLITE")
-        return storage.complete_path(name, file_format), file_format
+        return storage.complete_path(name, file_format), file_format, name
+
+
+def unique_names(names: list[str]) -> list[str]:
+    """Add a number to names that are the same, also with other upper and lower case."""
+    used, result = {name.casefold() for name in names}, []
+    seen = set()
+    for name in names:
+        new, number = name, 1
+        while new.casefold() in seen or (number > 1 and new.casefold() in used):
+            number += 1
+            new = f"{name}-{number}"
+        seen.add(new.casefold())
+        result.append(new)
+    return result
 
 
 def save_datasets(parent: QWidget | None, datasets: list[Dataset]) -> list[Path]:
@@ -67,21 +108,13 @@ def save_datasets(parent: QWidget | None, datasets: list[Dataset]) -> list[Path]
     answer = ask_filename(parent, suggestion)
     if answer is None:
         return []
-    path, file_format = answer
+    path, file_format, entered = answer
     paths = [path]
     if len(datasets) > 1:
-        paths = [
-            path.with_name(f"{path.stem}-{safe_filename(d.name)}{path.suffix}")
-            for d in datasets
-        ]
-    # the file dialog only asks for exactly the name that was entered
-    old = [p.name for p in paths if p.exists() and p != path]
-    if old:
-        reply = QMessageBox.question(
-            parent, "Save Data", "Replace these files?\n\n" + "\n".join(old)
-        )
-        if reply != QMessageBox.StandardButton.Yes:
-            return []
+        names = unique_names([safe_filename(d.name) for d in datasets])
+        paths = [path.with_name(f"{path.stem}-{n}{path.suffix}") for n in names]
+    if not confirm_replace(parent, "Save Data", paths, entered):
+        return []
     saved = []
     for dataset, filename in zip(datasets, paths, strict=True):
         try:

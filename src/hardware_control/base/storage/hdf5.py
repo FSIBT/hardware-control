@@ -5,15 +5,16 @@ Each column is an array with its key as the name ("/" is replaced by "_"). The g
 does not fit in the array and is in the group "_other" as JSON, and 3 for a whole number
 in an array of floats. Needs the package h5py.
 
-A program that is stopped while it writes to an HDF5 file can damage all of it. Rows are
-therefore added to a copy, which then replaces the file. This takes longer for a large
-file, so use a new file every day if there is a lot of data.
+A program that is stopped while it writes to an HDF5 file can damage all of it, and the
+library does not always report a full disk. Rows are
+therefore added to a copy in memory, which then replaces the file. This takes longer for a
+large file, so use a new file every day if there is a lot of data.
 """
 
 from collections.abc import Iterable
+import io
 import json
 from pathlib import Path
-import shutil
 from typing import Any
 
 import numpy as np
@@ -28,7 +29,7 @@ from .common import (
     is_clean_text,
     merge_info,
     plain,
-    replacing,
+    replace_file,
     to_text,
 )
 
@@ -53,21 +54,21 @@ def _h5py():
 require = _h5py
 
 
-def _open(path: Path, mode: str):
+def _open(path: Path):
+    """Open a file for reading."""
     h5py = _h5py()
-    if mode == "r":
-        # otherwise a missing file has the same error as a damaged one
-        with open(path, "rb"):
-            pass
-    if mode != "w" and not h5py.is_hdf5(path):
+    # otherwise a missing file has the same error as a damaged one
+    with open(path, "rb"):
+        pass
+    if not h5py.is_hdf5(path):
         raise FormatError(f"{path} is not an HDF5 file")
     try:
-        file = h5py.File(path, mode)
+        file = h5py.File(path, "r")
     except OSError as e:
-        if "truncated" in str(e):
+        if e.errno is None:  # not an error of the computer
             raise FormatError(f"{path} is damaged: {e}") from e
         raise
-    if mode != "w" and "_info" not in file:
+    if "_info" not in file:
         file.close()
         raise FormatError(f"{path} is not a dataset of hardware-control")
     return file
@@ -152,22 +153,33 @@ def _extend(dataset, start: int, values: list) -> None:
 def append(path: Path, table: Table) -> None:
     """Add rows to a file, and create it if needed. Either all rows are added or none."""
     path = Path(path)
-    new = not path.exists() or not path.stat().st_size
-    if not new:
-        # before the copy, which can take a while
-        merge_info(read_info(path), table.info)
-    with replacing(path) as temporary:
-        if not new:
-            shutil.copyfile(path, temporary)
-        with _open(temporary, "w" if new else "r+") as file:
-            _append(file, table, new)
+    if not path.exists() or not path.stat().st_size:
+        write(path, [table])
+        return
+    # before the whole file is read, which can take a while
+    merge_info(read_info(path), table.info)
+    content = io.BytesIO(path.read_bytes())
+    try:
+        with _h5py().File(content, "r+") as file:
+            _append(file, table, new=False)
+    except (OSError, KeyError) as e:  # there are no other reasons in memory
+        raise FormatError(f"{path} is damaged: {e}") from e
+    _replace(path, content)
 
 
 def write(path: Path, tables: Iterable[Table]) -> None:
     """Write a new file, or replace the old one once the new one is complete."""
-    with replacing(path) as temporary, _open(temporary, "w") as file:
+    content = io.BytesIO()
+    with _h5py().File(content, "w") as file:
         for i, table in enumerate(tables):
             _append(file, table, new=i == 0)
+    _replace(path, content)
+
+
+def _replace(path: Path, content: io.BytesIO) -> None:
+    # The library of HDF5 can lose data or crash if the disk is full, Python cannot
+    with replace_file(path, "wb") as file:
+        file.write(content.getbuffer())
 
 
 def _append(file, table: Table, new: bool) -> None:
@@ -222,7 +234,7 @@ def _read_column(file, name: str, rows: int, column_type: str | None) -> list[An
 
 def read_info(path: Path) -> Info:
     """Return the name of the dataset and the columns, without the data."""
-    with _open(path, "r") as file:
+    with _open(path) as file:
         return _read_info(file)
 
 
@@ -233,13 +245,15 @@ def read(
     keys: Iterable[str] | None = None,
 ) -> Table:
     """Return the rows from start to end, by default all."""
-    with _open(path, "r") as file:
+    with _open(path) as file:
         info, names, rows = _read_info(file), _names(file), int(file.attrs["rows"])
         try:
             data = {
                 c.key: _read_column(file, names[c.key], rows, c.type)
                 for c in info.columns
             }
-        except (KeyError, ValueError) as e:
+        except (KeyError, ValueError, OSError) as e:
+            if isinstance(e, OSError) and e.errno is not None:
+                raise
             raise FormatError(f"{path} is damaged: {e}") from e
     return Table(info, data).between(start, end).only(keys)

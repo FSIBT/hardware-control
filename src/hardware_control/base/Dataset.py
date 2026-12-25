@@ -16,7 +16,8 @@ from PyQt6.QtCore import QObject, QTimer
 from . import storage
 from .config import safe_filename
 from .storage import TIME, Column, Info, Table
-from .storage.target import Target
+from .storage.sqlite import Part, read_info
+from .storage.target import Target, older_parts, read_older
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -89,6 +90,10 @@ class Dataset(QObject):
         # where the rows are written, and which ones are still missing there
         self._autosave_target: Target | None = None
         self._history_target: Target | None = None
+        # all files of the autosave since the start of the program
+        self._targets: dict[tuple, Target] = {}
+        # files that are no longer used, but the last rows could not be written yet
+        self._finishing: list[Target] = []
 
         # the number of rows to keep in memory
         self.max_rows = 100_000
@@ -101,6 +106,8 @@ class Dataset(QObject):
         # the first row, and the time, from which on data belongs to this run
         self._start_row = 0
         self._start_time: float | None = None
+        # the latest time of the rows that are no longer in memory
+        self._latest_removed = -math.inf
         # the columns of a dataset that was loaded from a file
         self._loaded_columns: dict[str, Column] = {}
 
@@ -143,25 +150,46 @@ class Dataset(QObject):
 
     @property
     def start_time(self) -> float | None:
-        """The time of the first row since the start, or since :meth:`clear`."""
+        """The time of the oldest row since the start, or since :meth:`clear`."""
         return self._start_time
 
-    def older_files(self) -> Callable[[], list[Path]] | None:
-        """Return a function for the SQLite files with rows that are not in memory.
+    def older_parts(
+        self, start: float | None = None, before: bool = True
+    ) -> Callable[[], list[Part]] | None:
+        """Return a function for the parts of files with rows that are not in memory.
 
         The function looks at the files and can run in another thread. This is None if
-        nothing is saved.
+        nothing is saved, or if all rows since the start time are in memory.
+
+        Parameters
+        ----------
+        start
+            In seconds since 1970. By default all rows.
+        before
+            Also return the rows from before the start of the program
         """
-        if (target := self._history()) is None:
+        if start is not None and start > self._latest_removed:
+            times = self.data.get(TIME)
+            if times and times[0] <= start:
+                return None
+        targets = [self._history(), *self._targets.values()]
+        if (history := getattr(self.app, "history", None)) and history.directory:
+            targets.append(self._app_history())
+        targets = list(dict.fromkeys(t for t in targets if t is not None))
+        if not targets:
             return None
-        name = self.name
-        return lambda: target.files(name)
+        rows = (0 if before else self._start_row), self._first_row
+        return lambda: older_parts(targets, self.name, *rows, before)
 
     def clear(self) -> None:
         """Delete all data, also the history of the App.
 
-        Files that were saved, or that autosave writes to, are not changed.
+        Files that were saved, or that autosave writes to, are not changed. Autosave
+        first writes the rows that are still missing in its file.
         """
+        if self._autosave_target is not None:
+            self._finish(self._autosave_target)
+        self._latest_removed = -math.inf
         self._first_row += len(self)
         self._start_row, self._start_time = self._first_row, None
         self.data = defaultdict(list)
@@ -169,6 +197,7 @@ class Dataset(QObject):
         if (target := self._history_target) is not None:
 
             def delete():
+                target.leftover, target.segments = [], []
                 for file in target.files(self.name):
                     storage.sqlite.delete_all(file)
 
@@ -291,8 +320,12 @@ class Dataset(QObject):
     ) -> None:
         """Save new rows to a file from now on.
 
+        This also writes the rows that are already in memory. If you call it again with
+        the same file, it goes on with the first row that is not in the file.
+
         An existing file is never replaced: the new rows are added to it. If it belongs
         to something else, or cannot take the columns, "-2" is added to the filename.
+        The same happens if a column has another unit than before.
 
         Parameters
         ----------
@@ -327,9 +360,7 @@ class Dataset(QObject):
             daily = new_file == "daily" or (
                 new_file is None and file_format == "PARQUET"
             )
-            self._autosave_target = Target(
-                file_format, self.autosave_filename, daily, self._first_row
-            )
+            self._autosave_target = self._get_target(file_format, daily)
         elif new_file == "daily":
             raise ValueError(f"new_file is not possible for the format {file_format}")
         self.autosave_enabled = True
@@ -341,9 +372,23 @@ class Dataset(QObject):
             f" Interval: {self.autosave_interval} s"
         )
 
+    def _get_target(self, file_format: str, daily: bool) -> Target:
+        """Return where to write, and which rows are already there."""
+        new = Target(file_format, self.autosave_filename, daily, self._first_row)
+        key = (file_format, new.path.resolve(), daily)
+        old = self._targets.get(key)
+        if old is not None and (
+            old.current_file is None or old.leftover or old.current_file.exists()
+        ):
+            return old
+        self._targets[key] = new
+        return new
+
     def stop_autosave(self) -> None:
         """Save the last rows and stop saving."""
-        if self.autosave_enabled:
+        if self._autosave_target is not None:
+            self._finish(self._autosave_target)
+        elif self.autosave_enabled:
             self.autosave()
         self.autosave_enabled = False
         self.autosave_timer.stop()
@@ -410,6 +455,11 @@ class Dataset(QObject):
 
         This is not needed if autosave writes SQLite files, which are then the history.
         """
+        self._finishing = [t for t in self._finishing if t.leftover]
+        for target in self._finishing:
+            if not target.busy:  # it did not work before
+                target.busy = True
+                self._run(target.write)
         target = self._history()
         if target is not None and target is self._history_target:
             self._write(target)
@@ -423,18 +473,39 @@ class Dataset(QObject):
         history = getattr(self.app, "history", None)
         if history is None or history.directory is None:
             return None
+        return self._app_history()
+
+    def _app_history(self) -> Target:
+        """The files in the history of the App, which needs a directory."""
         if self._history_target is None:
-            path = history.directory / safe_filename(self.name)
+            path = self.app.history.directory / safe_filename(self.name)
             self._history_target = Target("SQLITE", path, next_row=self._first_row)
         return self._history_target
 
     def close(self) -> None:
         """Save the last rows, called by the App at the end."""
+        targets = list(self._finishing)
+        if self._autosave_target is None:
+            self.autosave()  # a format that was added to the App
+        if self.data:
+            targets += self.targets
+        for target in dict.fromkeys(targets):
+            self._finish(target)
+            self._run(lambda target=target: self._report_unsaved(target))
+        if self._history_target in targets:
+            self._run(self.app.history.limit_size)
         for timer in (self.update_timer, self.history_timer, self.autosave_timer):
             timer.stop()
-        self.autosave()
-        if self.data:
-            self.write_history()
+
+    def _report_unsaved(self, target: Target) -> None:
+        """Say what is lost at the end of the program. Runs in the thread."""
+        if target.leftover:
+            first, table = target.leftover[-1]
+            count = first + len(table) - max(target.next_row, target.leftover[0][0])
+            logger.error(
+                f"The last {count} rows of dataset '{self.name}' could not be saved to"
+                f" {target.path}: {target.error}"
+            )
 
     def _run(self, job: Callable[[], None]) -> None:
         """Run a function in the thread of the App that writes files."""
@@ -448,13 +519,36 @@ class Dataset(QObject):
         """Write the rows that are not in a file yet."""
         if target.busy:
             return
-        first_row = max(target.next_row, self._first_row)
-        start = first_row - self._first_row
-        if start >= len(self):
+        first_row, table = self._missing_rows(target)
+        if not len(table) and not target.leftover:
             return
-        table = self._in_memory().part(start, len(self))
         target.busy = True
         self._run(lambda: target.write(table, first_row))
+
+    def _missing_rows(self, target: Target, first_row: int = 0) -> tuple[int, Table]:
+        """Return the rows that are not in a file yet, and the number of the first."""
+        first_row = max(target.next_row, self._first_row, first_row)
+        start = min(first_row - self._first_row, len(self))
+        return first_row, self._in_memory().part(start, len(self))
+
+    def _finish(self, target: Target) -> None:
+        """Write all rows so far, also if the dataset forgets them after this.
+
+        If this fails, it is tried again together with the history.
+        """
+        # the thread removes what it has written, and what is written twice
+        waiting = list(target.leftover)
+        end = waiting[-1][0] + len(waiting[-1][1]) if waiting else 0
+        first_row, table = self._missing_rows(target, end)
+        if len(table):
+            target.leftover.append((first_row, table))
+        if target.leftover:
+            if target not in self._finishing:
+                self._finishing.append(target)
+            target.busy = True
+            self._run(target.write)
+            if not self.history_timer.isActive():
+                self.history_timer.start(1_000 * HISTORY_INTERVAL)
 
     def _in_memory(self) -> Table:
         """Return the rows in self.data."""
@@ -497,23 +591,29 @@ class Dataset(QObject):
         """
         start, end = to_seconds(start), to_seconds(end)
         columns = None if columns is None else set(columns)
-        return storage.merge_tables(self._tables(start, end, columns))
+        parts = self._older_parts(start)
+        return storage.merge_tables(self._tables(parts, start, end, columns))
+
+    def _older_parts(self, start: float | None = None) -> list[Part]:
+        """Return the parts of files for the rows since a time that are not in memory."""
+        if start is None and self._first_row == self._start_row:
+            return []
+        before = start is not None
+        if before and self._start_time is not None and start >= self._start_time:
+            before = False
+        older = self.older_parts(start, before)
+        return [] if older is None else older()
 
     def _tables(
         self,
+        parts: list[Part],
         start: float | None = None,
         end: float | None = None,
         columns: set[str] | None = None,
     ) -> Iterator[Table]:
         """Return the rows from the files and from memory, the oldest first."""
         memory = self._in_memory()
-        times = memory.data.get(TIME)
-        first = times[0] if times else math.inf
-        begin = self._start_time if start is None else start
-        if begin is not None and begin < first and (target := self._history()):
-            before = math.nextafter(first, -math.inf)
-            before = before if end is None else min(before, end)
-            yield from target.tables(memory.info, begin, before, columns)
+        yield from read_older(parts, start, end, columns)
         yield memory.between(start, end).only(columns)
 
     def save(self, filename: str | Path, file_format: str | None = None) -> None:
@@ -552,7 +652,13 @@ class Dataset(QObject):
             target = self._autosave_target
             if target is not None and path in (target.path, target.current_file):
                 raise ValueError(f"autosave uses {path}, choose another filename")
-            storage.save(file_format, path, self._tables())
+            parts = self._older_parts()
+            # all columns, since some may have been added later
+            info = Info(self.name)
+            for file in dict.fromkeys(part.file for part in parts):
+                info = storage.merge_info(info, read_info(file), same_units=False)
+            info = storage.merge_info(info, self._in_memory().info, same_units=False)
+            storage.save(file_format, path, self._tables(parts), info)
         logger.debug(f"Saved dataset {self.name} to {filename} as {file_format}.")
 
     @classmethod
@@ -595,7 +701,8 @@ class Dataset(QObject):
         logger.debug(f"Updating data in Dataset {self.name}.")
 
         now = time.time()
-        if self._start_time is None:
+        # it can also be earlier, if the clock of the computer was set back
+        if self._start_time is None or now < self._start_time:
             self._start_time = now
         self.data[TIME].append(now)
 
@@ -626,7 +733,8 @@ class Dataset(QObject):
         if count == 0:
             return
         history = self._history()
-        saved = min((t.next_row for t in self.targets), default=self._first_row + count)
+        active = self._active_targets()
+        saved = min((t.next_row for t in active), default=self._first_row + count)
         count = min(count, saved - self._first_row)
         if count <= 0:
             return
@@ -635,6 +743,8 @@ class Dataset(QObject):
                 f"Dataset '{self.name}' only keeps the last {len(self) - count} rows, since"
                 " the App has no history"
             )
+        removed = [t for t in self.data.get(TIME, [])[:count] if t is not None]
+        self._latest_removed = max([self._latest_removed, *removed])
         for column in self.data.values():
             self._array_memory -= sum(
                 value.nbytes
@@ -646,7 +756,17 @@ class Dataset(QObject):
 
     @property
     def targets(self) -> list[Target]:
-        """Where the rows are saved: the file of the autosave, and the history."""
+        """Where the rows are saved: the file of the autosave, and the history.
+
+        This also has the files of an earlier autosave that could not be finished.
+        """
+        targets = self._active_targets()
+        return targets + [
+            t for t in self._finishing if t.leftover and t.error and t not in targets
+        ]
+
+    def _active_targets(self) -> list[Target]:
+        """The files that get new rows."""
         history, autosave = self._history(), self._autosave_target
         # the file of the autosave can also be the history
         targets = [autosave] if autosave is history else [autosave, history]

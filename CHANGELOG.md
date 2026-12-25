@@ -23,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   program. The default filename has the name of the dataset
 - The format TXT is replaced by CSV, and `save_txt()`, `save_json()`, `save_pickle()`,
   `save_npy()`, and `header_get_instruments()` of a Dataset by `save()`
+- A column that gets another unit is written to a new file with `-2` in its name, so that a
+  file never has values with different units in one column
 - The files have a description of the columns, in JSON, pickle, and npy files with the
   key `_info`
 - "Save Data" in the menu saves a file for each dataset
@@ -223,6 +225,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   still going on. Before, the ramp went on and raised the value again
 - Requests to a busy instrument keep their order if it matters. Before, off, on, and off
   again ended with on, since the second "off" took the place of the first one
+- "Save Data" and the export of `hc-data-browser` ask before they replace a file, also if the
+  ending was not entered. Datasets with similar names no longer overwrite each other
+- "Erase Dataset data" and a change of the autosave file no longer lose the last rows
 - An error in a hook or a widget no longer stops the messages of all other instruments
 - Drivers for CAEN, Spellman, Adam, TPI, SRS DG535, Lake Shore, and Picoscope report a value
   that the instrument refused as failed (only tested with simulated instruments)

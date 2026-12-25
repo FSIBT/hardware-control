@@ -91,7 +91,7 @@ def append(path: Path, table: Table) -> None:
     """Add rows to a file, which writes the whole file again."""
     path = Path(path)
     if path.exists() and path.stat().st_size:
-        table = merge_tables([read(path), table])
+        table = merge_tables([read(path), table], same_units=True)
     write(path, table)
 
 

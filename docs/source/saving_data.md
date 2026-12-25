@@ -22,9 +22,10 @@ New rows are added to the file every 10 s (SQLite) or 120 s (all others). Use `i
 change this. With `new_file="daily"` a new file is started every day at midnight. A dataset
 can write to one file at a time.
 
+- The first call also writes the rows that are already in memory.
 - Autosave never replaces a file. After a restart it adds rows to the same file. If this is not
-  possible, for example because the file belongs to another dataset, it uses a new file with
-  `-2` in its name.
+  possible, for example because the file belongs to another dataset or a column now has another
+  unit, it uses a new file with `-2` in its name.
 - If a file cannot be written, for example since the disk is full, the log has an error. The
   data stays in memory and is saved once this is possible again.
 
@@ -45,9 +46,11 @@ All formats keep the exact values and types.
 
 - `PARQUET`, `JSON`, `PICKLE`, and `NPY` files are written completely each time, which takes
   longer the larger they are. For Parquet a new file every day is therefore the default.
-- `HDF5` files are copied each time, so that a crash cannot damage them. Use
-  `new_file="daily"` if there is a lot of data.
+- `HDF5` files are read into memory and written completely each time, so that a crash or a full
+  disk cannot damage them. Use `new_file="daily"` if there is a lot of data.
 - `CSV` files cannot get a new column. The program then starts a new file with `-2` in its name.
+- In `CSV` files, an array, an empty text, or a text with a line break is written as
+  `json:...`. `Dataset.load` converts it back, other programs show it like this.
 - Do not use autosave with SQLite on a network drive. Some of them do not lock files correctly,
   which can damage the file. CSV is a better choice there.
 
@@ -96,6 +99,9 @@ dataset.to_pandas(start=time.time() - 3 * 24 * 3600)       # the last three days
 ```
 
 If you use autosave with SQLite, these files are the history, and there is no second copy.
+
+Give your App a name, e.g. `hc.App(app_name="oven")`. Without one, the name of the script is
+used, and two programs that are both called `main.py` share their history.
 
 The history is in the data directory of the user, on Linux
 `~/.local/share/hardware-control/history/<program name>`. Each program has its own directory, and

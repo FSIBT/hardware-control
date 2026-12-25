@@ -7,7 +7,7 @@ import sys
 import time
 
 from PyQt6.QtCore import QEvent, Qt
-from PyQt6.QtWidgets import QApplication, QFileDialog
+from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox
 import pytest
 
 from hardware_control.base import storage
@@ -307,6 +307,18 @@ class TestBrowser:
         table = storage.load(tmp_path / "part.csv")
         assert table.data == {TIME: [T0 + 10, T0 + 11, T0 + 12], "a:v": [10, 11, 12]}
         assert table.info.columns[1].label == "Voltage [V]"
+
+        # the ending was added, so the file dialog could not ask
+        answers = []
+        monkeypatch.setattr(
+            QMessageBox,
+            "question",
+            lambda *args: answers.append(args) or QMessageBox.StandardButton.No,
+        )
+        (tmp_path / "part.csv").write_text("important")
+        browser.ask_for_export()
+        assert "part.csv" in answers[0][2]
+        assert (tmp_path / "part.csv").read_text() == "important"
 
         # never the file itself
         monkeypatch.setattr(

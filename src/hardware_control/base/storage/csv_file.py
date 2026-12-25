@@ -7,7 +7,7 @@ clear, e.g. an empty text, a line break, or an array, is written as ``json:...``
 To read a file with pandas, use ``pandas.read_csv(filename, comment="#")``.
 """
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 import csv
 from dataclasses import asdict
 import json
@@ -146,19 +146,28 @@ def _last_line(path: Path) -> tuple[int, bytes]:
         return 0, line
 
 
-def _repair_end(path: Path, columns: int) -> None:
-    """Remove half a line, which is there if the program was killed while writing."""
+def _repair_end(path: Path) -> None:
+    """Remove half a line, which is there if the program was killed while writing.
+
+    It can look complete, but the last number may have lost some of its digits.
+    """
     start, line = _last_line(path)
-    if line.endswith(b"\n"):
+    if line.endswith((b"\n", b"\r")):
         return
-    row = next(csv.reader([line.decode(errors="replace")]), ())
-    # an edited file can have a complete last line without a line break
-    if len(row) == columns and line.count(b'"') % 2 == 0 and columns > 1:
-        with open(path, "ab") as file:
-            file.write(b"\n")
-        return
-    logger.warning(f"The last line of {path} is not complete, removing it")
+    text = line.decode(errors="replace")
+    logger.warning(f"The last line of {path} is not complete, removing it: {text}")
     os.truncate(path, start)
+
+
+def _complete_lines(file: Iterable[str], path: Path) -> Iterator[str]:
+    """Return all lines, but not half a line at the end."""
+    for line in file:
+        if line.endswith(("\n", "\r")):
+            yield line
+        else:
+            logger.warning(
+                f"The last line of {path} is not complete, leaving it out: {line}"
+            )
 
 
 def append(path: Path, table: Table) -> None:
@@ -174,7 +183,7 @@ def append(path: Path, table: Table) -> None:
         info = read_info(path)
         if len(merge_info(info, table.info).columns) > len(info.columns):
             raise DifferentFile("a CSV file cannot take new columns")
-        _repair_end(path, len(info.columns))
+        _repair_end(path)
         size, text = path.stat().st_size, ""
     else:
         info = Info(table.info.dataset, add_types(table.info.columns, table.data))
@@ -210,7 +219,7 @@ def read(
         info = _read_header(file, path)
         rows, damaged = [], 0
         try:
-            for row in csv.reader(file):
+            for row in csv.reader(_complete_lines(file, path)):
                 if len(row) == len(info.columns):
                     rows.append(row)
                 else:

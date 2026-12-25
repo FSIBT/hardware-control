@@ -12,7 +12,7 @@ import json
 import math
 from pathlib import Path
 import sqlite3
-from typing import Any
+from typing import Any, NamedTuple
 
 import numpy as np
 
@@ -44,6 +44,17 @@ MAX_INT = 2**63
 MAX_COLUMNS = 2000
 # how long to wait for another program that uses the file, in seconds
 TIMEOUT = 10
+
+
+class Part(NamedTuple):
+    """Some of the rows of a file, see the functions below."""
+
+    file: Path
+    # the numbers of the first and the last row in the file, None for no limit
+    first: int | None = None
+    last: int | None = None
+    # only rows before this time
+    before: float = math.inf
 
 
 def encode(value: Any, column_type: str | None) -> Any:
@@ -183,6 +194,10 @@ def _add_columns(connection: sqlite3.Connection, columns: list[Column]) -> None:
     """Add columns to the table "data"."""
     # upper and lower case are the same for SQLite, but not for us
     used = {name.casefold() for name, _ in _read_columns(connection)} | {"row"}
+    if len(columns) >= MAX_COLUMNS:  # another file does not help
+        raise ValueError(
+            f"SQLite allows only {MAX_COLUMNS} columns, use another format"
+        )
     if len(used) + len(columns) > MAX_COLUMNS:
         raise DifferentFile(f"SQLite allows only {MAX_COLUMNS} columns")
     for column in columns:
@@ -202,8 +217,14 @@ def _add_columns(connection: sqlite3.Connection, columns: list[Column]) -> None:
             connection.execute(f"CREATE INDEX data_time ON data ({quoted(name)})")
 
 
-def append(path: Path, table: Table) -> None:
-    """Add rows to a file, and create it if needed. Either all rows are added or none."""
+def append(path: Path, table: Table) -> int:
+    """Add rows to a file, and create it if needed. Either all rows are added or none.
+
+    Returns
+    -------
+    int
+        The number of the first new row in the file, the others follow
+    """
     with connect(path) as connection:
         if new := _is_empty(connection):
             # give space back when old rows are deleted, only possible at the start
@@ -214,12 +235,14 @@ def append(path: Path, table: Table) -> None:
         try:
             if new:
                 _create(connection, table.info)
+            (last,) = connection.execute("SELECT max(row) FROM data").fetchone()
             _append(connection, table)
             connection.execute("COMMIT")
         except BaseException:
             if connection.in_transaction:
                 connection.execute("ROLLBACK")
             raise
+    return (last or 0) + 1
 
 
 def _append(connection: sqlite3.Connection, table: Table) -> None:
@@ -262,28 +285,49 @@ def read_info(path: Path) -> Info:
         return _read_info(connection)
 
 
+def _where_rows(part: Part, row: str = "row") -> str:
+    """Return the condition for the rows of a part.
+
+    With ``+row`` SQLite looks for the times first, and not for the rows.
+    """
+    conditions = ["1"]
+    if part.first is not None:
+        conditions.append(f"{row} >= {int(part.first)}")
+    if part.last is not None:
+        conditions.append(f"{row} <= {int(part.last)}")
+    return " AND ".join(conditions)
+
+
+def _as_part(path: Path | Part) -> Part:
+    return path if isinstance(path, Part) else Part(Path(path))
+
+
 def _where(
-    connection: sqlite3.Connection, start: float | None, end: float | None
+    connection: sqlite3.Connection, part: Part, start: float | None, end: float | None
 ) -> tuple[str, list]:
     """Return the condition for a time range, and its values."""
+    if part.before < math.inf:
+        before = math.nextafter(part.before, -math.inf)
+        end = before if end is None else min(end, before)
     names = [name for name, column in _read_columns(connection) if column.key == TIME]
-    conditions, values = [], []
+    conditions, values = [_where_rows(part)], []
     for sign, limit in ((">=", start), ("<=", end)):
         if limit is not None and names:
             conditions.append(f"{quoted(names[0])} {sign} ?")
             values.append(limit)
-    return (" WHERE " + " AND ".join(conditions) if conditions else ""), values
+    return " AND ".join(conditions), values
 
 
 def read_parts(
-    path: Path,
+    path: Path | Part,
     start: float | None = None,
     end: float | None = None,
     keys: Iterable[str] | None = None,
     size: int = 20_000,
 ) -> Iterator[Table]:
     """Return the rows from start to end in parts, so that all fit in memory."""
-    with reading(path) as connection:
+    part = _as_part(path)
+    with reading(part.file) as connection:
         info = _read_info(connection)
         wanted = None if keys is None else set(keys)
         columns = [
@@ -295,10 +339,10 @@ def read_parts(
         if not columns:
             yield Table(info, {})
             return
-        where, values = _where(connection, start, end)
+        where, values = _where(connection, part, start, end)
         names = ", ".join(quoted(name) for name, _ in columns)
         cursor = connection.execute(
-            f"SELECT {names} FROM data{where} ORDER BY row", values
+            f"SELECT {names} FROM data WHERE {where} ORDER BY row", values
         )
         first = True
         while (rows := cursor.fetchmany(size)) or first:
@@ -320,15 +364,21 @@ def read(
     return merge_tables(read_parts(path, start, end, keys))
 
 
-def time_range(path: Path) -> tuple[float, float] | None:
+def time_range(path: Path | Part) -> tuple[float, float] | None:
     """Return the time of the first and the last row, or None if there are no rows."""
-    with reading(path) as connection:
+    part = _as_part(path)
+    with reading(part.file) as connection:
+        where, values = _where(connection, part, None, None)
         for name, column in _read_columns(connection):
             if column.key == TIME:
                 name = quoted(name)
                 # two statements, so that SQLite uses the index
-                first = connection.execute(f"SELECT min({name}) FROM data").fetchone()
-                last = connection.execute(f"SELECT max({name}) FROM data").fetchone()
+                first, last = (
+                    connection.execute(
+                        f"SELECT {function}({name}) FROM data WHERE {where}", values
+                    ).fetchone()
+                    for function in ("min", "max")
+                )
                 return None if first[0] is None else (first[0], last[0])
     return None
 
@@ -365,7 +415,7 @@ def delete_all(path: Path) -> None:
 
 
 def read_reduced(
-    path: Path,
+    path: Path | Part,
     start: float,
     end: float,
     keys: Iterable[str],
@@ -376,7 +426,8 @@ def read_reduced(
     SQLite does most of the work, so that this is also possible for large files. A key
     that is not in the file is left out.
     """
-    with reading(path) as connection:
+    part = _as_part(path)
+    with reading(part.file) as connection:
         columns = {column.key: name for name, column in _read_columns(connection)}
         keys = [key for key in keys if key in columns and key != TIME]
         if TIME not in columns or not keys:
@@ -386,9 +437,15 @@ def read_reduced(
         numbers = [_as_number(quoted(columns[key])) for key in keys]
         # an int in SQLite can be compared with infinity, but Python has to pass a float
         limits = (float(start), float(end))
+        inside_part = _where_rows(part, "+row")
+        if part.before < math.inf:
+            inside_part += f" AND {t} < {part.before!r}"
 
         def rows(where: str, values=()) -> list[tuple]:
-            query = f"SELECT {t}, {', '.join(numbers)} FROM data WHERE {where}"
+            query = (
+                f"SELECT {t}, {', '.join(numbers)} FROM data"
+                f" WHERE {inside_part} AND {where}"
+            )
             return connection.execute(query, values).fetchall()
 
         def as_series(rows: list[tuple]) -> dict[str, Series]:
@@ -406,7 +463,9 @@ def read_reduced(
         if len(found) <= max_points:
             inside = as_series(found)
         else:
-            inside = _extremes(connection, t, numbers, keys, limits, max_points)
+            inside = _extremes(
+                connection, inside_part, t, numbers, keys, limits, max_points
+            )
         return {key: join([before[key], inside[key], after[key]]) for key in keys}
 
 
@@ -429,6 +488,7 @@ def _as_number(name: str) -> str:
 
 def _extremes(
     connection: sqlite3.Connection,
+    inside_part: str,
     t: str,
     numbers: list[str],
     keys: list[str],
@@ -436,7 +496,7 @@ def _extremes(
     max_points: int,
 ) -> dict[str, Series]:
     """Return the smallest and largest values of each slice."""
-    where = f"FROM data WHERE {t} BETWEEN ? AND ?"
+    where = f"FROM data WHERE {inside_part} AND {t} BETWEEN ? AND ?"
     (first,) = connection.execute(f"SELECT min({t}) {where}", limits).fetchone()
     (last,) = connection.execute(f"SELECT max({t}) {where}", limits).fetchone()
     width = slice_width(first, last, max_points)

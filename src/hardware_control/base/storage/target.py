@@ -1,6 +1,7 @@
 """Write the rows of datasets to files, in a thread of its own."""
 
 from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass
 import datetime
 import logging
 import math
@@ -12,8 +13,9 @@ import time
 from platformdirs import user_data_dir
 from PyQt6.QtCore import QLockFile
 
-from . import append, complete_path, daily_path, related_files, sqlite
-from .common import TIME, FormatError, Info, Table
+from . import append_rows, complete_path, daily_path, related_files, sqlite
+from .common import TIME, FormatError, NewerFormat, Table
+from .sqlite import Part
 
 logger = logging.getLogger(__name__)
 
@@ -79,6 +81,19 @@ def by_day(table: Table) -> Iterable[tuple[datetime.date, Table]]:
         yield day, table.part(start, len(table))
 
 
+@dataclass
+class Segment:
+    """Rows of this program that are next to each other in a file."""
+
+    file: Path
+    # numbers of the rows, counted from the start of the program. The last one is not
+    # part of it, as for a slice
+    start: int
+    end: int
+    # the number of the first one in the file
+    file_row: int
+
+
 class Target:
     """The file, or the files of each day, for the rows of a dataset.
 
@@ -104,12 +119,20 @@ class Target:
         # True while the thread writes, so that no row is written twice
         self.busy = False
         self.error: str | None = None
+        # rows that are no longer in the dataset, or that will not be written again by
+        # it, with the number of the first one
+        self.leftover: list[tuple[int, Table]] = []
+        # where the rows of this program are, only for SQLite
+        self.segments: list[Segment] = []
         # the last file that was used, and when, as in time.monotonic()
         self.current_file: Path | None = None
         self.last_write: float | None = None
 
-    def write(self, table: Table, first_row: int) -> None:
+    def write(self, table: Table | None = None, first_row: int = 0) -> None:
         """Write rows, runs in the thread. If this fails, they are written again later.
+
+        Rows that are already in the file are left out, and ``leftover`` is written
+        before the others.
 
         Parameters
         ----------
@@ -117,12 +140,11 @@ class Target:
             The number of the first row of the table
         """
         try:
-            parts = by_day(table) if self.daily else [(None, table)]
-            for day, part in parts:
-                path = self.path if day is None else daily_path(self.path, day)
-                self.current_file = append(self.file_format, path, part)
-                first_row += len(part)
-                self.next_row = max(self.next_row, first_row)
+            while self.leftover:
+                self._write(*self.leftover[0])
+                del self.leftover[0]
+            if table is not None:
+                self._write(first_row, table)
         except Exception as e:
             # only once, and not every few seconds
             if self.error is None:
@@ -139,6 +161,50 @@ class Target:
         finally:
             self.busy = False
 
+    def _write(self, first_row: int, table: Table) -> None:
+        if (done := self.next_row - first_row) > 0:
+            first_row, table = self.next_row, table.part(done, len(table))
+        if not len(table):
+            return
+        for day, part in by_day(table) if self.daily else [(None, table)]:
+            path = self.path if day is None else daily_path(self.path, day)
+            file, file_row = append_rows(self.file_format, path, part)
+            self.current_file = file
+            end = first_row + len(part)
+            if file_row is not None:
+                self._add_segment(Segment(file, first_row, end, file_row))
+            # last, since the dataset then can remove the rows from memory
+            self.next_row = first_row = end
+
+    def _add_segment(self, new: Segment) -> None:
+        """Remember where rows are."""
+        segments = []
+        for old in self.segments:
+            # The numbers in a file start again if all rows were deleted
+            if (
+                old.file == new.file
+                and old.file_row + old.end - old.start > new.file_row
+            ):
+                old = Segment(
+                    old.file,
+                    old.start,
+                    old.start + new.file_row - old.file_row,
+                    old.file_row,
+                )
+            if old.end > old.start:
+                segments.append(old)
+        last = segments[-1] if segments else None
+        if (
+            last is not None
+            and last.file == new.file
+            and last.end == new.start
+            and last.file_row + last.end - last.start == new.file_row
+        ):
+            new = Segment(last.file, last.start, new.end, last.file_row)
+            segments.pop()
+        # a new list, since other threads read the old one
+        self.segments = [*segments, new]
+
     def files(self, dataset: str) -> list[Path]:
         """Return all files with data of the dataset. Only for SQLite."""
         found = []
@@ -146,30 +212,86 @@ class Target:
             try:
                 if sqlite.read_info(file).dataset == dataset:
                     found.append(file)
-            except FormatError:
+            except (FormatError, FileNotFoundError):
                 pass
         return found
 
-    def tables(
-        self,
-        info: Info,
-        start: float | None = None,
-        end: float | None = None,
-        keys: Iterable[str] | None = None,
-    ) -> Iterator[Table]:
-        """Return the rows from start to end in parts. Only for SQLite."""
-        for file in self.files(info.dataset):
-            try:
-                for table in sqlite.read_parts(file, start, end, keys):
-                    if len(table):
-                        yield table
-            except FormatError as e:
-                logger.error(f"Cannot read the older data in {file}: {e}")
+    def parts_before(self, dataset: str, before: float) -> list[Part]:
+        """Return the rows from before the start of the program. Only for SQLite.
 
-    def first_time(self, dataset: str) -> float | None:
-        """Return the time of the oldest row, or None if there is none."""
-        ranges = [sqlite.time_range(file) for file in self.files(dataset)]
-        return min((r[0] for r in ranges if r is not None), default=None)
+        Parameters
+        ----------
+        before
+            Only return rows from before this time
+        """
+        parts = []
+        for file in self.files(dataset):
+            own = [s.file_row for s in self.segments if s.file == file]
+            parts.append(Part(file, None, min(own) - 1 if own else None, before))
+        return parts
+
+
+def older_parts(
+    targets: Iterable[Target], dataset: str, start: int, end: int, before: bool
+) -> list[Part]:
+    """Return where the rows of a dataset are that are not in memory, each only once.
+
+    Parameters
+    ----------
+    targets
+        Where the dataset was saved, the most important one first
+    dataset
+        The name of the dataset
+    start, end
+        The numbers of the rows, counted from the start of the program
+    before
+        Also return the rows from before the start of the program
+    """
+    targets = [t for t in targets if t.file_format == "SQLITE"]
+    parts = []
+    first = math.inf
+    for target in targets if before else ():
+        found = target.parts_before(dataset, first)
+        times = [r for p in found if (r := _time_range(p)) is not None]
+        first = min([first, *(r[0] for r in times)])
+        parts = found + parts
+    segments = [segment for target in targets for segment in target.segments]
+    while start < end:
+        here = [s for s in segments if s.start <= start < s.end]
+        if here:
+            best = max(here, key=lambda s: s.end)
+            stop = min(best.end, end)
+            offset = best.file_row - best.start
+            parts.append(Part(best.file, start + offset, stop - 1 + offset))
+            start = stop
+        else:  # not saved, e.g. since the history was switched off
+            start = min((s.start for s in segments if s.start > start), default=end)
+    return parts
+
+
+def _time_range(part: Part) -> tuple[float, float] | None:
+    try:
+        return sqlite.time_range(part)
+    except (FormatError, FileNotFoundError):
+        return None
+
+
+def read_older(
+    parts: Iterable[Part],
+    start: float | None = None,
+    end: float | None = None,
+    keys: Iterable[str] | None = None,
+) -> Iterator[Table]:
+    """Return the rows from start to end in tables that fit in memory."""
+    for part in parts:
+        try:
+            for table in sqlite.read_parts(part, start, end, keys):
+                if len(table):
+                    yield table
+        except FileNotFoundError:
+            pass  # the history was too large, or the user deleted the file
+        except FormatError as e:
+            logger.error(f"Cannot read the older data in {part.file}: {e}")
 
 
 class History:
@@ -242,23 +364,31 @@ class History:
         if self._directory is None:
             return
         limit = self.max_total_mb * MB
+        newer = set()
         for _ in range(100):
             files = [f for f in self._directory.glob("*.sqlite") if f.is_file()]
+            files = [f for f in files if f not in newer]
             total = sum(f.stat().st_size for f in files)
             if total <= limit or not files:
                 return
             # a bit more, so that this is not needed each time
             too_much = total - 0.95 * limit
-            oldest, oldest_time = files[0], math.inf
+            oldest, oldest_time = None, math.inf
             for file in files:
                 try:
                     times = sqlite.time_range(file)
+                except NewerFormat:
+                    # A newer version of the program takes care of it
+                    newer.add(file)
+                    continue
                 except FormatError:
                     times = None
                 # what is empty or damaged goes first
                 first = -math.inf if times is None else times[0]
                 if first < oldest_time:
                     oldest, oldest_time = file, first
+            if newer.intersection(files):
+                continue  # again without these
             if oldest_time == -math.inf:
                 oldest.unlink()
             else:

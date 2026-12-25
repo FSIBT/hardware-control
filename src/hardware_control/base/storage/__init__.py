@@ -20,7 +20,9 @@ from .common import (
     DifferentFile,
     FormatError,
     Info,
+    NewerFormat,
     Table,
+    merge_info,
     merge_tables,
     pack,
     plain,
@@ -94,6 +96,14 @@ def append(file_format: str, path: Path, table: Table) -> Path:
     Path
         The file that was used
     """
+    return append_rows(file_format, path, table)[0]
+
+
+def append_rows(file_format: str, path: Path, table: Table) -> tuple[Path, int | None]:
+    """Like :func:`append`, and also return the number of the first row in the file.
+
+    This number is only known for SQLite, and None for the others.
+    """
     path = Path(path)
     if len({len(values) for values in table.data.values()}) > 1:
         raise ValueError("the columns do not have the same length")
@@ -101,16 +111,27 @@ def append(file_format: str, path: Path, table: Table) -> Path:
     for number in range(1, 1000):
         candidate = _numbered(path, number)
         try:
-            FORMATS[file_format].append(candidate, table)
+            first = FORMATS[file_format].append(candidate, table)
         except (DifferentFile, FormatError):
             continue
-        return candidate
+        return candidate, first
     raise OSError(f"Too many files with the name {path}")
 
 
-def save(file_format: str, path: Path, tables: Iterable[Table]) -> None:
-    """Write a complete file. An old one is replaced once the new one is complete."""
+def save(
+    file_format: str, path: Path, tables: Iterable[Table], info: Info | None = None
+) -> None:
+    """Write a complete file. An old one is replaced once the new one is complete.
+
+    Parameters
+    ----------
+    info
+        All columns, if the tables do not have the same ones. CSV needs it, since the
+        names are in the first line.
+    """
     module = FORMATS[file_format]
+    if info is not None:
+        tables = (Table(info, table.data) for table in tables)
     path = Path(path).resolve()
     if file_format in WHOLE_FORMATS:
         module.write(path, merge_tables(tables))
@@ -174,13 +195,16 @@ __all__ = [
     "DifferentFile",
     "FormatError",
     "Info",
+    "NewerFormat",
     "Table",
     "append",
+    "append_rows",
     "complete_path",
     "daily_path",
     "format_of",
     "load",
     "load_info",
+    "merge_info",
     "merge_tables",
     "pack",
     "plain",

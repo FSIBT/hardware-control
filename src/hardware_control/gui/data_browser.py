@@ -29,6 +29,7 @@ from PyQt6.QtWidgets import (
 from ..base import storage
 from ..base.Dataset import Dataset
 from ..base.plot_source import FileSource, FilesSource
+from ..base.save_dialog import confirm_replace
 from ..base.status_button import StatusButton
 from ..base.storage import TIME, Table
 from .widgets.interactive import DataAccess, make_text_table, with_times
@@ -521,6 +522,8 @@ class DataBrowser(QMainWindow):
         path = Path(filename)
         if not path.suffix:
             path = path.with_suffix(".csv")
+        if not confirm_replace(self, "Export", [path], filename):
+            return
         try:
             tab.export(path)
         except ValueError as e:

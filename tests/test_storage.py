@@ -251,6 +251,80 @@ def test_killed_while_writing(fmt, tmp_path):
     assert int(finished[-1]) + 1 <= len(rows) // 200 <= int(finished[-1]) + 2
 
 
+def test_other_unit_needs_another_file(fmt, tmp_path):
+    path = storage.complete_path(tmp_path / "x", fmt)
+
+    def with_unit(unit, value):
+        columns = [Column("time:time", "Time", "s"), Column("a:b", "Heater", unit)]
+        return Table(Info("data", columns), {"time:time": [1.0], "a:b": [value]})
+
+    storage.append(fmt, path, with_unit("V", 1.5))
+    # not known, e.g. since the instrument is not connected yet
+    assert storage.append(fmt, path, with_unit("", None)) == path
+    used = storage.append(fmt, path, with_unit("mV", 1500.0))
+    assert used == path.with_name("x-2" + path.suffix)
+    assert storage.load(path).data["a:b"] == [1.5, None]
+    assert storage.load_info(path).columns[1].unit == "V"
+    assert storage.load_info(used).columns[1].unit == "mV"
+
+
+def test_unusual_values(fmt, tmp_path):
+    path = storage.complete_path(tmp_path / "x", fmt)
+
+    class Other:
+        def __str__(self):
+            return "other"
+
+    values = [np.longdouble(1.5), {(1, 2): 3, "a": [Other(), (1, np.int8(2))]}]
+    storage.append(fmt, path, table({**times([1.0, 2.0]), "a:b": values}))
+    expected = [1.5, {"(1, 2)": 3, "a": ["other", [1, 2]]}]
+    assert storage.load(path).data["a:b"] == expected
+
+
+def test_save_with_a_column_that_was_added_later(fmt, tmp_path):
+    path = storage.complete_path(tmp_path / "x", fmt)
+    parts = [table({"time:time": [1.0]}), table({"time:time": [2.0], "a:b": [2]})]
+    storage.save(fmt, path, parts, storage.merge_info(parts[0].info, parts[1].info))
+    assert storage.load(path).data == {"time:time": [1.0, 2.0], "a:b": [None, 2]}
+
+
+FULL = """
+import resource, signal, sys
+from hardware_control.base import storage
+from hardware_control.base.storage import Column, Info, Table
+signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+fmt, path = sys.argv[1:]
+def rows(first, last):
+    data = [float(i) for i in range(first, last)]
+    info = Info("data", [Column("time:time"), Column("a:b")])
+    return Table(info, {"time:time": data, "a:b": data})
+storage.append(fmt, path, rows(0, 200))
+import os
+size = os.path.getsize(path)
+resource.setrlimit(resource.RLIMIT_FSIZE, (size + 20_000, -1))
+for append in (True, False):
+    try:
+        if append:
+            storage.append(fmt, path, rows(200, 100_000))
+        else:
+            storage.save(fmt, path, [rows(0, 100_000)])
+    except Exception as e:
+        print("error", type(e).__name__)
+"""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs a limit for files")
+def test_full_disk(fmt, tmp_path):
+    path = storage.complete_path(tmp_path / "x", fmt)
+    result = subprocess.run(
+        [sys.executable, "-c", FULL, fmt, path], capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stderr
+    assert len(result.stdout.splitlines()) == 2, result.stdout  # both are reported
+    assert storage.load(path).data["a:b"] == [float(i) for i in range(200)]
+    assert os.listdir(tmp_path) == [path.name]
+
+
 # --- CSV ---------------------------------------------------------------------
 
 
@@ -273,16 +347,17 @@ def test_csv_can_be_read_by_pandas(tmp_path):
     assert list(frame["Same (a:c)"]) == ["#1, 2", "x"]
 
 
-@pytest.mark.parametrize("rest, rows", [("3.0,4", 3), ("3.0", 2), ('3.0,"4', 2)])
-def test_csv_without_a_line_break_at_the_end(tmp_path, rest, rows):
+@pytest.mark.parametrize("rest", ["3.0,4", "3.0", '3.0,"4'])
+def test_csv_without_a_line_break_at_the_end(tmp_path, caplog, rest):
+    # "4" can be the start of 4.5, if the program was killed
     path = tmp_path / "x.csv"
     storage.append("CSV", path, table({"time:time": [1.0, 2.0], "a:b": [1, 2]}))
     with path.open("a") as file:
         file.write(rest)
+    assert storage.load(path).data["a:b"] == [1, 2]
+    assert rest in caplog.text
     storage.append("CSV", path, table({"time:time": [5.0], "a:b": [5]}))
-    result = storage.load(path).data
-    assert len(result["a:b"]) == rows + 1
-    assert result["time:time"][-1] == 5.0
+    assert storage.load(path).data["a:b"] == [1, 2, 5]
 
 
 # --- SQLite ------------------------------------------------------------------

@@ -20,9 +20,9 @@ from .common import (
     Info,
     Table,
     add_types,
+    all_plain,
     merge_tables,
     pack,
-    plain,
     replace_file,
     unpack,
 )
@@ -59,7 +59,7 @@ def _to_dict(table: Table) -> dict:
     info = Info(
         table.info.dataset, add_types(table.info.columns, table.data), table.info.runs
     )
-    data = {key: [plain(v) for v in values] for key, values in table.data.items()}
+    data = {key: [all_plain(v) for v in values] for key, values in table.data.items()}
     return {**data, INFO: info.as_dict()}
 
 
@@ -147,7 +147,7 @@ class WholeFile:
         """Add rows to a file, and create it if needed."""
         path = Path(path)
         if path.exists() and path.stat().st_size:
-            table = merge_tables([self.read(path), table])
+            table = merge_tables([self.read(path), table], same_units=True)
         self.write(path, table)
 
     def read(

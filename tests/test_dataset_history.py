@@ -1,8 +1,11 @@
 """Datasets keep the latest rows in memory and all others in files."""
 
+from contextlib import closing
 import datetime
 import logging
+import math
 import os
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -15,6 +18,7 @@ from hardware_control.base import storage
 from hardware_control.base.config import ConfigError, history_config
 from hardware_control.base.Dataset import Dataset
 from hardware_control.base.parameter import Parameter
+from hardware_control.base.plot_source import DatasetSource
 from hardware_control.base.storage import target
 from hardware_control.base.storage.target import History, Target, Writer
 
@@ -151,7 +155,7 @@ def test_rows_stay_in_memory_until_they_are_saved(app, clock, monkeypatch, caplo
         raise OSError("disk full")
 
     with monkeypatch.context() as patch, caplog.at_level(logging.INFO):
-        patch.setattr(target, "append", disk_full)
+        patch.setattr(target, "append_rows", disk_full)
         for _ in range(3):
             add(ds, 20)
             ds.write_history()
@@ -310,6 +314,150 @@ def test_save_with_older_rows(app, clock, tmp_path):
         assert loaded.data["psu:V"] == [float(i) for i in range(6, 41)]
 
 
+def loaded(path):
+    return Dataset.load(path).data["psu:V"]
+
+
+def test_autosave_again_does_not_write_rows_twice(app, clock, tmp_path):
+    ds = create(app)
+    add(ds, 3)
+    for name in ("x", "x", "other", "x.csv"):
+        ds.start_autosave(1000, "CSV", tmp_path / name)
+        add(ds, 1)
+    ds.stop_autosave()
+    # also what was recorded in between
+    assert loaded(tmp_path / "x.csv") == [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0]
+    # a file that was deleted starts again
+    (tmp_path / "x.csv").unlink()
+    ds.start_autosave(1000, "CSV", tmp_path / "x")
+    ds.stop_autosave()
+    assert loaded(tmp_path / "x.csv") == [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0]
+
+
+@pytest.mark.parametrize("fmt", ["sqlite", "csv"])
+def test_clear_and_stop_write_the_last_rows(app, clock, tmp_path, fmt):
+    app.writer = Writer()
+    go_on = threading.Event()
+    ds = create(app)
+    ds.start_autosave(1000, fmt, tmp_path / "x")
+    add(ds, 2)
+    app.writer.run(lambda: go_on.wait(5))
+    ds.autosave()  # the thread is busy with this for a while
+    add(ds, 2)
+    ds.clear()
+    add(ds, 2)
+    ds.autosave()
+    add(ds, 1)
+    ds.start_autosave(1000, fmt, tmp_path / "y")
+    add(ds, 1)
+    ds.stop_autosave()
+    go_on.set()
+    app.writer.close()
+    assert loaded(tmp_path / f"x.{fmt}") == [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0]
+    assert loaded(tmp_path / f"y.{fmt}") == [5.0, 6.0, 7.0, 8.0]
+    assert ds.read().data["psu:V"] == [5.0, 6.0, 7.0, 8.0]
+
+
+def test_last_rows_are_written_once_this_is_possible(
+    app, clock, tmp_path, monkeypatch, caplog
+):
+    def disk_full(*args):
+        raise OSError("disk full")
+
+    ds = create(app)
+    ds.start_autosave(1000, "CSV", tmp_path / "x")
+    with monkeypatch.context() as patch:
+        patch.setattr(target, "append_rows", disk_full)
+        add(ds, 3)
+        ds.clear()
+        add(ds, 1)
+        ds.stop_autosave()
+        assert [t.error for t in ds.targets if t.error]  # for the status bar
+        ds.write_history()
+        ds.close()
+        assert "The last 4 rows" in caplog.text
+    ds.write_history()  # from a timer
+    assert loaded(tmp_path / "x.csv") == [1.0, 2.0, 3.0, 4.0]
+    assert not [t.error for t in ds.targets if t.error]
+
+
+def test_older_rows_from_several_files(app, clock, tmp_path):
+    ds = create(app)
+    add(ds, 5)
+    ds.close()
+    app.started = 2.0
+    ds = create(app)
+
+    def record(count):
+        for _ in range(count):
+            add(ds, 1)
+            ds.autosave()
+            ds.write_history()
+
+    record(30)  # in the history of the App
+    ds.start_autosave(1000, filename=tmp_path / "a")
+    record(30)
+    ds.start_autosave(1000, filename=tmp_path / "b", new_file="daily")
+    record(30)
+    ds.stop_autosave()
+    record(30)  # in the history again
+    assert len(ds) < 20
+    everything = [float(i) for i in range(6, 126)]
+    assert ds.read().data["psu:V"] == everything
+    assert ds.read(0).data["psu:V"] == [1.0, 2.0, 3.0, 4.0, 5.0, *everything]
+    assert ds.read(1019, 1021).data["psu:V"] == [20.0, 21.0, 22.0]
+    ds.save(tmp_path / "all.csv")
+    assert loaded(tmp_path / "all.csv") == everything
+    for seconds, first in ((None, 6), (math.inf, 1)):
+        series = DatasetSource(ds).request(["psu:V"], seconds=seconds)()["psu:V"]
+        values = series.values[np.isfinite(series.values)]
+        assert values.tolist() == [float(i) for i in range(first, 126)]
+
+
+@pytest.mark.parametrize("back", [15, 1000])
+def test_clock_that_is_set_back(app, clock, tmp_path, back):
+    ds = create(app)
+    for _ in range(3):
+        for _ in range(20):
+            add(ds, 1)
+            ds.write_history()
+        clock.now -= back
+    everything = [float(i) for i in range(1, 61)]
+    assert ds.read().data["psu:V"] == everything
+    ds.save(tmp_path / "x.csv")
+    assert loaded(tmp_path / "x.csv") == everything
+    series = DatasetSource(ds).request(["psu:V"])()["psu:V"]
+    assert sorted(series.values[np.isfinite(series.values)]) == everything
+    assert np.all(np.diff(series.times) >= 0)
+
+
+def test_rows_after_all_of_the_history_was_deleted(app, clock):
+    ds = create(app)
+    for _ in range(30):
+        add(ds, 1)
+        ds.write_history()
+    storage.sqlite.delete_all(app.history.directory / "my_data.sqlite")
+    for _ in range(30):
+        add(ds, 1)
+        ds.write_history()
+    # the numbers in the file start again
+    assert ds.read().data["psu:V"] == [float(i) for i in range(31, 61)]
+
+
+def test_column_that_was_added_later(app, clock, tmp_path):
+    ds = create(app)
+    for _ in range(20):
+        add(ds, 1)
+        ds.write_history()
+    ds.instruments.append(("psu", "I", 1))
+    add(ds, 1)
+    for fmt in ("csv", "sqlite", "json"):
+        ds.save(tmp_path / f"x.{fmt}")
+        found = Dataset.load(tmp_path / f"x.{fmt}").data
+        assert found["psu:V"] == [float(i) for i in range(1, 22)]
+        assert found["psu:I"] == [None] * 20 + [21.0]
+
+
 # --- files of the history ----------------------------------------------------
 
 
@@ -330,6 +478,24 @@ def test_size_is_limited(tmp_path, clock):
     assert 0 < len(old.read(0)) < 300
     assert len(new.read(0)) == 800
     app.history.close()
+
+
+def test_files_of_a_newer_version_are_kept(tmp_path):
+    history = History("test", tmp_path, max_total_mb=0.05)
+    info = storage.Info("x", [storage.Column("time:time"), storage.Column("a:b")])
+    for name, first in (("newer", 0.0), ("mine", 100.0)):
+        for i in range(10):
+            data = {"time:time": [first + i], "a:b": ["x" * 10_000]}
+            path = history.directory / f"{name}.sqlite"
+            storage.append("SQLITE", path, storage.Table(info, data))
+    newer = history.directory / "newer.sqlite"
+    with closing(sqlite3.connect(newer)) as connection:
+        connection.execute("PRAGMA user_version = 2")
+    content = newer.read_bytes()
+    history.limit_size()
+    assert newer.read_bytes() == content
+    assert 0 < len(storage.load(history.directory / "mine.sqlite")) < 10
+    history.close()
 
 
 def test_same_program_twice(tmp_path):
@@ -411,7 +577,7 @@ def test_part_of_the_days_is_saved_if_the_disk_gets_full(tmp_path, monkeypatch):
     data = {"time:time": [midnight - 1, midnight, midnight + 1]}
     table = storage.Table(storage.Info("x", [storage.Column("time:time")]), data)
     t = Target("CSV", tmp_path / "x", daily=True)
-    real, calls = target.append, []
+    real, calls = target.append_rows, []
 
     def second_fails(*args):
         calls.append(args)
@@ -419,7 +585,7 @@ def test_part_of_the_days_is_saved_if_the_disk_gets_full(tmp_path, monkeypatch):
             raise OSError("disk full")
         return real(*args)
 
-    monkeypatch.setattr(target, "append", second_fails)
+    monkeypatch.setattr(target, "append_rows", second_fails)
     t.write(table, 0)
     assert t.next_row == 1 and t.error
     t.write(table.part(1, 3), 1)

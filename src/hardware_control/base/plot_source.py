@@ -15,6 +15,7 @@ from . import storage
 from .Dataset import Dataset
 from .reduce import MAX_POINTS, Series, add_gaps, join, reduce, to_numbers
 from .storage import TIME, FormatError, sqlite
+from .storage.sqlite import Part
 
 logger = logging.getLogger(__name__)
 
@@ -88,8 +89,18 @@ class PlotSource(ABC):
         """
 
 
+def merge(series: Iterable[Series]) -> Series:
+    """Put parts of the same line together, also if their times overlap."""
+    line = join(series)
+    if len(line) and np.any(np.diff(line.times) < 0):
+        # the clock of the computer was set back
+        order = np.argsort(line.times, kind="stable")
+        line = Series(line.times[order], line.values[order], line.complete)
+    return line
+
+
 def read_files(
-    files: Iterable[Path],
+    files: Iterable[Path | Part],
     keys: list[str],
     start: float,
     end: float,
@@ -99,21 +110,24 @@ def read_files(
     parts: dict[str, list[Series]] = {key: [] for key in keys}
     ranges = []
     for file in files:
+        part = file if isinstance(file, Part) else Part(Path(file))
         try:
-            if (times := sqlite.time_range(file)) is not None:
-                ranges.append((times[0], times[1], file))
+            if (times := sqlite.time_range(part)) is not None:
+                ranges.append((times[0], times[1], part))
         except FormatError as e:
-            logger.error(f"Cannot read {file}: {e}")
-    for first, last, file in sorted(ranges, key=lambda r: r[:2]):
+            logger.error(f"Cannot read {part.file}: {e}")
+        except FileNotFoundError:
+            pass  # deleted a moment ago
+    for first, last, part in sorted(ranges, key=lambda r: r[:2]):
         if last < start or first > end:
             continue
         begin, stop = max(start, first), min(end, last)
-        found = sqlite.read_reduced(file, begin, stop, keys, max_points)
-        runs = [run.get("started") for run in sqlite.read_info(file).runs]
+        found = sqlite.read_reduced(part, begin, stop, keys, max_points)
+        runs = [run.get("started") for run in sqlite.read_info(part.file).runs]
         runs = [run for run in runs if isinstance(run, int | float)]
         for key, series in found.items():
             parts[key].append(add_gaps(series, runs))
-    return {key: join(series) for key, series in parts.items()}
+    return {key: merge(series) for key, series in parts.items()}
 
 
 class DatasetSource(PlotSource):
@@ -154,12 +168,10 @@ class DatasetSource(PlotSource):
         # copies, since the dataset gets new rows while the thread works
         times = list(dataset.data.get(TIME, ()))
         columns = {key: list(dataset.data.get(key, ())) for key in keys}
-        # the older rows are in these files
-        older = None
-        if start < (times[0] if times else math.inf):
-            older = dataset.older_files()
-        version = (id(dataset), dataset.start_time)
+        version = (id(dataset), dataset.start_time, dataset.first_row)
         from_start = version[1] if seconds is None and start == version[1] else None
+        # the older rows are in files
+        older = dataset.older_parts(start, before=from_start is None)
 
         def get() -> dict[str, Series]:
             found = get_all()
@@ -182,10 +194,9 @@ class DatasetSource(PlotSource):
             t, values = _sorted(t, values)
             if older is None:
                 return reduce(t, values, start, end, max_points)
-            before = math.nextafter(t[0], -math.inf) if len(t) else math.inf
-            request = (version, tuple(keys), start, min(end, before), max_points)
+            request = (version, tuple(keys), start, end, max_points)
             if self._old is None or self._old[0] != request:
-                found = read_files(older(), keys, start, min(end, before), max_points)
+                found = read_files(older(), keys, start, end, max_points)
                 self._old = (request, found)
             old = self._old[1]
             new = reduce(t, values, start, end, max_points)
@@ -203,11 +214,7 @@ def _join(
     old: Series, new: Series, start: float, end: float, max_points: int
 ) -> Series:
     """Put older and newer points together, without too many points."""
-    if len(new):
-        # the file can also have rows that are still in memory
-        count = np.searchsorted(old.times, new.times[0], "left")
-        old = Series(old.times[:count], old.values[:count], old.complete)
-    series = join([old, new])
+    series = merge([old, new])
     return limit_points({"": series}, start, end, max_points)[""]
 
 
