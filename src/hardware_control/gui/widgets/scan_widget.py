@@ -262,16 +262,27 @@ class ScanWidget(QGroupBox):
         Optional function that will be executed at the conclusion of the scan, also if it
         was stopped
 
-    :Scan Range GUI Parameters: * **Start** - Value at which the scan starts
-                                * **End** - Value at which the scan ends; it is only measured if it is a whole number of steps away
-                                * **Step** - The step size between the values measured in the scan; negative to scan down
+    Notes
+    -----
+    The inputs for a scan over a range:
 
+    * **Start** - Value at which the scan starts
+    * **End** - Value at which the scan ends; it is only measured if it is a whole
+      number of steps away
+    * **Step** - The step size between the values measured in the scan; negative
+      to scan down
 
-    :Gaussian Process GUI Parameters: * **Start** - Value at which the Gaussian process pre-scan starts; this is also the minimum value that the Gaussian process will ever measure
-                                      * **Stop** - Value at which the Gaussian process pre-scan ends; this is also the maximum value that the Gaussian process will ever measure
-                                      * **Step** - The minimum spacing between adjacent measured values; this value cannot be less than 0.01
-                                      * **# of Pre-Scans** - Number of values to pre-scan; Gaussian processes always begin with a prescan over an evenly-spaced array starting and ending with the start and stop values, respectively
-                                      * **# of Queries** – Number of values to query during the Gaussian process (after the pre-scan) is finished
+    The inputs for a Gaussian process:
+
+    * **Start** - Value at which the pre-scan starts; this is also the minimum
+      value that will ever be measured
+    * **Stop** - Value at which the pre-scan ends; this is also the maximum value
+      that will ever be measured
+    * **Step** - The minimum spacing between adjacent measured values; this value
+      cannot be less than 0.01
+    * **# of Pre-Scans** - Number of values to pre-scan, evenly spaced from the
+      start to the stop value. A Gaussian process always begins with a pre-scan
+    * **# of Queries** - Number of values to query after the pre-scan
     """
 
     def __init__(

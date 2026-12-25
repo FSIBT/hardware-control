@@ -19,6 +19,8 @@ provide a pull request.
      * - `Stanford Research Systems DG535 <https://www.thinksrs.com/products/DG535.htm>`_ (GPIB, via usb adaptor)
        - .. image:: /images/DG535.jpg
            :height: 100
+     * - `Stanford Research Systems DG645 <https://www.thinksrs.com/products/dg645.html>`_
+       -
 
 
 - Flow Controller:
@@ -193,6 +195,35 @@ provide a pull request.
      * - `TDKL GenH <https://www.us.lambda.tdk.com/products/programmable-power/genesys.html>`_
        - .. image:: /images/TDKLGenH.jpg
            :height: 100
+     * - Spellman SL series
+       - .. image:: /images/SpellmanSL120P300.png
+           :height: 100
+     * - Tenma 72-2710
+       - .. image:: /images/Tenma-ps-72-2710.png
+           :height: 100
+
+
+- Multimeters and Source Meters:
+
+  There is currently no control widget for these instruments.
+
+  .. list-table::
+     :widths: 50 50
+     :header-rows: 0
+     :align: left
+
+     * - Included instruments:
+       -
+     * - HP 3478A
+       - .. image:: /images/HP-3478A.jpg
+           :height: 100
+     * - HP 34401A
+       - .. image:: /images/HP-34401A.jpg
+           :height: 100
+     * - Keithley 2001
+       -
+     * - Keithley 2400
+       -
 
 
 - Lasers:
