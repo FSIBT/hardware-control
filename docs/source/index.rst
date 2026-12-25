@@ -193,7 +193,7 @@ class with a list of its commands, see :doc:`adding_instruments`.
 Who uses it
 -----------
 
-It is developed and used every day at the `Ion Beam Technology group <https://atap.lbl.gov>`_
+It is developed and used every day in the `Fusion Science and Ion Beam Technology program <https://atap.lbl.gov>`_
 of `Lawrence Berkeley National Laboratory <https://www.lbl.gov>`_. It is free and open
 source, under a BSD license.
 

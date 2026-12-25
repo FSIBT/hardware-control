@@ -1,6 +1,6 @@
 ## Project Overview
 
-Hardware-control is a Python package for controlling laboratory equipment, developed to replace LabVIEW for instrument control at Lawrence Berkeley National Laboratory's Ion Beam Technology group. The package provides reusable GUI components for controlling various scientific instruments (power supplies, oscilloscopes, flow controllers, etc.) using PyQt6.
+Hardware-control is a Python package for controlling laboratory equipment, developed to replace LabVIEW for instrument control at Lawrence Berkeley National Laboratory's Fusion Science and Ion Beam Technology program. The package provides reusable GUI components for controlling various scientific instruments (power supplies, oscilloscopes, flow controllers, etc.) using PyQt6.
 
 ## Development Commands
 
