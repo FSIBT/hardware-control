@@ -48,7 +48,7 @@ def test_spellman_error_reply_to_a_read_gives_no_value(spellman, caplog):
 
 def test_spellman_reads(spellman):
     spellman.device.default = b"\x0214,2048,\x03"
-    assert spellman.get_value("CH0_V_READ") == "60.015"
+    assert spellman.get_value("CH0_V_READ") == 60.015
     spellman.device.default = b"\x0232,1,0,0,0,0,0,0,0,0,0,1,\x03"
-    assert spellman.get_value("CH0_INTERLOCK_CLOSED") == "TRUE"
-    assert spellman.get_value("CH0_HV_ON") == "FALSE"
+    assert spellman.get_value("CH0_INTERLOCK_CLOSED") is True
+    assert spellman.get_value("CH0_HV_ON") is False

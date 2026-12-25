@@ -14,9 +14,9 @@ def generator(replies=None):
 @pytest.mark.parametrize(
     "reply, value",
     [
-        ("+1.000000000000000E+06", "1"),
-        ("+2.500000000000000E+05", "0.25"),
-        ("+2.000000000000000E+01", "2e-05"),
+        ("+1.000000000000000E+06", 1),
+        ("+2.500000000000000E+05", 0.25),
+        ("+2.000000000000000E+01", 2e-05),
     ],
 )
 def test_frequency_is_in_mhz_both_ways(reply, value):
@@ -41,6 +41,6 @@ def test_impedance(reply, value):
 
 def test_volts_div_names_the_channel():
     gen = generator({":CHAN1:SCAL?": "1"})
-    assert gen["CH1_VOLTS_DIV"] == "1"
+    assert gen["CH1_VOLTS_DIV"] == 1
     gen["CH1_VOLTS_DIV"] = "2"
     assert gen.device.sent[-1] == ":CHAN1:SCAL 2.000000E+00"

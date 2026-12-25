@@ -347,7 +347,7 @@ class OscilloscopeTriggerWidget(QGroupBox):
 
         edge_items_dict = {
             "keysight": ["BOTH", "NEG", "POS", "ALT"],
-            "rigol": ["NEG", "POS", "RFALI"],
+            "rigol": ["NEG", "POS", "BOTH"],
             "picoscope": ["Rising", "Falling"],
         }
         self.trig_edge = HCComboBox(

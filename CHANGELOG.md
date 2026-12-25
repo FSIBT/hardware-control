@@ -12,6 +12,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `format_int` an int, instead of text
 - `format_bool` raises an error for a value that is neither on nor off. Before,
   everything except the text "True" switched off, also "ON"
+- All drivers return numbers and True/False instead of text. A value that is
+  not possible is rejected with an error in the log; some drivers changed it
+  silently to the nearest limit or to a default (Adam 6024, SRS DG535 and
+  DG645, Keysight 4000X and 33500B)
+- SRS DG535: `CH<X>_DELAY` takes the delay in s and `CH<X>_RELATIVE_TO` the
+  name of a channel. The driver keeps the other one of the two; before, both
+  needed the text "channel number,delay". `TRIGGER_MODE` is read as "Internal",
+  "External", "Single", or "Burst"
+- CAEN and Spellman: `CH<X>_STATUS` has True and False for each flag. The
+  single flags of the Spellman are True and False, and no longer "TRUE" and
+  "FALSE"
+- Rigol DS1000Z: the `TRIGGER_EDGE` for both edges is "BOTH"; the old "RFALI"
+  was a typing error that the scope does not know
 
 ### Added
 - `Instrument.add_parameter()` has the new options `type`, `unit`, `minimum`,
@@ -21,6 +34,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `add_lookup()` of a parameter with the type `str` also sets its choices
 - The hooks `format_bool`, `create_converter`, and `expected_input_validator`
   accept text and other types, e.g. both `True` and "True"
+- All drivers have types, units, and, where known, limits and choices for their
+  parameters. Upper and lower case do not matter for choices
+- Simulated values for the drivers that had none
+
+### Fixed
+- Outputs of the Keysight 36300, Keysight 33500B, TDKL GenH, and TPI were
+  switched off by the text "ON"
+- TDKL GenH: the output was read as off if the power supply answers with 1
+- Keysight 4000X: `TRIGGER_EDGE` "BOTH" sent a value the scope does not know
+- Trigger coupling "LFReject" and "HFReject" (Keysight 4000X, Rigol DS1000Z)
+  and the trigger channel of the Rigol DS1000Z are read with the same name
+  that is used to set them
+- SRS DG535: the trigger mode "Internal" of the control was not accepted
+- Vortran Stradus: `RATED_POWER` could not be read
 
 ## [4.2.0] 2026-12-25
 

@@ -41,6 +41,7 @@ class DemoA(Instrument):
                 read_command=None,
                 set_command=None,
                 dummy_return=lambda: random.random() > 0.5,
+                type=bool,
             )
 
             self.add_parameter(
@@ -48,4 +49,5 @@ class DemoA(Instrument):
                 read_command=None,
                 set_command=None,
                 dummy_return=lambda: random.random() * 5,
+                type=float,
             )

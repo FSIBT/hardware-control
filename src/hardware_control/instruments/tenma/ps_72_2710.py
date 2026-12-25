@@ -51,23 +51,31 @@ class TENMA_72_2710(Instrument):
             "CH1_V_OUT",
             read_command="VOUT1?",
             dummy_return="1",
+            type=float,
+            unit="V",
         )
         self.add_parameter(
             "CH1_V_SET",
             read_command="VSET1?",
             set_command="VSET1:{}",
             dummy_return="1",
+            type=float,
+            unit="V",
         )
         self.add_parameter(
             "CH1_I_OUT",
             read_command="IOUT1?",
             dummy_return="1",
+            type=float,
+            unit="A",
         )
         self.add_parameter(
             "CH1_I_SET",
             read_command="ISET1?",
             set_command="ISET1:{}",
             dummy_return="1",
+            type=float,
+            unit="A",
         )
         self.add_parameter(
             "CH1_STATUS",
@@ -75,10 +83,19 @@ class TENMA_72_2710(Instrument):
             post_hooks=[
                 self._return_status,
             ],
-            dummy_return="",
+            dummy_return={"CONTROL_MODE": 1, "ON_OFF": 64},
+            type=dict,
         )
-        self.add_parameter("SAVE", set_command="SAV{}")
-        self.add_parameter("RECALL", set_command="RCL{}")
+        self.add_parameter(
+            "SAVE",
+            set_command="SAV{}",
+            type=int,
+        )
+        self.add_parameter(
+            "RECALL",
+            set_command="RCL{}",
+            type=int,
+        )
 
     def _return_status(self, value):
         """Return the status; CONTROL_MODE is 1 for constant voltage.

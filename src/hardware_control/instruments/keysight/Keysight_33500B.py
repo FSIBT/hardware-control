@@ -10,9 +10,7 @@ from ...base import Instrument
 from ...base.hooks import (
     format_float,
     max_len_converter,
-    expected_input_validator,
     scaling_converter,
-    uppercase,
 )
 
 logger = logging.getLogger(__name__)
@@ -109,6 +107,7 @@ class Keysight_33500B(Instrument):
             read_command="CHAN:DISP?",
             set_command="CHAN:DISP {}",
             dummy_return="True",
+            type=bool,
         )
         self.add_lookup("DISPLAY", {"True": "1", "False": "0"})
 
@@ -118,6 +117,8 @@ class Keysight_33500B(Instrument):
             set_command=":TIM:SCAL {}",
             pre_hooks=[format_float(".6E")],
             dummy_return="1",
+            type=float,
+            unit="s",
         )
 
         self.add_parameter(
@@ -126,6 +127,8 @@ class Keysight_33500B(Instrument):
             set_command=":TIM:POS {}",
             pre_hooks=[format_float(".6E")],
             dummy_return="0",
+            type=float,
+            unit="s",
         )
 
         self.add_parameter(
@@ -133,6 +136,7 @@ class Keysight_33500B(Instrument):
             read_command="DISP:LAB?",
             set_command="DISP:LAB {}",
             dummy_return="True",
+            type=bool,
         )
         self.add_lookup("LABELS_ENABLED", {"True": "1", "False": "0"})
 
@@ -143,6 +147,8 @@ class Keysight_33500B(Instrument):
                 set_command=f":CHAN{ch}:SCAL {{}}",
                 pre_hooks=[format_float(".6E")],
                 dummy_return="1",
+                type=float,
+                unit="V",
             )
             self.add_parameter(
                 f"CH{ch}_LABEL",
@@ -150,12 +156,14 @@ class Keysight_33500B(Instrument):
                 set_command=f"CHAN{ch}:LAB {{}}",
                 pre_hooks=[max_len_converter(32)],
                 dummy_return="NA",
+                type=str,
             )
             self.add_parameter(
                 f"CH{ch}_INVERT",
                 read_command=f"CHAN{ch}:INV?",
                 set_command=f"CHAN{ch}:INV {{}}",
                 dummy_return="False",
+                type=bool,
             )
             self.add_lookup(f"CH{ch}_INVERT", {"True": "1", "False": "0"})
 
@@ -165,21 +173,24 @@ class Keysight_33500B(Instrument):
                 set_command=f"CHAN{ch}:PROB {{}}",
                 pre_hooks=[format_float(".6E")],
                 dummy_return="1",
+                type=float,
             )
 
             self.add_parameter(
                 f"CH{ch}_COUPLING",
                 read_command=f"CHAN{ch}:COUP?",
                 set_command=f"CHAN{ch}:COUP {{}}",
-                pre_hooks=[expected_input_validator(["AC", "DC"], "DC")],
                 dummy_return="DC",
+                type=str,
+                choices=("AC", "DC"),
             )
 
             self.add_parameter(
                 f"CH{ch}_TRIGGER_CHANNEL",
                 read_command=f"TRIG{ch}:SOUR?",
                 set_command=f"TRIG{ch}:SOUR {{}}",
-                dummy_return="1",
+                dummy_return="EXT",
+                type=str,
             )
             self.add_lookup(
                 f"CH{ch}_TRIGGER_CHANNEL",
@@ -192,22 +203,26 @@ class Keysight_33500B(Instrument):
                 set_command=f"TRIG{ch}:LEV {{}}",
                 pre_hooks=[format_float(".6E")],
                 dummy_return="10",
+                type=float,
+                unit="V",
             )
 
             self.add_parameter(
                 f"CH{ch}_TRIGGER_COUPLING",
                 read_command=f"TRIG{ch}:COUP?",
                 set_command=f"TRIG{ch}:COUP {{}}",
-                pre_hooks=[expected_input_validator(["AC", "DC", "LFReject"], "DC")],
                 dummy_return="DC",
+                type=str,
+                choices=("AC", "DC", "LFReject"),
             )
 
             self.add_parameter(
                 f"CH{ch}_TRIGGER_EDGE",
                 read_command=f"TRIG{ch}:SLOP?",
                 set_command=f"TRIG{ch}:SLOP {{}}",
-                pre_hooks=[expected_input_validator(["NEG", "POS"], "POS")],
                 dummy_return="POS",
+                type=str,
+                choices=("NEG", "POS"),
             )
 
             self.add_parameter(
@@ -215,15 +230,17 @@ class Keysight_33500B(Instrument):
                 read_command=f"SOUR{ch}:BURS:STAT?",
                 set_command=f"SOUR{ch}:BURS:STAT {{}}",
                 dummy_return="0",
+                type=bool,
             )
-            self.add_lookup(f"CH{ch}_ENABLE_BURST", {"ON": "1", "OFF": "0"})
+            self.add_lookup(f"CH{ch}_ENABLE_BURST", {"True": "1", "False": "0"})
 
             self.add_parameter(
                 f"CH{ch}_BURST_MODE",
                 read_command=f"SOUR{ch}:BURS:MODE?",
                 set_command=f"SOUR{ch}:BURS:MODE {{}}",
-                pre_hooks=[expected_input_validator(["TRIG", "GAT"])],
                 dummy_return="TRIG",
+                type=str,
+                choices=("TRIG", "GAT"),
             )
 
             self.add_parameter(
@@ -231,6 +248,7 @@ class Keysight_33500B(Instrument):
                 read_command=f"SOUR{ch}:BURS:NCYC?",
                 set_command=f"SOUR{ch}:BURS:NCYC {{}}",
                 dummy_return="1",
+                type=float,
             )
 
             self.add_parameter(
@@ -238,6 +256,8 @@ class Keysight_33500B(Instrument):
                 read_command=f"SOUR{ch}:BURS:INT:PER?",
                 set_command=f"SOUR{ch}:BURS:INT:PER {{}}",
                 dummy_return="10",
+                type=float,
+                unit="s",
             )
 
             self.add_parameter(
@@ -247,6 +267,8 @@ class Keysight_33500B(Instrument):
                 pre_hooks=[scaling_converter(1e6), format_float(".6E")],
                 post_hooks=[lambda value: f"{float(value) * 1e-6:.12g}"],
                 dummy_return="20",
+                type=float,
+                unit="MHz",
             )
 
             self.add_parameter(
@@ -254,6 +276,7 @@ class Keysight_33500B(Instrument):
                 read_command=f"CHAN{ch}:BWL?",
                 set_command=f"CHAN{ch}:BWL {{}}",
                 dummy_return="False",
+                type=bool,
             )
             self.add_lookup(f"CH{ch}_BW_LIM", {"True": "1", "False": "0"})
 
@@ -261,8 +284,8 @@ class Keysight_33500B(Instrument):
                 f"CH{ch}_WAVEFORM",
                 read_command=f":SOUR{ch}:FUNC?",
                 set_command=f":SOUR{ch}:FUNC {{}}",
-                pre_hooks=[uppercase],
                 dummy_return="DC",
+                type=str,
             )
             self.add_lookup(
                 f"CH{ch}_WAVEFORM",
@@ -286,15 +309,17 @@ class Keysight_33500B(Instrument):
                 pre_hooks=[lambda value: "50" if value == "50-OHM" else "INF"],
                 post_hooks=[_parse_load],
                 dummy_return="50-OHM",
+                type=str,
+                choices=("50-OHM", "Hi-Z"),
             )
 
             self.add_parameter(
                 f"CH{ch}_ENABLE",
                 read_command=f":OUTP{ch}?",
                 set_command=f":OUTP{ch} {{}}",
-                pre_hooks=[lambda value: "On" if value == "True" else "Off"],
-                post_hooks=[lambda value: value == "1"],
+                pre_hooks=[lambda value: "On" if value else "Off"],
                 dummy_return="False",
+                type=bool,
             )
 
             self.add_parameter(
@@ -302,6 +327,8 @@ class Keysight_33500B(Instrument):
                 read_command=f"OUTP{ch}:POL?",
                 set_command=f":OUTP{ch}:POL {{}}",
                 dummy_return="NORM",
+                type=str,
+                choices=("NORM", "INV"),
             )
 
             self.add_parameter(
@@ -310,6 +337,8 @@ class Keysight_33500B(Instrument):
                 set_command=f"TRIG{ch}:DEL {{}}",
                 pre_hooks=[format_float(".6E")],
                 dummy_return="0",
+                type=float,
+                unit="s",
             )
 
             self.add_parameter(
@@ -318,6 +347,8 @@ class Keysight_33500B(Instrument):
                 set_command=f"SOUR{ch}:VOLT {{}}",
                 pre_hooks=[format_float(".6E")],
                 dummy_return="10",
+                type=float,
+                unit="V",
             )
 
             self.add_parameter(
@@ -326,11 +357,15 @@ class Keysight_33500B(Instrument):
                 set_command=f"SOUR{ch}:VOLT:OFFS {{}}",
                 pre_hooks=[format_float(".6E")],
                 dummy_return="0",
+                type=float,
+                unit="V",
             )
 
             self.add_parameter(
                 f"CH{ch}_TRACK",
                 read_command=f"SOUR{ch}:TRAC?",
                 set_command=f"SOUR{ch}:TRAC {{}}",
-                dummy_return="1",
+                dummy_return="OFF",
+                type=str,
+                choices=("ON", "OFF", "INV"),
             )

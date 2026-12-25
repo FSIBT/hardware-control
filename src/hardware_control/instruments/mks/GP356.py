@@ -41,29 +41,34 @@ class GP_356(Instrument):
             "READ_STATE",
             read_command=f"{self.ins_add}IGS",
             dummy_return="",
+            type=str,
         )
         self.add_parameter(
             "READ_PRESSURE",
             read_command=f"{self.ins_add}RD",
             dummy_return="",
+            type=str,
         )
 
         self.add_parameter(
             "READ_EMISSION",
             read_command=f"{self.ins_add}RE",
             dummy_return="",
+            type=str,
         )
 
         self.add_parameter(
             "READ_FILAMENT",
             read_command=f"{self.ins_add}RF",
             dummy_return="",
+            type=str,
         )
 
         self.add_parameter(
             "READ_UNIT",
             read_command=f"{self.ins_add}SU",
             dummy_return="",
+            type=str,
         )
 
         logger.warning("The GP_356 driver class is still under development.")

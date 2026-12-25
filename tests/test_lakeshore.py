@@ -31,8 +31,8 @@ class Monitor(FakeSocket):
 @pytest.mark.parametrize("cls, channel", [(Lakeshore_224, "C1"), (Lakeshore_372, "16")])
 def test_temperature_and_curve(cls, channel):
     monitor = online(cls("temp", "None"), Monitor({channel: 21}))
-    assert monitor[f"CH{channel}_READ_TEMP"] == "+77.350"
-    assert monitor[f"CH{channel}_CURVE"] == "21"
+    assert monitor[f"CH{channel}_READ_TEMP"] == 77.35
+    assert monitor[f"CH{channel}_CURVE"] == 21
     monitor[f"CH{channel}_CURVE"] = "23"
     assert monitor.device.sent[-1] == f"INCRV {channel},23\r\n"
     assert f"CH{channel}_READ_TEMP" not in monitor.set_commands
@@ -40,10 +40,10 @@ def test_temperature_and_curve(cls, channel):
 
 def test_on_off_keeps_the_curve():
     monitor = online(Lakeshore_224("temp", "None"), Monitor({"A": 21}))
-    assert monitor["CHA_ON-OFF"] == "True"
+    assert monitor["CHA_ON-OFF"] is True
     monitor["CHA_ON-OFF"] = "False"
     assert monitor.device.curves == {"A": 0}
-    assert monitor["CHA_ON-OFF"] == "False"
+    assert monitor["CHA_ON-OFF"] is False
     monitor["CHA_ON-OFF"] = "False"  # does not forget the curve
     monitor["CHA_ON-OFF"] = "True"
     assert monitor.device.curves == {"A": 21}

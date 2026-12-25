@@ -96,4 +96,4 @@ def test_keysight_limits():
 
 def test_rigol_reads_the_output_current():
     psu = online(Rigol_DP832("psu", "None"), FakeVisa({"MEAS:CURR? CH2": "1.5"}))
-    assert psu["CH2_I_OUT"] == "1.5"
+    assert psu["CH2_I_OUT"] == 1.5

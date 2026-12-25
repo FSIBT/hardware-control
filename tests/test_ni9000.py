@@ -78,7 +78,7 @@ def test_analog_output_uses_the_range(daq):
 
 def test_analog_input_uses_the_terminal_configuration(daq, caplog):
     param = "CHMod1/ai1_TERMINAL_CONFIG"
-    assert daq["CHMod1/ai1_ANALOG"] == "1.5"
+    assert daq["CHMod1/ai1_ANALOG"] == 1.5
     daq[param] = "RSE"
     daq["CHMod1/ai1_ANALOG"]
     daq[param] = "typo"
@@ -102,7 +102,7 @@ def test_digital_output_rejects_other_values(daq, caplog):
 
 def test_digital_input(daq, monkeypatch):
     monkeypatch.setattr(FakeTask, "value", False)
-    assert daq["CHMod2/di4_DIGITAL"] == "False"
+    assert daq["CHMod2/di4_DIGITAL"] is False
     assert FakeTask.log == [("add_di_chan", ("cDAQ1Mod2/di4",), {})]
 
 

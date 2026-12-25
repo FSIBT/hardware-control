@@ -61,10 +61,14 @@ class Alicat_M_Series(Instrument):
             pre_hooks=[_IEEE754_converter_to_ulong_pair],
             post_hooks=[_modbus_registers_to_float],
             dummy_return=lambda: random.randint(0, 10),
+            type=float,
+            unit="sccm",
         )
         self.add_parameter(
             "PRESSURE",
             read_command=f"read_input_registers:1202:2:{self.unit}",
             post_hooks=[_modbus_registers_to_float],
             dummy_return=lambda: random.randint(0, 10),
+            type=float,
+            unit="Torr",
         )

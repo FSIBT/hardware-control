@@ -111,28 +111,39 @@ class Picoscope(Instrument):
             read_command=self._get_timebase,
             set_command=self._set_timebase,
             dummy_return="5e-3",
+            type=float,
+            unit="s",
         )
         self.add_parameter(
             "TIME_OFFSET",
             read_command=self._get_timeoffset,
             set_command=self._set_timeoffset,
             dummy_return="6e-3",
+            type=float,
+            unit="s",
         )
 
         self.add_parameter(
             "TRIGGER_LEVEL",
             read_command=self.create_get_trigger_func("trigger_level"),
             set_command=self.create_set_trigger_func("trigger_level"),
+            dummy_return=1.0,
+            type=float,
+            unit="V",
         )
         self.add_parameter(
             "TRIGGER_CHANNEL",
             read_command=self.create_get_trigger_func("channel"),
             set_command=self.create_set_trigger_func("channel"),
+            dummy_return=0,
+            type=int,
         )
         self.add_parameter(
             "TRIGGER_EDGE",
             read_command=self.create_get_trigger_func("edge"),
             set_command=self.create_set_trigger_func("edge"),
+            dummy_return="Rising",
+            type=str,
         )
 
         for channel in self.channels:
@@ -146,16 +157,25 @@ class Picoscope(Instrument):
                 f"CH{channel}_VOLTS_DIV",
                 read_command=partial(self.create_get_channel_range, channel),
                 set_command=self.create_set_channel_func(channel, "volts_div"),
+                dummy_return=2.0,
+                type=float,
+                unit="V",
             )
             self.add_parameter(
                 f"CH{channel}_OFFSET",
                 read_command=partial(self.create_get_channel_offset, channel),
                 set_command=self.create_set_channel_func(channel, "offset"),
+                dummy_return=0.0,
+                type=float,
+                unit="V",
             )
             self.add_parameter(
                 f"CH{channel}_COUPLING",
                 read_command=partial(self.create_get_channel_coupling, channel),
                 set_command=self.create_set_channel_func(channel, "coupling"),
+                dummy_return="DC",
+                type=str,
+                choices=("AC", "DC"),
             )
             self.add_parameter(
                 f"CH{channel}_PROBE_ATTEN",
@@ -163,6 +183,8 @@ class Picoscope(Instrument):
                     self.create_get_channel_probe_attenuation, channel
                 ),
                 set_command=self.create_set_channel_func(channel, "probe_atten"),
+                dummy_return=1.0,
+                type=float,
             )
             self.add_parameter(
                 f"CH{channel}_WAVEFORM",
@@ -200,14 +222,14 @@ class Picoscope(Instrument):
 
         @pico_error_check
         def func():
-            return str(self.trigger_params[param])
+            return self.trigger_params[param]
 
         return func
 
     @pico_error_check
     def create_get_channel_offset(self, channel):
         """Return the voltage offset of a given channel."""
-        return str(self.ps.CHOffset[channel])
+        return self.ps.CHOffset[channel]
 
     @pico_error_check
     def create_get_channel_coupling(self, channel):
@@ -219,12 +241,12 @@ class Picoscope(Instrument):
     @pico_error_check
     def create_get_channel_range(self, channel):
         """Return the voltage range of a given channel."""
-        return str(self.ps.CHRange[channel])
+        return self.ps.CHRange[channel]
 
     @pico_error_check
     def create_get_channel_probe_attenuation(self, channel):
         """Return the probe attenuation of a given channel."""
-        return str(self.ps.ProbeAttenuation[channel])
+        return self.ps.ProbeAttenuation[channel]
 
     def create_set_channel_func(self, channel, param):
         """Create a channel specific function to set a parameter."""
@@ -245,7 +267,7 @@ class Picoscope(Instrument):
 
     @pico_error_check
     def _get_timebase(self):
-        return str(self.ps.sampleInterval * self.ps.noSamples)
+        return self.ps.sampleInterval * self.ps.noSamples
 
     @pico_error_check
     def _set_timebase(self, value):
@@ -259,7 +281,7 @@ class Picoscope(Instrument):
         self.ps.setNoOfCaptures(1)
 
     def _get_timeoffset(self):
-        return str(self.offset_position)
+        return self.offset_position
 
     def _set_timeoffset(self, value):
         self.offset_position = float(value)

@@ -13,7 +13,7 @@ import logging
 
 import numpy as np
 
-from ...base.hooks import format_float, format_bool, max_len_converter
+from ...base.hooks import format_bool, format_float, max_len_converter, substring_hook
 from ...base import Instrument
 
 logger = logging.getLogger(__name__)
@@ -32,7 +32,7 @@ class Rigol_DS1000Z(Instrument):
             * Trigger level.
         * TRIGGER_COUPLING (*AC*, *DC*, *LFReject*, *HFReject*)
             * Trigger coupling type.
-        * TRIGGER_EDGE (*NEG*, *POS*, *RFALI*)
+        * TRIGGER_EDGE (*NEG*, *POS*, *BOTH*)
             * Edge of waveform that the oscilloscope triggers on.
         * TRIGGER_CHANNEL (*int*)
             * The channel (1,2,3, or 4) to trigger on.
@@ -79,6 +79,8 @@ class Rigol_DS1000Z(Instrument):
             set_command=":TIM:MAIN:SCAL {}",
             dummy_return="1e-6",
             pre_hooks=[format_float(".6E")],
+            type=float,
+            unit="s",
         )
 
         self.add_parameter(
@@ -87,6 +89,8 @@ class Rigol_DS1000Z(Instrument):
             set_command=":TIM:MAIN:OFFS {}",
             dummy_return="2e-6",
             pre_hooks=[format_float(".6E")],
+            type=float,
+            unit="s",
         )
         self.add_parameter(
             "LABELS_ENABLED",
@@ -94,6 +98,7 @@ class Rigol_DS1000Z(Instrument):
             set_command="DISP:LAB {}",
             dummy_return="1",
             pre_hooks=[format_bool],
+            type=bool,
         )
         self.add_parameter(
             "TRIGGER_LEVEL",
@@ -101,6 +106,8 @@ class Rigol_DS1000Z(Instrument):
             set_command="TRIG:EDGE:LEV {}",
             dummy_return="1e-6",
             pre_hooks=[format_float(".6E")],
+            type=float,
+            unit="V",
         )
 
         self.add_parameter(
@@ -108,6 +115,11 @@ class Rigol_DS1000Z(Instrument):
             read_command="TRIG:COUP?",
             set_command="TRIG:COUP {}",
             dummy_return="DC",
+            type=str,
+        )
+        self.add_lookup(
+            "TRIGGER_COUPLING",
+            {"AC": "AC", "DC": "DC", "LFReject": "LFR", "HFReject": "HFR"},
         )
 
         self.add_parameter(
@@ -115,12 +127,17 @@ class Rigol_DS1000Z(Instrument):
             read_command="TRIG:EDGE:SLOP?",
             set_command="TRIG:EDGE:SLOP {}",
             dummy_return="NEG",
+            type=str,
         )
+        self.add_lookup("TRIGGER_EDGE", {"NEG": "NEG", "POS": "POS", "BOTH": "RFAL"})
         self.add_parameter(
             "TRIGGER_CHANNEL",
             read_command="TRIG:EDG:SOUR?",
             set_command="TRIG:EDG:SOUR CHAN{}",
+            post_hooks=[substring_hook(4, None)],
             dummy_return="1",
+            type=int,
+            choices=(1, 2, 3, 4),
         )
 
         self.add_parameter(
@@ -129,6 +146,7 @@ class Rigol_DS1000Z(Instrument):
             set_command=":MEAS:STAT:DISP {}",
             dummy_return="1",
             pre_hooks=[format_bool],
+            type=bool,
         )
 
         for channel in range(self.number_channels):
@@ -140,12 +158,15 @@ class Rigol_DS1000Z(Instrument):
                 set_command=f":CHAN{ch}:SCAL {{}}",
                 dummy_return="2",
                 pre_hooks=[format_float(".6E")],
+                type=float,
+                unit="V",
             )
             self.add_parameter(
                 f"CH{ch}_ON-OFF",
                 read_command=f"CHAN{ch}:DISP?",
                 set_command=f"CHAN{ch}:DISP {{}}",
                 dummy_return="True",
+                type=bool,
             )
             self.add_lookup(f"CH{ch}_ON-OFF", {"True": "1", "False": "0"})
             self.add_parameter(
@@ -154,12 +175,15 @@ class Rigol_DS1000Z(Instrument):
                 set_command=f"CHAN{ch}:OFFS {{}}",
                 dummy_return="1e-6",
                 pre_hooks=[format_float(".6E")],
+                type=float,
+                unit="V",
             )
             self.add_parameter(
                 f"CH{ch}_BW_LIM",
                 read_command=f"CHAN{ch}:BWL?",
                 set_command=f"CHAN{ch}:BWL {{}}",
                 dummy_return="True",
+                type=bool,
             )
             self.add_lookup(f"CH{ch}_BW_LIM", {"True": "20M", "False": "OFF"})
 
@@ -169,6 +193,7 @@ class Rigol_DS1000Z(Instrument):
                 set_command=f"CHAN{ch}:DISP {{}}",
                 dummy_return="1",
                 pre_hooks=[format_bool],
+                type=bool,
             )
 
             self.add_parameter(
@@ -177,6 +202,7 @@ class Rigol_DS1000Z(Instrument):
                 set_command=f"CHAN{ch}:LAB {{}}",
                 dummy_return=f"Channel_{ch}",
                 pre_hooks=[max_len_converter(32)],
+                type=str,
             )
 
             self.add_parameter(
@@ -185,6 +211,7 @@ class Rigol_DS1000Z(Instrument):
                 set_command=f"CHAN{ch}:INV {{}}",
                 dummy_return="True",
                 pre_hooks=[format_bool],
+                type=bool,
             )
 
             self.add_parameter(
@@ -193,6 +220,7 @@ class Rigol_DS1000Z(Instrument):
                 set_command=f"CHAN{ch}:PROB {{}}",
                 dummy_return="1",
                 pre_hooks=[format_float(".6E")],
+                type=float,
             )
 
             self.add_parameter(
@@ -200,6 +228,8 @@ class Rigol_DS1000Z(Instrument):
                 read_command=f"CHAN{ch}:COUP?",
                 set_command=f"CHAN{ch}:COUP {{}}",
                 dummy_return="DC",
+                type=str,
+                choices=("AC", "DC", "GND"),
             )
 
             self.add_parameter(

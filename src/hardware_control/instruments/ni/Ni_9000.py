@@ -108,6 +108,8 @@ class Ni_9000(Instrument):
             read_command=lambda: self._read_V_max(channel_string),
             set_command=lambda value: self._set_V_max(channel_string, value),
             dummy_return="20.",
+            type=float,
+            unit="V",
         )
 
         self.add_parameter(
@@ -115,6 +117,8 @@ class Ni_9000(Instrument):
             read_command=lambda: self._read_V_min(channel_string),
             set_command=lambda value: self._set_V_min(channel_string, value),
             dummy_return="0.",
+            type=float,
+            unit="V",
         )
 
         self.add_parameter(
@@ -122,6 +126,8 @@ class Ni_9000(Instrument):
             read_command=self._read_term_config(channel_string),
             set_command=self._set_term_config(channel_string),
             dummy_return="DEFAULT",
+            type=str,
+            choices=self.term_config_modes,
         )
 
         self.channel_term_configs[channel_string] = "DEFAULT"
@@ -144,6 +150,8 @@ class Ni_9000(Instrument):
                 read_command=read_command,
                 set_command=set_command,
                 dummy_return="10.",
+                type=float,
+                unit="V",
             )
 
         elif signal_type == "d":
@@ -167,6 +175,7 @@ class Ni_9000(Instrument):
                 read_command=read_command,
                 set_command=set_command,
                 dummy_return="True",
+                type=bool,
             )
 
         else:
@@ -194,12 +203,6 @@ class Ni_9000(Instrument):
 
     def _set_term_config(self, channel_string):
         def _set_term_config_value(value):
-            if value not in self.term_config_modes:
-                logger.error(
-                    f"{self.name}: unknown terminal configuration '{value}', "
-                    f"use one of {list(self.term_config_modes)}."
-                )
-                return
             self.channel_term_configs[channel_string] = value
 
         return _set_term_config_value
@@ -251,25 +254,21 @@ class Ni_9000(Instrument):
                     self.channel_term_configs[channel_string]
                 ],
             )
-            value = str(task.read())
+            value = task.read()
 
         return value
 
     def _digital_write(self, channel_string, value):
-        text = str(value).strip().casefold()
-        if text not in ("true", "1", "false", "0"):
-            logger.error(f"{self.name}: '{value}' is not a digital value.")
-            return
         with nidaqmx.Task() as task:
             task.do_channels.add_do_chan(f"{self.connection_addr}{channel_string}")
-            task.write(text in ("true", "1"))
+            task.write(value)
             time.sleep(0.010)
             task.is_task_done()
 
     def _digital_read(self, channel_string):
         with nidaqmx.Task() as task:
             task.di_channels.add_di_chan(f"{self.connection_addr}{channel_string}")
-            value = str(task.read())
+            value = task.read()
 
         return value
 

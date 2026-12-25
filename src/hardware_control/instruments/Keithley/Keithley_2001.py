@@ -44,14 +44,34 @@ class Keithley_2001(Instrument):
         self.add_command(f"SEND_TRIG", f"*TRG")
 
         # queries: these return the last reading
-        self.add_parameter("FETCH", read_command=":FETC?")
-        self.add_parameter("DATA", read_command=":DATA?")
+        self.add_parameter(
+            "FETCH",
+            read_command=":FETC?",
+            dummy_return="1.0",
+            type=str,
+        )
+        self.add_parameter(
+            "DATA",
+            read_command=":DATA?",
+            dummy_return="1.0",
+            type=str,
+        )
 
         ## add high level measurement command for resistance
         self.add_parameter(
-            "MEAS_RES", read_command=f":MEAS:RES?", post_hooks=[self.parse_resistor]
+            "MEAS_RES",
+            read_command=f":MEAS:RES?",
+            post_hooks=[self.parse_resistor],
+            dummy_return=1000.0,
+            type=float,
+            unit="Ohm",
         )
-        self.add_parameter("CONF_RES", read_command=f":CONF:RES?")
+        self.add_parameter(
+            "CONF_RES",
+            read_command=f":CONF:RES?",
+            dummy_return="RES",
+            type=str,
+        )
 
     def parse_resistor(self, value):
         """parse out the resistor value"""

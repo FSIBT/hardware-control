@@ -46,6 +46,8 @@ class Rigol_DP832(Instrument):
                 read_command=partial(self.read_V_max, channel),
                 set_command=partial(self.set_V_max, channel),
                 dummy_return="20.0",
+                type=float,
+                unit="V",
             )
 
             self.add_parameter(
@@ -53,6 +55,8 @@ class Rigol_DP832(Instrument):
                 read_command=partial(self.read_I_max, channel),
                 set_command=partial(self.set_I_max, channel),
                 dummy_return="25.0",
+                type=float,
+                unit="A",
             )
 
             self.add_parameter(
@@ -60,6 +64,7 @@ class Rigol_DP832(Instrument):
                 read_command=f"OUTPUT:STATE? CH{channel}",
                 set_command=f"OUTPUT:STATE CH{channel},{{}}",
                 dummy_return="False",
+                type=bool,
             )
             self.add_lookup(f"CH{channel}_ENABLE", {"True": "ON", "False": "OFF"})
 
@@ -74,11 +79,15 @@ class Rigol_DP832(Instrument):
                     )
                 ],
                 dummy_return="10.0",
+                type=float,
+                unit="V",
             )
             self.add_parameter(
                 f"CH{channel}_V_OUT",
                 read_command=f"MEAS:VOLT? CH{channel}",
                 dummy_return="10.0",
+                type=float,
+                unit="V",
             )
 
             self.add_parameter(
@@ -92,11 +101,15 @@ class Rigol_DP832(Instrument):
                     )
                 ],
                 dummy_return="15.0",
+                type=float,
+                unit="A",
             )
             self.add_parameter(
                 f"CH{channel}_I_OUT",
                 read_command=f"MEAS:CURR? CH{channel}",
                 dummy_return="15.0",
+                type=float,
+                unit="A",
             )
 
     def read_V_max(self, channel):

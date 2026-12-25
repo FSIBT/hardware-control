@@ -1,7 +1,7 @@
 """Stanford Research Systems drivers: commands as in the manuals."""
 
 from hardware_control.base import Instrument
-from hardware_control.instruments import SRS_CIS200, SRS_DG645
+from hardware_control.instruments import SRS_CIS200, SRS_DG535, SRS_DG645
 
 from fake_device import FakeVisa, online
 
@@ -34,7 +34,7 @@ def test_dg645_outputs_have_their_own_number():
     instrument = dg645()
     for output in ("AB", "CD", "EF", "GH"):
         instrument[f"CH{output}_OUTPUT_AMPLITUDE"] = "3"
-    assert instrument.device.sent == [f"LAMP {i},3.0" for i in (1, 2, 3, 4)]
+    assert instrument.device.sent == [f"LAMP {i},3" for i in (1, 2, 3, 4)]
 
 
 def test_dg645_trigger_source_uses_names():
@@ -43,8 +43,20 @@ def test_dg645_trigger_source_uses_names():
     instrument["TRIGGER_SOURCE"] = "SINGLE"
     assert instrument.device.sent == ["TSRC 5"]
     assert instrument["TRIGGER_SOURCE"] == "EXTERNAL_RISING"
-    assert instrument["INTERNAL_TRIGGER_RATE"] == "+1000.000000"
+    assert instrument["INTERNAL_TRIGGER_RATE"] == 1000
     assert instrument["CHB_RELATIVE"] == "A"
+
+
+def test_dg535_delay_and_its_reference_are_set_separately():
+    instrument = online(SRS_DG535("dg", "None"), FakeVisa({"DT 3": "2,+0.001"}))
+    instrument.delay = 0
+    assert instrument["CHB_DELAY"] == 0.001
+    assert instrument["CHB_RELATIVE_TO"] == "A"
+    instrument.device.sent.clear()
+    instrument["CHB_DELAY"] = 2e-06
+    assert instrument.device.sent[-1] == "DT 3,2,2e-06"
+    instrument["CHB_RELATIVE_TO"] = "T0"
+    assert instrument.device.sent[-1] == "DT 3,1,+0.001"
 
 
 def test_cis200_only_reads_what_has_a_query():

@@ -57,6 +57,9 @@ class Adam_6015(AdamBase):
                 f"CH{channel}_READ_TEMPERATURE",
                 read_command="#01",
                 post_hooks=[_create_channel_parser(channel)],
+                dummy_return=20.0,
+                type=float,
+                unit="°C",
             )
 
     def query(self, cmd: str):

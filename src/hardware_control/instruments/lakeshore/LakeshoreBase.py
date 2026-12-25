@@ -54,8 +54,8 @@ class LakeshoreBase(Instrument):
                 f"CH{channel}_CURVE",
                 read_command=f"INCRV? {channel}",
                 set_command=f"INCRV {channel},{{}}",
-                post_hooks=[lambda value: value if value != "00" else None],
-                dummy_return="",
+                dummy_return=1,
+                type=int,
             )
 
             self.add_parameter(
@@ -63,14 +63,17 @@ class LakeshoreBase(Instrument):
                 read_command=f"KRDG? {channel}",
                 post_hooks=[lambda value: value if value != "00" else None],
                 dummy_return=lambda: random.random() * 200 + 200,
+                type=float,
+                unit="K",
             )
 
             self.add_parameter(
                 f"CH{channel}_ON-OFF",
                 read_command=f"INCRV? {channel}",
                 set_command=partial(self.set_on_off, channel),
-                post_hooks=[lambda value: str(int(value) != 0)],
+                post_hooks=[lambda value: int(value) != 0],
                 dummy_return="True",
+                type=bool,
             )
 
     def set_on_off(self, channel, value):
@@ -79,16 +82,13 @@ class LakeshoreBase(Instrument):
         Off means that no curve is selected. On selects the curve again that was
         in use before.
         """
-        if str(value) not in ("True", "False"):
-            logger.error(f"{self.name}: CH{channel}_ON-OFF must be True or False.")
-            return
         if self._dummy:
             return
         present = self.query(f"INCRV? {channel}")
         if present is None:
             return
         is_on = int(present) != 0
-        if str(value) == "False":
+        if not value:
             if is_on:
                 self._curves[channel] = int(present)
                 self.write(f"INCRV {channel},0")

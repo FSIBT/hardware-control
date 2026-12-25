@@ -16,7 +16,6 @@ import numpy as np
 
 from ...base import Instrument
 from ...base.hooks import (
-    format_float,
     scaling_converter,
     format_int,
     reject_above_limit,
@@ -122,13 +121,11 @@ class Caen_RSeries(Instrument):
                 f"CH{channel}_ENABLE",
                 read_command=f"$BD:00,CMD:MON,CH:{channel},PAR:STAT",
                 set_command=f"$BD:00,CMD:SET,CH:{channel},PAR:{{}}",
-                post_hooks=[
-                    _create_parse_status(1),
-                    lambda value: "ON" if value == 1 else "OFF",
-                ],
+                pre_hooks=[lambda value: "ON" if value else "OFF"],
+                post_hooks=[_create_parse_status(1)],
                 dummy_return="False",
+                type=bool,
             )
-            self.add_lookup(f"CH{channel}_ENABLE", {"True": "ON", "False": "OFF"})
 
             self.add_parameter(
                 f"CH{channel}_V_MAX",
@@ -138,6 +135,8 @@ class Caen_RSeries(Instrument):
                     _parse_instrument_response,
                 ],
                 dummy_return="20.0",
+                type=float,
+                unit="V",
             )
 
             self.add_parameter(
@@ -145,6 +144,8 @@ class Caen_RSeries(Instrument):
                 read_command=partial(self.max_I.get, channel),
                 set_command=partial(self._set_I_max, channel),
                 dummy_return="25.0",
+                type=float,
+                unit="A",
             )
 
             self.add_parameter(
@@ -153,6 +154,8 @@ class Caen_RSeries(Instrument):
                 set_command=f"$BD:00,CMD:SET,CH:{channel},PAR:RUP,VAL:{{}}",
                 post_hooks=[_parse_instrument_response],
                 dummy_return="13.0",
+                type=float,
+                unit="V/s",
             )
 
             self.add_parameter(
@@ -161,6 +164,8 @@ class Caen_RSeries(Instrument):
                 set_command=f"$BD:00,CMD:SET,CH:{channel},PAR:RDW,VAL:{{}}",
                 post_hooks=[_parse_instrument_response],
                 dummy_return="13.0",
+                type=float,
+                unit="V/s",
             )
 
             self.add_parameter(
@@ -169,6 +174,8 @@ class Caen_RSeries(Instrument):
                 set_command=self._set_ramp_up_down(channel),
                 post_hooks=[_parse_instrument_response],
                 dummy_return="13.0",
+                type=float,
+                unit="V/s",
             )
 
             self.add_parameter(
@@ -178,6 +185,8 @@ class Caen_RSeries(Instrument):
                     _parse_instrument_response,
                 ],
                 dummy_return="10.0",
+                type=float,
+                unit="V",
             )
 
             self.add_parameter(
@@ -185,18 +194,21 @@ class Caen_RSeries(Instrument):
                 read_command=f"$BD:00,CMD:MON,CH:{channel},PAR:IMON",
                 post_hooks=[
                     _parse_instrument_response,
-                    format_float(),
                     scaling_converter(1e-6),
                 ],
                 dummy_return="15.0",
+                type=float,
+                unit="A",
             )
 
             self.add_parameter(
                 f"CH{channel}_V_SET",
                 read_command=f"$BD:00,CMD:MON,CH:{channel},PAR:VSET",
                 set_command=f"$BD:00,CMD:SET,CH:{channel},PAR:VSET,VAL:{{}}",
-                post_hooks=[_parse_instrument_response, format_float(".3e")],
+                post_hooks=[_parse_instrument_response],
                 dummy_return="10.0",
+                type=float,
+                unit="V",
             )
 
             self.add_parameter(
@@ -215,6 +227,8 @@ class Caen_RSeries(Instrument):
                     scaling_converter(1e-6),
                 ],
                 dummy_return="15.0",
+                type=float,
+                unit="A",
             )
 
             self.add_parameter(
@@ -225,6 +239,8 @@ class Caen_RSeries(Instrument):
                     _parse_instrument_response,
                 ],
                 dummy_return="KILL",
+                type=str,
+                choices=("KILL", "RAMP"),
             )
 
             self.add_parameter(
@@ -235,7 +251,8 @@ class Caen_RSeries(Instrument):
                     format_int,
                     self._return_status,
                 ],
-                dummy_return="",
+                dummy_return=dict.fromkeys(self.status, False),
+                type=dict,
             )
 
             for bit_name, bit in self.status.items():
@@ -244,11 +261,11 @@ class Caen_RSeries(Instrument):
                     read_command=f"$BD:00,CMD:MON,CH:{channel},PAR:STAT",
                     post_hooks=[_create_parse_status(bit)],
                     dummy_return=self.dummy_status_return,
+                    type=bool,
                 )
 
     def dummy_status_return(self):
-        value = bool(np.random.randint(10))
-        return "True" if value != 1 else "False"
+        return bool(np.random.randint(10) == 0)
 
     def _set_I_max(self, channel, value):
         self.max_I[channel] = float(value)
@@ -267,25 +284,7 @@ class Caen_RSeries(Instrument):
         return set_ramp_value
 
     def _return_status(self, value):
-        value = int(value)
-        status = {
-            "ON_OFF": value & 1,
-            "RAMPING_UP": value & 2,
-            "RAMPING_DOWN": value & 4,
-            "OVER_CURRENT": value & 8,
-            "OVER_VOLTAGE": value & 16,
-            "UNDER_VOLTAGE": value & 32,
-            "MAX_VOLTAGE": value & 64,
-            "TRIPPED": value & 128,
-            "OVER_POWER": value & 256,
-            "OVER_TEMPERATURE": value & 512,
-            "DISABLED": value & 1024,
-            "KILL": value & 2048,
-            "INTERLOCKED": value & 4096,
-            "CALIBRATION_ERROR": value & 8192,
-        }
-
-        return status
+        return {name: bool(value & bit) for name, bit in self.status.items()}
 
     def write(self, command: str):
         """The write commands on the CAEN always send back a '#CMD:OK' that needs to be read back."""

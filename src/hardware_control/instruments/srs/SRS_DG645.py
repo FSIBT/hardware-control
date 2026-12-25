@@ -6,7 +6,7 @@ Stanford Research Systems DG645 delay generator.
 import logging
 
 from ...base import Instrument
-from ...base.hooks import range_validator, substring_hook
+from ...base.hooks import substring_hook
 
 logger = logging.getLogger(__name__)
 
@@ -89,6 +89,7 @@ class SRS_DG645(Instrument):
             read_command="TSRC?",
             set_command="TSRC {}",
             dummy_return="INTERNAL",
+            type=str,
         )
         trigger_source = {
             "INTERNAL": "0",
@@ -107,6 +108,8 @@ class SRS_DG645(Instrument):
             read_command="TLVL?",
             set_command="TLVL {}",
             dummy_return="1.0",
+            type=float,
+            unit="V",
         )
 
         self.add_parameter(
@@ -114,13 +117,16 @@ class SRS_DG645(Instrument):
             read_command="TRAT?",
             set_command="TRAT {}",
             dummy_return="3.0",
+            type=float,
+            unit="Hz",
         )
 
         self.add_parameter(
             "BURST_COUNT",
             read_command="BURC?",
             set_command="BURC {}",
-            dummy_return="500.0",
+            dummy_return="500",
+            type=int,
         )
 
         self.add_parameter(
@@ -128,6 +134,8 @@ class SRS_DG645(Instrument):
             read_command="BURD?",
             set_command="BURD {}",
             dummy_return="500.0",
+            type=float,
+            unit="s",
         )
 
         self.add_parameter(
@@ -135,6 +143,8 @@ class SRS_DG645(Instrument):
             read_command="BURP?",
             set_command="BURP {}",
             dummy_return="500.0",
+            type=float,
+            unit="s",
         )
 
         for inst_ch_name, channel in self._CHANNEL_NAMES_B.items():
@@ -145,19 +155,26 @@ class SRS_DG645(Instrument):
                 read_command=f"LOFF? {channel}",
                 set_command=f"LOFF {channel},{{}}",
                 dummy_return="0.2",
+                type=float,
+                unit="V",
             )
             self.add_parameter(
                 f"CH{inst_ch_name}_OUTPUT_AMPLITUDE",
                 read_command=f"LAMP? {channel}",
                 set_command=f"LAMP {channel},{{}}",
-                pre_hooks=[range_validator(0.1, 4.0)],
                 dummy_return="3.2",
+                type=float,
+                unit="V",
+                minimum=0.1,
+                maximum=4,
             )
             self.add_parameter(
                 f"CH{inst_ch_name}_OUTPUT_POLARITY",
                 read_command=f"LPOL? {channel}",
                 set_command=f"LPOL {channel},{{}}",
                 dummy_return="1",
+                type=int,
+                choices=(0, 1),
             )
 
         for inst_ch_name, channel in self._CHANNEL_NAMES_C.items():
@@ -171,6 +188,7 @@ class SRS_DG645(Instrument):
                     self.numeric_to_alpha,
                 ],
                 dummy_return="T0",
+                type=str,
             )
 
     def on_connect(self):

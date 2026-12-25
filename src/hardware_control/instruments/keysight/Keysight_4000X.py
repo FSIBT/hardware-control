@@ -13,10 +13,8 @@ from ...base import Instrument
 from ...base.hooks import (
     format_float,
     format_int,
-    expected_input_validator,
     max_len_converter,
     substring_hook,
-    range_validator,
 )
 
 logger = logging.getLogger(__name__)
@@ -95,8 +93,12 @@ class Keysight_4000X(Instrument):
             "TIMEBASE",
             read_command=":TIM:SCAL?",
             set_command=":TIM:SCAL {}",
-            pre_hooks=[range_validator(1e-9, 50), format_float(".6E")],
+            pre_hooks=[format_float(".6E")],
             dummy_return="5e-3",
+            type=float,
+            unit="s",
+            minimum=1e-9,
+            maximum=50,
         )
 
         self.add_parameter(
@@ -105,6 +107,8 @@ class Keysight_4000X(Instrument):
             set_command=":TIM:POS {}",
             pre_hooks=[format_float(".6E")],
             dummy_return="6e-3",
+            type=float,
+            unit="s",
         )
 
         self.add_parameter(
@@ -113,6 +117,7 @@ class Keysight_4000X(Instrument):
             set_command=":WAV:POIN {}",
             pre_hooks=[format_int],
             dummy_return="2",
+            type=int,
         )
 
         self.add_parameter(
@@ -120,6 +125,7 @@ class Keysight_4000X(Instrument):
             read_command="DISP:LAB?",
             set_command="DISP:LAB {}",
             dummy_return="False",
+            type=bool,
         )
         self.add_lookup("LABELS_ENABLED", {"True": "1", "False": "0"})
 
@@ -129,22 +135,28 @@ class Keysight_4000X(Instrument):
             set_command="TRIG:EDGE:LEV {}",
             pre_hooks=[format_float(".6E")],
             dummy_return="8.",
+            type=float,
+            unit="V",
         )
 
         self.add_parameter(
             "TRIGGER_COUPLING",
             read_command="TRIG:COUP?",
             set_command="TRIG:COUP {}",
-            pre_hooks=[expected_input_validator(["AC", "DC", "LFReject"], "DC")],
             dummy_return="DC",
+            type=str,
         )
+        self.add_lookup("TRIGGER_COUPLING", {"AC": "AC", "DC": "DC", "LFReject": "LFR"})
 
         self.add_parameter(
             "TRIGGER_EDGE",
             read_command="TRIG:EDGE:SLOP?",
             set_command="TRIG:EDGE:SLOP {}",
-            pre_hooks=[expected_input_validator(["BOTH", "NEG", "POS", "ALT"], "POS")],
             dummy_return="POS",
+            type=str,
+        )
+        self.add_lookup(
+            "TRIGGER_EDGE", {"BOTH": "EITH", "NEG": "NEG", "POS": "POS", "ALT": "ALT"}
         )
 
         self.add_parameter(
@@ -154,6 +166,8 @@ class Keysight_4000X(Instrument):
             pre_hooks=[format_int],
             post_hooks=[substring_hook(4, None)],
             dummy_return="1",
+            type=int,
+            choices=self.chan_nums,
         )
 
         for channel in self.chan_nums:
@@ -163,6 +177,8 @@ class Keysight_4000X(Instrument):
                 set_command=f":CHAN{channel}:SCAL {{}}",
                 pre_hooks=[format_float(".6E")],
                 dummy_return="0.05",
+                type=float,
+                unit="V",
             )
 
             self.add_parameter(
@@ -171,6 +187,8 @@ class Keysight_4000X(Instrument):
                 set_command=f"CHAN{channel}:OFFS {{}}",
                 pre_hooks=[format_float(".6E")],
                 dummy_return="1.",
+                type=float,
+                unit="V",
             )
 
             self.add_parameter(
@@ -179,14 +197,16 @@ class Keysight_4000X(Instrument):
                 set_command=f"CHAN{channel}:LAB {{}}",
                 pre_hooks=[max_len_converter(32)],
                 dummy_return="2.",
+                type=str,
             )
 
             self.add_parameter(
                 f"CH{channel}_COUPLING",
                 read_command=f"CHAN{channel}:COUP?",
                 set_command=f"CHAN{channel}:COUP {{}}",
-                pre_hooks=[expected_input_validator(["AC", "DC"], "DC")],
                 dummy_return="DC",
+                type=str,
+                choices=("AC", "DC"),
             )
 
             self.add_parameter(
@@ -194,6 +214,7 @@ class Keysight_4000X(Instrument):
                 read_command=f"CHAN{channel}:IMP?",
                 set_command=f"CHAN{channel}:IMP {{}}",
                 dummy_return="1e6",
+                type=str,
             )
             self.add_lookup(f"CH{channel}_IMPEDANCE", {"50": "FIFT", "1e6": "ONEM"})
 
@@ -203,6 +224,7 @@ class Keysight_4000X(Instrument):
                 set_command=f"CHAN{channel}:PROB {{}}",
                 pre_hooks=[format_float(".6E")],
                 dummy_return="1",
+                type=float,
             )
 
             self.add_parameter(
@@ -216,6 +238,7 @@ class Keysight_4000X(Instrument):
                 read_command=f"CHAN{channel}:DISP?",
                 set_command=f"CHAN{channel}:DISP {{}}",
                 dummy_return="True",
+                type=bool,
             )
             self.add_lookup(f"CH{channel}_ON-OFF", {"True": "1", "False": "0"})
 
@@ -224,6 +247,7 @@ class Keysight_4000X(Instrument):
                 read_command=f"CHAN{channel}:BWL?",
                 set_command=f"CHAN{channel}:BWL {{}}",
                 dummy_return="True",
+                type=bool,
             )
             self.add_lookup(f"CH{channel}_BW_LIM", {"True": "1", "False": "0"})
 
@@ -232,6 +256,7 @@ class Keysight_4000X(Instrument):
                 read_command=f"CHAN{channel}:INV?",
                 set_command=f"CHAN{channel}:INV {{}}",
                 dummy_return="True",
+                type=bool,
             )
             self.add_lookup(f"CH{channel}_INVERT", {"True": "1", "False": "0"})
 

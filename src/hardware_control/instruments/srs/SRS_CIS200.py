@@ -69,24 +69,31 @@ class SRS_CIS200(Instrument):
             read_command="FL?",
             set_command="FL{}",
             dummy_return="0.1",
+            type=float,
+            unit="mA",
         )
         self.add_parameter(
             "EXTRACT_VOLTAGE",
             read_command="VF?",
             set_command="VF{}",
             dummy_return="50",
+            type=float,
+            unit="V",
         )
         self.add_parameter(
             "ELECTRON_ENERGY",
             read_command="EE?",
             set_command="EE{}",
             dummy_return="70",
+            type=float,
+            unit="eV",
         )
         self.add_parameter(
             "ION_ENERGY",
             read_command="IE?",
             set_command="IE{}",
             dummy_return="8eV",
+            type=str,
         )
         self.add_lookup(
             "ION_ENERGY",
@@ -102,6 +109,8 @@ class SRS_CIS200(Instrument):
             read_command="HV?",
             set_command="HV{}",
             dummy_return="1400",
+            type=float,
+            unit="V",
         )
 
         # Setting up the Scans
@@ -110,43 +119,55 @@ class SRS_CIS200(Instrument):
             read_command="MI?",
             set_command="MI{}",
             dummy_return="1",
+            type=float,
+            unit="amu",
         )
         self.add_parameter(
             "FINAL_MASS",
             read_command="MF?",
             set_command="MF{}",
             dummy_return="51",
+            type=float,
+            unit="amu",
         )
         self.add_parameter(
             "SCAN_RATE",
             read_command="NF?",
             set_command="NF{}",
             dummy_return="7",
+            type=int,
         )  # Noise floor too
         self.add_parameter(
             "SCAN_STEPS",
             read_command="SA?",
             set_command="SA{}",
             dummy_return="10",
+            type=int,
         )  # followed by the steps/amu
         self.add_parameter(
             "ANALOG_SCANS",
             set_command="SC{}",
             dummy_return="1",
+            type=int,
         )  # followed by the scan times
         self.add_parameter(
             "HISTOGRAM_SCANS",
             set_command="HS{}",
             dummy_return="1",
+            type=int,
         )  # followed by the Scan times
         self.add_parameter(
             "SINGLE_MEASUREMENT",
             set_command="MR{}",
             dummy_return="18",
+            type=float,
+            unit="amu",
         )  # followed by the mass of the measurement
 
         self.add_parameter(
             "MASS_FILTER",
             set_command="ML{}",
             dummy_return="18",
+            type=float,
+            unit="amu",
         )  # followed by the mass of the measurement

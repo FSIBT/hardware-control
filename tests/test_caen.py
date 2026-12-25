@@ -51,8 +51,8 @@ def test_caen_error_replies_are_logged(caen, caplog, error):
 
 def test_caen_reads_a_value_and_flags(caen):
     caen.device.default = b"#BD:00,CMD:OK,VAL:00005\r\n"
-    assert caen.get_value("CH1_V_OUT") == "00005"
-    assert caen.get_value("CH1_ENABLE") == "True"
+    assert caen.get_value("CH1_V_OUT") == 5
+    assert caen.get_value("CH1_ENABLE") is True
     assert caen.get_value("CH1_RAMPING_UP") is False
     assert caen.get_value("CH1_RAMPING_DOWN") is True
 
@@ -66,4 +66,4 @@ def test_caen_reply_without_a_value_is_not_a_number(caen, caplog):
 def test_caen_ramp_is_read_as_a_number(caen):
     caen.device.default = b"#BD:00,CMD:OK,VAL:050\r\n"
     for name in ("RAMP_UP", "RAMP_DOWN", "RAMP_UPDOWN"):
-        assert caen[f"CH1_{name}"] == "050"
+        assert caen[f"CH1_{name}"] == 50

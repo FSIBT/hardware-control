@@ -60,13 +60,40 @@ class HP_33401A(Instrument):
         self.add_command("REMOTE", "SYSTEM:REMOTE")
 
         # returns the readings of the last INIT
-        self.add_parameter("FETCH", read_command="FETC?")
+        self.add_parameter(
+            "FETCH",
+            read_command="FETC?",
+            dummy_return="1.0",
+            type=str,
+        )
 
         ## add high level measurement command for resistance
-        self.add_parameter("MEAS_RES", read_command="MEAS:RES?")
-        self.add_parameter("MEAS_4RES", read_command="MEAS:FRES?")
-        self.add_parameter("CONF_RES", read_command="CONF?")
-        self.add_parameter("CONF_4RES", read_command="CONF?")
+        self.add_parameter(
+            "MEAS_RES",
+            read_command="MEAS:RES?",
+            dummy_return=1000.0,
+            type=float,
+            unit="Ohm",
+        )
+        self.add_parameter(
+            "MEAS_4RES",
+            read_command="MEAS:FRES?",
+            dummy_return=1000.0,
+            type=float,
+            unit="Ohm",
+        )
+        self.add_parameter(
+            "CONF_RES",
+            read_command="CONF?",
+            dummy_return="RES",
+            type=str,
+        )
+        self.add_parameter(
+            "CONF_4RES",
+            read_command="CONF?",
+            dummy_return="FRES",
+            type=str,
+        )
 
     def enable_remote(self):
         """Change connection to enable remote commands."""

@@ -8,7 +8,7 @@ from functools import partial
 import logging
 
 from ...base import Instrument
-from ...base.hooks import format_float, reject_above_limit
+from ...base.hooks import reject_above_limit
 
 logger = logging.getLogger(__name__)
 
@@ -64,18 +64,21 @@ class Keysight_36300(Instrument):
             "VERSION",
             read_command="SYST:VERS?",
             dummy_return="YYYY.V",
+            type=str,
         )
 
         self.add_parameter(
             "ERRORS",
             read_command="SYST:ERR?",
             dummy_return="",
+            type=str,
         )
 
         self.add_parameter(
             "PERSONA",
             read_command="SYSTem:PERSona:MODel?",
             dummy_return="3631A",
+            type=str,
         )
 
         for channel in self.chan_nums:
@@ -83,9 +86,9 @@ class Keysight_36300(Instrument):
                 f"CH{channel}_ENABLE",
                 read_command=f"OUTPUT:STATE? (@{channel})",
                 set_command=f"OUTP {{}}, (@{channel})",
-                pre_hooks=[lambda value: "ON" if value == "True" else "OFF"],
-                post_hooks=[lambda value: "True" if value == "1" else "False"],
+                pre_hooks=[lambda value: "ON" if value else "OFF"],
                 dummy_return="True",
+                type=bool,
             )
 
             self.add_parameter(
@@ -98,8 +101,9 @@ class Keysight_36300(Instrument):
                         f"{instrument_name} CH{channel}_V_SET",
                     )
                 ],
-                post_hooks=[format_float()],
                 dummy_return="5",
+                type=float,
+                unit="V",
             )
 
             self.add_parameter(
@@ -112,20 +116,25 @@ class Keysight_36300(Instrument):
                         f"{instrument_name} CH{channel}_I_SET",
                     )
                 ],
-                post_hooks=[format_float()],
                 dummy_return="6",
+                type=float,
+                unit="A",
             )
 
             self.add_parameter(
                 f"CH{channel}_V_OUT",
                 read_command=f"MEAS:VOLT? (@{channel})",
                 dummy_return="4.99",
+                type=float,
+                unit="V",
             )
 
             self.add_parameter(
                 f"CH{channel}_I_OUT",
                 read_command=f"MEAS:CURR? (@{channel})",
                 dummy_return="5.99",
+                type=float,
+                unit="A",
             )
 
             self.add_parameter(
@@ -133,6 +142,8 @@ class Keysight_36300(Instrument):
                 read_command=None,
                 set_command=f"SOURCE:VOlTAGE:PROTECTION {{}} (@{channel})",
                 dummy_return="6",
+                type=float,
+                unit="V",
             )
 
             self.add_parameter(

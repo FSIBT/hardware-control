@@ -4,10 +4,11 @@
 
 """
 
+from functools import partial
 import logging
 
 from ...base import Instrument
-from ...base.hooks import range_validator, substring_hook
+from ...base.hooks import substring_hook
 
 logger = logging.getLogger(__name__)
 
@@ -20,7 +21,7 @@ class SRS_DG535(Instrument):
     implements most of the device's features.
 
     PARAMETERS
-        * TRIGGER_MODE (*INTERNAL*, *EXTERNAL*, *SINGLE*, *BURST*)
+        * TRIGGER_MODE (*Internal*, *External*, *Single*, *Burst*)
             * Trigger mode.
         * TRIGGER_EDGE (*POS*, *NEG*)
             * Trigger edge – either falling (POS) or rising (NEG).
@@ -62,6 +63,8 @@ class SRS_DG535(Instrument):
         "D": "6",
         "CD": "7",
     }
+    # channels that a delay can refer to
+    _REFERENCES = ("T0", "A", "B", "C", "D")
 
     def __init__(
         self,
@@ -88,36 +91,38 @@ class SRS_DG535(Instrument):
             "TRIGGER_MODE",
             read_command="TM",
             set_command="TM {}",
-            dummy_return="BURST",
+            dummy_return="Burst",
+            type=str,
         )
-        trigger_mode_upper = {
-            "INTERNAL": "0",
-            "EXTERNAL": "1",
-            "SINGLE": "2",
-            "BURST": "3",
-        }
-        trigger_mode_lower = {
-            "Interal": "0",
-            "External": "1",
-            "Single": "2",
-            "Burst": "3",
-        }
-        self.add_lookup("TRIGGER_MODE", {**trigger_mode_upper, **trigger_mode_lower})
+        self.add_lookup(
+            "TRIGGER_MODE",
+            {"Internal": "0", "External": "1", "Single": "2", "Burst": "3"},
+        )
 
         self.add_parameter(
             "TRIGGER_EDGE",
             read_command="TS",
             set_command="TS {}",
             dummy_return="POS",
+            type=str,
         )
         self.add_lookup("TRIGGER_EDGE", {"POS": "1", "NEG": "0"})
 
         self.add_parameter(
-            "TRIGGER_LEVEL", read_command="TL", set_command="TL {}", dummy_return="1.0"
+            "TRIGGER_LEVEL",
+            read_command="TL",
+            set_command="TL {}",
+            dummy_return="1.0",
+            type=float,
+            unit="V",
         )
 
         self.add_parameter(
-            "TRIGGER_PERIOD", read_command="BP", set_command="BP {}", dummy_return="2.0"
+            "TRIGGER_PERIOD",
+            read_command="BP",
+            set_command="BP {}",
+            dummy_return="2",
+            type=int,
         )
 
         self.add_parameter(
@@ -125,6 +130,8 @@ class SRS_DG535(Instrument):
             read_command="TR 0",
             set_command="TR 0,{}",
             dummy_return="3.0",
+            type=float,
+            unit="Hz",
         )
 
         self.add_parameter(
@@ -132,13 +139,16 @@ class SRS_DG535(Instrument):
             read_command="TR 1",
             set_command="TR 1,{}",
             dummy_return="4.0",
+            type=float,
+            unit="Hz",
         )
 
         self.add_parameter(
             "PULSES_PER_BURST",
             read_command="BC",
             set_command="BC {}",
-            dummy_return="500.0",
+            dummy_return="500",
+            type=int,
         )
 
         for inst_ch_name, channel in SRS_DG535._CHANNEL_NAMES.items():
@@ -149,6 +159,7 @@ class SRS_DG535(Instrument):
                 read_command=f"OM {channel}",
                 set_command=f"OM {channel},{{}}",
                 dummy_return="VAR",
+                type=str,
             )
             self.add_lookup(
                 f"CH{inst_ch_name}_OUTPUT_MODE",
@@ -164,19 +175,25 @@ class SRS_DG535(Instrument):
                 read_command=f"OO {channel}",
                 set_command=f"OO {channel},{{}}",
                 dummy_return="0.2",
+                type=float,
+                unit="V",
             )
             self.add_parameter(
                 f"CH{inst_ch_name}_OUTPUT_AMPLITUDE",
                 read_command=f"OA {channel}",
                 set_command=f"OA {channel},{{}}",
-                pre_hooks=[range_validator(0.1, 4.0)],
                 dummy_return="3.2",
+                type=float,
+                unit="V",
+                minimum=0.1,
+                maximum=4,
             )
             self.add_parameter(
                 f"CH{inst_ch_name}_TRIGGER_IMPEDANCE",
                 read_command=f"TZ {channel}",
                 set_command=f"TZ {channel},{{}}",
                 dummy_return="50-OHMS",
+                type=str,
             )
             self.add_lookup(
                 f"CH{inst_ch_name}_TRIGGER_IMPEDANCE", {"50-OHMS": "0", "HI-Z": "1"}
@@ -184,32 +201,50 @@ class SRS_DG535(Instrument):
 
             if inst_ch_name in ["AB", "CD"]:
                 continue
-            # DELAY and RELATIVE_TO parameters both return values of the format
-            # {'relative channel'},{'delay time'}. A post-hook is added to both
-            # parameters in order to only read out the delay time for the DELAY
-            # parameter and the relative channel for the RELATIVE_TO parameter
+            # the instrument knows both only together: 'relative channel','delay'
             self.add_parameter(
                 f"CH{inst_ch_name}_DELAY",
                 read_command=f"DT {channel}",
-                set_command=f"DT {channel},{{}}",
+                set_command=partial(self._set_delay, channel),
                 post_hooks=[substring_hook(2, None)],
                 dummy_return="0.5",
+                type=float,
+                unit="s",
             )
 
             self.add_parameter(
                 f"CH{inst_ch_name}_RELATIVE_TO",
                 read_command=f"DT {channel}",
-                set_command=f"DT {channel},{{}}",
+                set_command=partial(self._set_relative_to, channel),
                 post_hooks=[
                     substring_hook(None, 1),
                     self.numeric_to_alpha,
                 ],
                 dummy_return="T0",
+                type=str,
+                choices=self._REFERENCES,
             )
 
     def on_connect(self):
         """Clear the buffer after connection is established."""
         self.device.write("CL")
+
+    def _change_delay(self, channel: str, relative_to=None, delay=None) -> None:
+        """Set the channel the delay refers to, or the delay, and keep the other."""
+        reply = self.query(f"DT {channel}")
+        if reply is None:
+            logger.error(f"{self.name}: delay not set, the present one is not known.")
+            return
+        present_channel, present_delay = reply.split(",")
+        relative_to = present_channel if relative_to is None else relative_to
+        delay = present_delay if delay is None else delay
+        self.write(f"DT {channel},{relative_to},{delay}")
+
+    def _set_delay(self, channel: str, delay: float) -> None:
+        self._change_delay(channel, delay=delay)
+
+    def _set_relative_to(self, channel: str, name: str) -> None:
+        self._change_delay(channel, relative_to=self._CHANNEL_NAMES[name])
 
     def numeric_to_alpha(self, value):
         inverse_CHANNEL_NAMES = {b: a for a, b in self._CHANNEL_NAMES.items()}

@@ -38,7 +38,12 @@ FREQUENCY = package(b"\x07\x09" + (1_000_000).to_bytes(4, "little"))
 
 
 def test_read():
-    assert tpi(FREQUENCY)["FREQUENCY"] == "1000000"
+    assert tpi(FREQUENCY)["FREQUENCY"] == 1_000_000
+
+
+def test_text_is_read_without_the_filling():
+    reply = package(b"\x07\x02" + b"TPI-1001-B".ljust(16, b"\x00"))
+    assert tpi(reply)["READ_MODEL_NUMBER"] == "TPI-1001-B"
 
 
 @pytest.mark.parametrize(

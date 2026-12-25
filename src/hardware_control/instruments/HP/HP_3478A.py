@@ -42,5 +42,17 @@ class HP_3478A(Instrument):
         self.manufacturer = "HP"
         self.model = "3478A"
 
-        self.add_parameter("2WIRE_OHMS", read_command="H3")
-        self.add_parameter("4WIRE_OHMS", read_command="H4")
+        self.add_parameter(
+            "2WIRE_OHMS",
+            read_command="H3",
+            dummy_return=1000.0,
+            type=float,
+            unit="Ohm",
+        )
+        self.add_parameter(
+            "4WIRE_OHMS",
+            read_command="H4",
+            dummy_return=1000.0,
+            type=float,
+            unit="Ohm",
+        )

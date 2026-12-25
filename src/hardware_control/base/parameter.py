@@ -187,7 +187,8 @@ class Parameter:
     def check(self, value: Any) -> Any:
         """Return the value to set, converted to the type of the parameter.
 
-        A value that is not allowed is never changed to one that is. A whole
+        A value that is not allowed is never changed to one that is, but upper
+        and lower case do not matter for a choice. A whole
         number stays one, also for the type float: the instrument gets 5 if the
         user entered 5.
 
@@ -207,6 +208,12 @@ class Parameter:
         if self.maximum is not None and value > self.maximum:
             raise ValueError(f"{value} is above the maximum of {self.maximum}")
         if self.choices and value not in self.choices:
+            # "Sine" and "SINE" are the same
+            same = [
+                c for c in self.choices if str(c).casefold() == str(value).casefold()
+            ]
+            if len(same) == 1:
+                return same[0]
             choices = ", ".join(str(choice) for choice in self.choices)
             raise ValueError(f"'{value}' is not one of: {choices}")
         return value

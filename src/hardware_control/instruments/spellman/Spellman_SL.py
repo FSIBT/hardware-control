@@ -26,13 +26,13 @@ class Spellman_SL(Instrument):
     """Spellman SL 120KV 300W high voltage power supply instrument class.
 
     PARAMETERS
-        * CH0_V_OUT (*string*)
-            * Current voltage of channel 0.
-        * CH0_I_OUT (*string*)
-            * Current current of channel 0.
-        * CH0_V_SET (*string*)
+        * CH0_V_READ (*float*)
+            * Present voltage of channel 0.
+        * CH0_I_READ (*float*)
+            * Present current of channel 0.
+        * CH0_V_SET (*float*)
             * New voltage to set for channel 0.
-        * CH0_I_SET (*string*)
+        * CH0_I_SET (*float*)
             * New current to set for channel 0.
         * CH0_STATUS (*dict*)
             * Dictionary of channel 0 status parameters.
@@ -81,6 +81,8 @@ class Spellman_SL(Instrument):
             read_command=f"{chr(2)}14,{chr(3)}",
             post_hooks=[scaling_converter(120 / 4095), format_float(".3f")],
             dummy_return="20",
+            type=float,
+            unit="kV",
         )
 
         self.add_parameter(
@@ -88,6 +90,8 @@ class Spellman_SL(Instrument):
             read_command=f"{chr(2)}15,{chr(3)}",
             post_hooks=[scaling_converter(2.5 / 4095), format_float(".4f")],
             dummy_return="1",
+            type=float,
+            unit="mA",
         )
 
         # spellman needs to be in remote mode to set voltage/current
@@ -105,6 +109,8 @@ class Spellman_SL(Instrument):
                 scaling_converter(4095 / 120),
                 format_int,
             ],
+            type=float,
+            unit="kV",
         )
 
         self.add_parameter(
@@ -119,15 +125,18 @@ class Spellman_SL(Instrument):
                 scaling_converter(4095 / 2.5),
                 format_int,
             ],
+            type=float,
+            unit="mA",
         )
 
         self.add_parameter(
             "CH0_STATUS",
             read_command=f"{chr(2)}32,{chr(3)}",
             post_hooks=[
-                self.return_status(),
+                self.return_status,
             ],
-            dummy_return="",
+            dummy_return=dict.fromkeys(self.status, False),
+            type=dict,
         )
 
         for param_name, pos in self.status.items():
@@ -136,20 +145,19 @@ class Spellman_SL(Instrument):
                 read_command=f"{chr(2)}32,{chr(3)}",
                 post_hooks=[
                     self.create_parse_status(pos),
-                    lambda value: "TRUE" if value == "1" else "FALSE",
                 ],
                 dummy_return=self.dummy_status_return,
+                type=bool,
             )
 
     def create_parse_status(self, pos):
         def status_value(value):
-            return value[pos]
+            return value[pos] == "1"
 
         return status_value
 
     def dummy_status_return(self):
-        value = bool(np.random.randint(10))
-        return "True" if value != 1 else "False"
+        return bool(np.random.randint(10) == 0)
 
     def read_package(self) -> list[str]:
         """Read a reply and return its comma separated fields.
@@ -208,26 +216,10 @@ class Spellman_SL(Instrument):
             return fields[1]
         return fields
 
-    def return_status(self):
-        def status_dict(value):
-            # first index is get status command (32), ignore
-            # Arguments: 1: HV on 0: HV off
-            status = {
-                # Interlock closed : 1 Interlock open : 0
-                "INTERLOCK_CLOSED": value[1],
-                # HV on: 1 HV off: 0
-                "HV_ON": value[2],
-                "OVER_VOLTAGE": value[3],
-                "OVER_CURRENT": value[4],
-                "OVER_POWER": value[5],
-                "REGULATOR_ERROR": value[6],
-                "ARC_FAULT": value[7],
-                "OVER_TEMP": value[8],
-                "ADJUSTABLE_OVERLOAD": value[9],
-                "SYSTEM_FAULT": value[10],
-                # Remote mode : 1 Local mode : 0
-                "REMOTE_MODE": value[11],
-            }
-            return status
+    def return_status(self, fields: list[str]) -> dict[str, bool]:
+        """Return the status by name; the first field is the command number.
 
-        return status_dict
+        INTERLOCK_CLOSED, HV_ON, and REMOTE_MODE are True for closed, on, and
+        remote. The others are True if there is a fault.
+        """
+        return {name: fields[pos] == "1" for name, pos in self.status.items()}

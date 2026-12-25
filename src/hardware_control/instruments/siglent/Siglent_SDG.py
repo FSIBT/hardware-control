@@ -64,6 +64,7 @@ class Siglent_SDG(Instrument):
                 set_command=f"C{ch}:OUTP {{}}",
                 post_hooks=[splitter([0]), splitter([-1], delimiter=" ")],
                 dummy_return="True",
+                type=bool,
             )
             self.add_lookup(f"CH{ch}_ENABLE", {"True": "ON", "False": "OFF"})
 
@@ -72,7 +73,8 @@ class Siglent_SDG(Instrument):
                 read_command=f"C{ch}:BSWV?",
                 set_command=f"C{ch}:BSWV WVTP,{{}}",
                 post_hooks=[splitter([1])],
-                dummy_return="SQUARE",
+                dummy_return="Square",
+                type=str,
             )
             self.add_lookup(
                 f"CH{ch}_WAVEFORM",
@@ -95,6 +97,8 @@ class Siglent_SDG(Instrument):
                 pre_hooks=[format_float(".6E")],
                 post_hooks=[_number("FRQ", "HZ")],
                 dummy_return="100",
+                type=float,
+                unit="Hz",
             )
 
             self.add_parameter(
@@ -104,6 +108,8 @@ class Siglent_SDG(Instrument):
                 pre_hooks=[format_float(".6E")],
                 post_hooks=[_number("AMP", "V")],
                 dummy_return="2",
+                type=float,
+                unit="V",
             )
 
             self.add_parameter(
@@ -113,6 +119,8 @@ class Siglent_SDG(Instrument):
                 pre_hooks=[format_float(".6E")],
                 post_hooks=[_number("OFST", "V")],
                 dummy_return="0",
+                type=float,
+                unit="V",
             )
 
             self.add_parameter(
@@ -120,7 +128,8 @@ class Siglent_SDG(Instrument):
                 read_command=f"C{ch}:OUTP?",
                 set_command=f"C{ch}:OUTP LOAD,{{}}",
                 post_hooks=[splitter([2])],
-                dummy_return="HZ",
+                dummy_return="Hi-Z",
+                type=str,
             )
             self.add_lookup(
                 f"CH{ch}_IMPEDANCE",

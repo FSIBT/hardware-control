@@ -42,9 +42,9 @@ class TDKL_GenH(Instrument):
             "CH1_ENABLE",
             read_command=":OUTP:STAT?",
             set_command=":OUTP:STAT {}",
-            pre_hooks=[lambda x: "ON" if x == "True" else "OFF"],
-            post_hooks=[lambda x: "True" if x == "ON" else "False"],
+            pre_hooks=[lambda value: "ON" if value else "OFF"],
             dummy_return="False",
+            type=bool,
         )
 
         # Voltage on instrument front panel when "prev" is pressed
@@ -53,6 +53,8 @@ class TDKL_GenH(Instrument):
             read_command=":SOUR:VOLT:LEV:IMM:AMPL?",
             set_command=":SOUR:VOLT:LEV:IMM:AMPL {}",
             dummy_return="10.0",
+            type=float,
+            unit="V",
         )
         # Current on instrument front panel when "prev" is pressed
         self.add_parameter(
@@ -60,16 +62,22 @@ class TDKL_GenH(Instrument):
             read_command=":SOUR:CURR:LEV:IMM:AMPL?",
             set_command=":SOUR:CURR:LEV:IMM:AMPL {}",
             dummy_return="15.0",
+            type=float,
+            unit="A",
         )
         # Voltage on instrument front panel
         self.add_parameter(
             "CH1_V_OUT",
             read_command=":MEAS:VOLT?",
             dummy_return="10.0",
+            type=float,
+            unit="V",
         )
         # Current on instrument front panel
         self.add_parameter(
             "CH1_I_OUT",
             read_command=":MEAS:CURR?",
             dummy_return="15.0",
+            type=float,
+            unit="A",
         )

@@ -26,15 +26,6 @@ class Command:
     respond_length: int = 0
 
 
-def validate_frequency(value: int):
-    """Value is in kHz."""
-    if value < 35_000:
-        return False
-    if value > 4_400_000:
-        return False
-    return True
-
-
 class TPI(Instrument):
     """TPI Signal Generator
 
@@ -57,34 +48,70 @@ class TPI(Instrument):
             "FREQUENCY",
             read_command=Command(b"\x07\x09", 4, np.dtype("<i4")),
             set_command=Command(b"\x08\x09", 4, np.dtype("<i4")),
-            post_hooks=[lambda x: str(int(x))],
+            dummy_return=1_000_000,
+            type=int,
+            unit="kHz",
+            minimum=35_000,
+            maximum=4_400_000,
         )
         self.add_parameter(
             "OUTPUT_LEVEL",
             read_command=Command(b"\x07\x0a", 1, np.dtype("i1")),
             set_command=Command(b"\x08\x0a", 1, np.dtype("i1")),
-            post_hooks=[lambda x: str(int(x))],
+            dummy_return=0,
+            type=int,
+            unit="dBm",
         )
 
         self.add_parameter(
             "OUTPUT_ON_OFF",
             read_command=Command(b"\x07\x0b", 1, np.dtype(bool)),
             set_command=Command(b"\x08\x0b", 1, np.dtype(bool)),
-            post_hooks=[lambda x: str(bool(x))],
+            dummy_return=False,
+            type=bool,
         )
 
-        READ_ONLY_COMMANDS = {
-            "USER_CONTROL_STATUS": Command(b"\x07\x01", 1, np.dtype(bool)),
-            "READ_MODEL_NUMBER": Command(b"\x07\x02", 16, np.dtype("S16")),
-            "READ_SERIAL_NUMBER": Command(b"\x07\x03", 16, np.dtype("S16")),
-            "READ_HARDWARE_VERSION": Command(b"\x07\x04", 16, np.dtype("S16")),
-            "READ_FIRMWARE_VERSION": Command(b"\x07\x05", 16, np.dtype("S16")),
-            "READ_TPI_LINK_VERSION": Command(b"\x07\x06", 8, np.dtype("<i2")),
-            "READ_SUPPLY_VOLTAGE": Command(b"\x07\x07", 24, np.dtype("<f4")),
-            "READ_CURRENT_STATE": Command(b"\x07\x08", 2, np.dtype("u1")),
+        text = np.dtype("S16")
+        # command, type, unit, simulated value
+        read_only = {
+            "USER_CONTROL_STATUS": (
+                Command(b"\x07\x01", 1, np.dtype(bool)),
+                bool,
+                "",
+                True,
+            ),
+            "READ_MODEL_NUMBER": (Command(b"\x07\x02", 16, text), str, "", "TPI"),
+            "READ_SERIAL_NUMBER": (Command(b"\x07\x03", 16, text), str, "", "0"),
+            "READ_HARDWARE_VERSION": (Command(b"\x07\x04", 16, text), str, "", "0"),
+            "READ_FIRMWARE_VERSION": (Command(b"\x07\x05", 16, text), str, "", "0"),
+            "READ_TPI_LINK_VERSION": (
+                Command(b"\x07\x06", 8, np.dtype("<i2")),
+                int,
+                "",
+                0,
+            ),
+            "READ_SUPPLY_VOLTAGE": (
+                Command(b"\x07\x07", 24, np.dtype("<f4")),
+                float,
+                "V",
+                5.0,
+            ),
+            "READ_CURRENT_STATE": (
+                Command(b"\x07\x08", 2, np.dtype("u1")),
+                int,
+                "",
+                0,
+            ),
         }
-        for k, v in READ_ONLY_COMMANDS.items():
-            self.add_parameter(k, v)
+        for name, (command, value_type, unit, dummy) in read_only.items():
+            self.add_parameter(
+                name,
+                command,
+                post_hooks=[bytes.decode] if value_type is str else None,
+                dummy_return=dummy,
+                type=value_type,
+                unit=unit,
+            )
 
         COMMANDS = {
             "USER_CONTROL": Command(b"\x08\x01"),
@@ -242,12 +269,6 @@ class TPI(Instrument):
                 value = call_hooks(hooks, value)
             if value is None:
                 return
-
-            # if we get strings for values and expect bool, we need to convert manually
-            if self.set_commands[parameter].parameter_type == np.dtype(
-                bool
-            ) and isinstance(value, str):
-                value = value == "True"
 
             value = np.array(value, dtype=self.set_commands[parameter].parameter_type)
             msg = self.set_commands[parameter].command + value.tobytes()

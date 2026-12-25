@@ -64,7 +64,8 @@ class VQM835(Instrument):
             "FILAMENT_EMISSION",
             read_command="INST FIL\rMEAS:CURR?",
             set_command="INST FIL\rSOUR:MOD ADJ\rSOUR:CURR {}",
-            dummy_return="",
+            dummy_return="1.0",
+            type=float,
         )
 
         ## Setting up the mass filiter
@@ -72,21 +73,27 @@ class VQM835(Instrument):
             "REPELLER",
             read_command="INST REP\rMEAS:VOLT?",
             set_command="INST REP\rSOUR:VOLT {}",
-            dummy_return="",
+            dummy_return="1.0",
+            type=float,
+            unit="V",
         )
 
         self.add_parameter(
             "RF_APM",
             read_command="INST CUPS\rMEAS:VOLT?",
             set_command="INST CUPS\rSOUR:VOLT {}",
-            dummy_return="",
+            dummy_return="1.0",
+            type=float,
+            unit="V",
         )
 
         self.add_parameter(
             "EXIT_PLATE",
             read_command="INST EXIT\rMEAS:VOLT?",
             set_command="INST EXIT\rSOUR:VOLT {}",
-            dummy_return="",
+            dummy_return="1.0",
+            type=float,
+            unit="V",
         )
 
         ## Setting up the Detectors
@@ -94,14 +101,17 @@ class VQM835(Instrument):
             "EM_VOLTAGE",
             read_command="INST EMUL\rMEAS:VOLT?",
             set_command="INST EMUL\rSOUR:VOLT {}",
-            dummy_return="",
+            dummy_return="1.0",
+            type=float,
+            unit="V",
         )
 
         self.add_parameter(
             "MASS_RANGE",
             read_command="INST MSP\rCONF:AMU?",
             set_command="INST MSP\rCONF:AMU {}",
-            dummy_return="",
+            dummy_return="1,100",
+            type=str,
         )
 
         self.add_parameter(
@@ -109,6 +119,7 @@ class VQM835(Instrument):
             read_command="INST MSP\rCAL:VAL?",
             set_command="INST MSP\rCAL:VAL {}",
             dummy_return="6.076e5",
+            type=float,
         )
 
         ## Setting up the Scans

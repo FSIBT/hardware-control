@@ -21,9 +21,9 @@ def sdg(reply):
 @pytest.mark.parametrize("reply", [SINE, SINE_VRMS, SINE + "\n"])
 def test_numbers_are_complete(reply):
     gen = sdg(reply)
-    assert gen["CH1_FREQUENCY"] == "1000000"
-    assert gen["CH1_AMPLITUDE"] == "2.5"
-    assert gen["CH1_OFFSET"] == "-0.25"
+    assert gen["CH1_FREQUENCY"] == 1_000_000
+    assert gen["CH1_AMPLITUDE"] == 2.5
+    assert gen["CH1_OFFSET"] == -0.25
     assert gen["CH1_WAVEFORM"] == "Sine"
 
 

@@ -133,3 +133,15 @@ def test_a_wrong_description(arguments):
 def test_a_description_can_be_sent(parameter):
     data = json.loads(json.dumps(parameter.as_dict()))
     assert Parameter.from_dict(data) == parameter
+
+
+def test_case_does_not_matter_for_choices():
+    waveform = Parameter(str, choices=("SINE", "SQUARE"))
+    assert waveform.check("Sine") == "SINE"
+    with pytest.raises(ValueError):
+        waveform.check("Sin")
+    # both exist, so only the exact text is clear
+    unit = Parameter(str, choices=("mV", "MV"))
+    assert unit.check("MV") == "MV"
+    with pytest.raises(ValueError):
+        unit.check("mv")

@@ -279,17 +279,6 @@ class DelayChannelWidget(QWidget):
         allowed for combined channels that, for example, exist in the SRS DG533 instrument.
     """
 
-    _CHANNEL_NAMES = {
-        "TRIG": 0,
-        "T0": 1,
-        "A": 2,
-        "B": 3,
-        "AB": 4,
-        "C": 5,
-        "D": 6,
-        "CD": 7,
-    }
-
     def __init__(self, app, instrument_name: str, channel: str):
         super().__init__()
 
@@ -311,12 +300,6 @@ class DelayChannelWidget(QWidget):
                 label="t_offset [s]",
                 default_txt="0.0",
             )
-            self.app.add_hook(
-                self.instrument,
-                f"CH{self.channel}_DELAY",
-                when="pre_set_hooks",
-                function=self.update_delay,
-            )
 
             rels.remove(self.channel)
             self.relative = HCComboBox(
@@ -325,12 +308,6 @@ class DelayChannelWidget(QWidget):
                 f"CH{self.channel}_RELATIVE_TO",
                 label="Relative to",
                 items=rels,
-            )
-            self.app.add_hook(
-                self.instrument,
-                f"CH{self.channel}_RELATIVE_TO",
-                when="pre_set_hooks",
-                function=self.update_relative_channel,
             )
 
         self.level = HCComboBox(
@@ -393,18 +370,6 @@ class DelayChannelWidget(QWidget):
         self.channel_layout.addWidget(self.trig_impedance.label, 6, 0)
         self.channel_layout.addWidget(self.trig_impedance, 6, 1)
         self.setLayout(self.channel_layout)
-
-    def update_relative_channel(self, relative_channel):
-        """When updating the relative channel, send both the relative channel and the delay."""
-        self.relative.setCurrentText(relative_channel)
-        relative_channel = self._CHANNEL_NAMES[relative_channel]
-        return f"{relative_channel},{self.time_delay.text()}"
-
-    def update_delay(self, delay):
-        """When updating a channel's time delay, send both the relative channel and the delay."""
-        self.time_delay.setText(delay)
-        relative_channel = self._CHANNEL_NAMES[self.relative.currentText()]
-        return f"{relative_channel},{delay}"
 
     def set_output_level_hook(self, value):
         """Only allow input for 'High Level' and 'Output Offset' when in 'Var' output mode."""
