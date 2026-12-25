@@ -10,6 +10,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication
 
+from hardware_control.base.result import Result, Status
 from hardware_control.gui.controls.IOModule import DigitalInputChannel
 from hardware_control.gui.controls.MultiPowerSupply import MultiPowerSupply
 from hardware_control.gui.controls.Oscilloscope import Oscilloscope
@@ -25,6 +26,7 @@ from hardware_control.gui.widgets import (
 )
 from hardware_control.gui.widgets.hc_widgets import is_same
 from hardware_control.instruments.keysight import Keysight_4000X
+from widget_app import WidgetApp
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -32,7 +34,7 @@ def qapp():
     yield QApplication.instance() or QApplication([])
 
 
-class FakeApp:
+class FakeApp(WidgetApp):
     """Records what is sent, and answers with the values in ``read``."""
 
     def __init__(self, read=None, readable=True):
@@ -40,9 +42,6 @@ class FakeApp:
         self.sent = []
         self.readable = readable
         self.fail = set()
-
-    def is_parameter(self, instrument, parameter):
-        return True
 
     def add_widget(self, *args):
         pass
@@ -61,10 +60,13 @@ class FakeApp:
             return self.sent[-1][1] if self.sent else None
         return self.read.get(parameter)
 
-    def set_instrument_parameter(self, instrument, parameter, value):
+    def set_instrument_parameter(
+        self, instrument, parameter, value, on_result=lambda _: None
+    ):
         if parameter in self.fail:
             raise ValueError(parameter)
         self.sent.append((parameter, value))
+        on_result(Result(instrument, parameter, value, Status.DONE))
 
     def show(self, widget, value):
         self.read["P"] = value
@@ -294,7 +296,7 @@ def test_combo_box_with_other_types():
     for w in (number, switch, table, unknown):
         w.hc_update()
     texts = [w.currentText() for w in (number, switch, table, unknown)]
-    assert texts == ["2", "ON", "20 MHz", "a"]
+    assert texts == ["2", "ON", "20 MHz", ""]
 
 
 @pytest.mark.parametrize(

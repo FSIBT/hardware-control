@@ -3,6 +3,7 @@
 from unittest.mock import patch
 
 from hardware_control.gui.widgets.hc_widgets import HCMixin
+from widget_app import WidgetApp
 
 
 # Mock Qt components to avoid Qt dependency in tests
@@ -22,16 +23,12 @@ class MockQLabel:
         pass
 
 
-class MockApp:
+class MockApp(WidgetApp):
     """Mock App class for testing."""
 
     def __init__(self):
         """Initialize mock app."""
         self.registered_params = []
-
-    def is_parameter(self, instrument, parameter):
-        """Mock parameter check - always returns True for testing."""
-        return True
 
     def add_widget(self, instrument, parameter, widget):
         """Mock add_widget."""
@@ -55,6 +52,10 @@ class MockWidget:
 
     def hide(self):
         """Mock hide method."""
+        pass
+
+    def setToolTip(self, text):
+        """Mock setToolTip."""
         pass
 
 

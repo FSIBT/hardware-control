@@ -80,6 +80,19 @@ See [Saving Data](saving_data.md) for all formats and settings.
 
 See [Plots and Alarms](plots_and_alarms.md) for what is new.
 
+## Widgets
+
+- `HCLabel` and the spin boxes show the unit of the parameter by themselves. If your label
+  has it already, e.g. "Voltage [V]" or "Voltage (V)", it is not added. Use `unit=""` for no
+  unit.
+- `HCLabel` only uses prefixes such as "mV" for units where this makes sense, so 0.5 °C is no
+  longer "500 m°C". Use `use_prefix=True` for the old behaviour.
+- The spin boxes use the limits of the parameter, unless you set a range.
+- Widgets are disabled while their instrument is offline. `setEnabled()` still works, and
+  applies when the instrument is online.
+- If you have your own class with `value_change()`, use `self.send_value(value)` to set the
+  parameter. The widget then shows if this did not work.
+
 ## Your own drivers
 
 Tell `add_parameter` the type of each parameter, and if you like also its unit

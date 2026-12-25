@@ -37,6 +37,31 @@ pre-configured for reading/setting instrument parameters and conveying
 instrument commands. They will also add the instrument/parameter to
 the list of variables that will get automatically pulled by the app.
 
+The widgets use what is known about a parameter: its name and unit from
+`app.set_name()` or the driver, its limits, and its choices. What you set for a widget
+itself, e.g. `unit="kV"` or `setMaximum(5)`, always wins.
+
+```python
+app.set_name("psu", "CH1_V_SET", "Heater voltage")
+app.set_limits("psu", "CH1_V_SET", 0, 12)
+
+voltage = HCDoubleSpinBox(app, "psu", "CH1_V_SET")  # "Heater voltage: 5.00 V"
+shape = HCComboBox(app, "generator", "CH1_FUNCTION")  # with the choices of the driver
+```
+
+A widget also shows if something is wrong. The tooltip has the reason:
+
+| Look | Meaning |
+| --- | --- |
+| Grey, no input possible | The instrument is offline |
+| Red border | The value was not set. It stays until there is a new value |
+| Orange border | An alarm for this parameter went off and is not cleared yet |
+| "unknown" | The widget cannot show this value. The log has the value |
+
+For a widget of your own, inherit from `HCMixin` and a Qt widget, and define
+`widget_update(value)` to show a value. Raise a `ValueError` if this is not possible.
+Send a value of the user with `self.send_value(value)`.
+
 ### 3. Getting Help
 
 Looking at other UIs defined in Hardware Control is by far the quickest way to

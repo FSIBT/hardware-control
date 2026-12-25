@@ -84,6 +84,14 @@ class AlarmManager(QObject):
             return default
         return self.app.get_name(alarm.instrument, alarm.parameter, default)
 
+    def get_active(self, instrument: str, parameter: str) -> list[Alarm]:
+        """Return the alarms of a parameter that went off and are not cleared."""
+        return [
+            a
+            for a in self.alarms
+            if a.latched and (a.instrument, a.parameter) == (instrument, parameter)
+        ]
+
     def check_no_data(self) -> None:
         """Trigger alarms that have not received data for too long.
 

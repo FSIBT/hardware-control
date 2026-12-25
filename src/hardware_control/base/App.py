@@ -51,6 +51,7 @@ from .hooks import (
     keeps_unit,
     list_hook_names,
 )
+from .alarm import Alarm
 from .alarm_manager import AlarmManager
 from .config import default_app_name, history_config, safe_filename
 from .error_handling import handle_file_operation
@@ -227,6 +228,8 @@ class App(QApplication):
         setproctitle(f"hardware-control-{app_name or default_app_name()}")
 
         self.alarm_manager = AlarmManager(app=self)
+        self.alarm_manager.alarm_triggered.connect(self._show_alarm)
+        self.alarm_manager.alarm_cleared.connect(self._show_alarm)
 
         # what other programs are allowed to do, off unless saved otherwise
         self.remote_access = RemoteAccess(self.app_name)
@@ -703,6 +706,8 @@ class App(QApplication):
             name, *remote.parameters, remote.descriptions, remote.arguments
         )
         waiting = self._unknown_parameters.pop(name, None)
+        # also after a restart, since the program can be a new version
+        self._tell_widgets("update_description", name)
         if waiting is None:
             return
         self._remove_missing_parameters(name)
@@ -842,13 +847,10 @@ class App(QApplication):
                     f"Error in on_result for '{result.instrument}-{result.name}'"
                 )
             return
-        text = f"'{result.instrument}-{result.name}': {result.status}"
-        if result.message:
-            text = f"{text}, {result.message}"
-        if result.status in (Status.REJECTED, Status.FAILED, Status.NO_ANSWER):
-            logger.error(text)
+        if result.is_problem:
+            logger.error(result.text)
         else:
-            logger.debug(text)
+            logger.debug(result.text)
 
     def _handle_value(self, name: str, parameter: str, value: Any) -> None:
         """Store a value from an instrument."""
@@ -866,6 +868,7 @@ class App(QApplication):
 
         if parameter != "ONLINE":
             return
+        self._tell_widgets("update_state", name)
         for function in list((self._on_online if value else self._on_offline)[name]):
             self._call_user_function(function, name, "ONLINE")
         if value:
@@ -1039,10 +1042,27 @@ class App(QApplication):
             self._names.pop(key, None)
         if unit is not None:
             self._units[key] = unit
-        for widget in self._data[instrument][parameter]["widgets"]:
-            update_name = getattr(widget, "update_name", None)
-            if callable(update_name):
-                update_name()
+        self._tell_widgets("update_description", instrument, parameter)
+
+    def _tell_widgets(
+        self, method: str, instrument: str, parameter: str | None = None
+    ) -> None:
+        """Call a method of all widgets of a parameter, or of an instrument.
+
+        Widgets that don't have the method are left out.
+        """
+        entries = self._data.get(instrument, {})
+        for name in [parameter] if parameter is not None else list(entries):
+            entry = entries.get(name)
+            # some keys are not parameters
+            widgets = entry.get("widgets", []) if isinstance(entry, dict) else []
+            for widget in list(widgets):
+                function = getattr(widget, method, None)
+                if callable(function):
+                    function()
+
+    def _show_alarm(self, alarm: Alarm) -> None:
+        self._tell_widgets("update_state", alarm.instrument, alarm.parameter)
 
     def get_name(
         self, instrument: str, parameter: str, default: str | None = None
@@ -1115,6 +1135,7 @@ class App(QApplication):
         self._limits[instrument, parameter] = Parameter(
             minimum=minimum, maximum=maximum
         )
+        self._tell_widgets("update_description", instrument, parameter)
 
     def get_limits(
         self, instrument: str, parameter: str
@@ -1331,6 +1352,15 @@ class App(QApplication):
         Unlike the parameter ``ONLINE`` this does not depend on any hooks.
         """
         return self._online_states.get(instrument) is True
+
+    def is_available(self, instrument: str) -> bool:
+        """Return True if the instrument is online, or a virtual one."""
+        return instrument in self.virtual_instruments or self.is_online(instrument)
+
+    def has_hooks(self, instrument: str, parameter: str) -> bool:
+        """Return True if a hook can change the value that is read."""
+        entry = self._data.get(instrument, {}).get(parameter)
+        return isinstance(entry, dict) and bool(entry.get("post_read_hooks"))
 
     def _is_disconnected(self, instrument: str) -> bool:
         """Return True for a remote instrument whose program is not available."""
@@ -1616,6 +1646,8 @@ class App(QApplication):
                             "True and False without quotes since version 5."
                         )
                     self._data[instrument][parameter][when].append(function)
+                    # the unit can be another one now
+                    self._tell_widgets("update_description", instrument, parameter)
                     return
         logger.info(
             f"Parameter {parameter} does not exist in instrument {instrument}, not adding parameter hook to {when}."

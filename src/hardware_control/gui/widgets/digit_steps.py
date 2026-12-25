@@ -72,6 +72,10 @@ class DigitStepMixin:
         edit.textEdited.connect(self._forget_digit)
         edit.installEventFilter(self)
 
+    def _number_text(self) -> str:
+        """Return the text without anything behind the number, e.g. a unit."""
+        return self._digit_edit.text()
+
     def _forget_digit(self) -> None:
         self._digit = None
         self._highlight_timer.stop()
@@ -87,14 +91,14 @@ class DigitStepMixin:
         raise NotImplementedError
 
     def _highlight_digit(self) -> None:
-        for position, place in digit_places(self._digit_edit.text()):
+        for position, place in digit_places(self._number_text()):
             if place == self._digit:
                 self._digit_edit.setSelection(position, 1)
                 self._highlight_timer.start(self.HIGHLIGHT_TIME)
 
     def _select_digit(self, direction: int) -> bool:
         """Select the next digit to the left (-1) or right (1)."""
-        places = digit_places(self._digit_edit.text())
+        places = digit_places(self._number_text())
         if not places:
             return False
         if self._digit is None:
@@ -142,7 +146,9 @@ class DigitStepMixin:
 
     def eventFilter(self, watched, event) -> bool:
         """Called by Qt for the events of the text."""
-        if watched is self._digit_edit and event.type() == QEvent.Type.MouseButtonPress:
+        # the attributes can be gone already while the program ends
+        edit = getattr(self, "_digit_edit", None)
+        if watched is edit and event.type() == QEvent.Type.MouseButtonPress:
             self._leave_digit()
         return super().eventFilter(watched, event)
 

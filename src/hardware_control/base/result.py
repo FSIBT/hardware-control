@@ -53,3 +53,14 @@ class Result:
     def done(self) -> bool:
         """True if the driver sent it to the instrument without an error."""
         return self.status is Status.DONE
+
+    @property
+    def is_problem(self) -> bool:
+        """True if the value was not set, or if we don't know it."""
+        return self.status in (Status.REJECTED, Status.FAILED, Status.NO_ANSWER)
+
+    @property
+    def text(self) -> str:
+        """The result as a text for people."""
+        text = f"'{self.instrument}-{self.name}': {self.status}"
+        return f"{text}, {self.message}" if self.message else text

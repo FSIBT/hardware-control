@@ -61,11 +61,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to widgets
 - A widget with `label=None` shows the name of the parameter. Use `label=""` for
   no label
+- Widgets are disabled while their instrument is offline
+- `HCLabel` and the spin boxes show the unit of the parameter, unless the label has it or
+  `unit` is given. Prefixes, e.g. "mV", are only used for units where this makes sense
 - Remote instruments: the App and the remote program use a single connection, to
   the port of the remote program. The App has no open port anymore, and
   `App.zmq_publisher_address` is gone
 
 ### Added
+- Widgets show with a red border and a tooltip that a value was not set, and with an orange
+  border that an alarm of their parameter went off
+- Spin boxes use the limits of the parameter, and `HCComboBox` its choices if no items are
+  given. A line edit for a text accepts text
 - Plots stay fast with millions of rows: 10 days with 8 lines and a row each second
   take 0.04 s to draw. The data is read in the background, and every value is shown after zooming in
 - Plots show older data from the history, also from before the program was started, with
@@ -127,6 +134,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Simulated values for the drivers that had none
 
 ### Changed
+- A widget that cannot show a value shows "unknown" and logs one error with the instrument
+  and parameter. Before, some raised an error or kept the old value
+- A spin box shows a value outside of its range as it is, and not the limit
 - Plots are only drawn if they are visible and there is new data, at most 10 times per
   second. Missing values are a gap in the line; before, the line went on
 - Every alarm is logged. An error in the function of an alarm no longer stops the

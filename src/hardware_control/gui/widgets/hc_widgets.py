@@ -12,7 +12,10 @@ from collections.abc import Callable
 from importlib import resources
 import logging
 import math
+import re
 from typing import Any
+
+import numpy as np
 
 from PyQt6.QtWidgets import (
     QGridLayout,
@@ -34,9 +37,23 @@ from PyQt6.QtGui import (
 )
 from PyQt6 import QtCore
 
-from ...base.hooks import call_hooks
-from ...base.parameter import to_bool
-from .digit_steps import DigitStepMixin, pad_number, step_text, strip_padding
+from ...base.hooks import call_hooks, keeps_unit
+from ...base.parameter import is_change, to_bool
+from ...base.result import Result
+from .digit_steps import (
+    DigitStepMixin,
+    digit_places,
+    pad_number,
+    step_text,
+    strip_padding,
+)
+from .widget_state import (
+    ALARM_COLOR,
+    ERROR_COLOR,
+    BorderMixin,
+    convert_prefix,  # noqa: F401, for programs that import it from here
+    format_value,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -82,33 +99,6 @@ def is_same(value: Any, option: Any) -> bool:
         return False
 
 
-def convert_prefix(value: str, decimals: int = 3) -> list[str]:
-    """Handle units prefix conversions."""
-    try:
-        if isinstance(value, bool):
-            return [str(value), ""]
-        value = float(value)
-    except (TypeError, ValueError):
-        return [str(value), ""]
-    if abs(value) < 1e-9:
-        return [f"{round(value * 1e12, decimals)}", "p"]
-    if abs(value) < 1e-6:
-        return [f"{round(value * 1e9, decimals)}", "n"]
-    if abs(value) < 1e-3:
-        return [f"{round(value * 1e6, decimals)}", "µ"]
-    if abs(value) < 1:
-        return [f"{round(value * 1e3, decimals)}", "m"]
-    if abs(value) < 1e3:
-        return [f"{round(value, decimals)}", ""]
-    if abs(value) < 1e6:
-        return [f"{round(value * 1e-3, decimals)}", "k"]
-    if abs(value) < 1e9:
-        return [f"{round(value * 1e-6, decimals)}", "M"]
-    if abs(value) < 1e12:
-        return [f"{round(value * 1e-9, decimals)}", "G"]
-    return [f"{value}", ""]
-
-
 class HCGridLayout(QGridLayout):
     """Places HCwidgets into a Gridlayout.
 
@@ -135,7 +125,7 @@ class HCGridLayout(QGridLayout):
                 self.addWidget(w, row + offset, 1 + col * width)
 
 
-class HCMixin:
+class HCMixin(BorderMixin):
     """Connect a Qt element to a setting or command in the app.
 
     This mixin sets the app, instrument, and parameter values; connects to
@@ -144,6 +134,10 @@ class HCMixin:
     since there might be custom code needed to do this.
 
     HCwidgets generally inherit from this class.
+
+    The widget is greyed out while the instrument is offline. A red border shows that
+    a value was not set, and an orange one that an alarm of the parameter is active. The
+    tooltip has the reason.
 
     Any parameter listed here will be automatically added to the app's
     auto_update list
@@ -164,6 +158,13 @@ class HCMixin:
        case you need to create your own timer though and call the appropiate
        update function.
     """
+
+    # types of values that this widget can never show
+    unsuitable_types: tuple = ()
+    # the unit for the widget, None for the one of the parameter
+    unit: str | None = None
+    # the unit is added to the name, for widgets that cannot show it with the value
+    unit_in_name = False
 
     def __init__(self, **kwargs) -> None:
         app = kwargs.pop("app")
@@ -193,6 +194,12 @@ class HCMixin:
         self.parameter = parameter
         self.widget_hooks = []
         self.return_set_value = False
+        self._unusable = None  # why the last value could not be shown
+        self._offline = None  # reasons that are shown in the tooltip
+        self._not_set = None
+        self._last_value = None
+        self._own_enabled = True
+        self._own_tooltip = ""
 
         # AUTO-REGISTER: Register this parameter with ValidatedControl if active
         if hasattr(app, "_register_widget_parameter"):
@@ -227,6 +234,10 @@ class HCMixin:
             self.app.add_widget(self.instrument, self.parameter, self)
             if auto_update:
                 self.app.add_auto_update_instrument_parameter(instrument, parameter)
+            self.update_state()
+            if QtCore.QCoreApplication.instance() is not None:
+                # later, since the program can still add hooks
+                QtCore.QTimer.singleShot(0, self._check_type)
         else:
             # put parameter on list to skip when auto-updating
             self.app.add_skip_update_instrument_parameter(
@@ -240,10 +251,121 @@ class HCMixin:
     def update_name(self) -> None:
         """Show a new name of the parameter, if the widget has no label of its own."""
         if self._uses_name:
-            self.name = self._label_text(
-                self.app.get_name(self.instrument, self.parameter)
-            )
+            name = self.app.get_name(self.instrument, self.parameter)
+            unit = self.get_unit() if self.unit_in_name else ""
+            self.name = self._label_text(f"{name} [{unit}]" if unit else name)
             self.label.setText(self.name)
+
+    def update_description(self) -> None:
+        """Use the name, unit, limits, and choices that are known for the parameter.
+
+        The App calls this if one of them changes, for example since a remote
+        instrument connects. What was set for the widget itself is kept.
+        """
+        self.update_name()
+
+    def _is_converted(self) -> bool:
+        """Return True if a hook of the widget can change the unit or type."""
+        return not all(keeps_unit(hook) for hook in self.widget_hooks)
+
+    def get_unit(self) -> str:
+        """Return the unit to show, or an empty text."""
+        if self.unit is not None:
+            return self.unit
+        if self._is_converted():
+            return ""
+        unit = self.app.get_unit(self.instrument, self.parameter)
+        # the label can already have it
+        if f"[{unit}]" in self.name or f"({unit})" in self.name:
+            return ""
+        return unit
+
+    def _check_type(self) -> None:
+        """Log an error if the widget can never show the values of the parameter."""
+        if self._is_converted() or self.app.has_hooks(self.instrument, self.parameter):
+            return
+        value_type = self.app.get_parameter_description(
+            self.instrument, self.parameter
+        ).type
+        if value_type in self.unsuitable_types:
+            self._cannot_show(f"values of the type {value_type.__name__}")
+
+    def _cannot_show(self, what: str) -> None:
+        if self._unusable != what:
+            self._unusable = what
+            logger.error(
+                f"The {type(self).__name__} for '{self.instrument}:{self.parameter}' "
+                f"cannot show {what}"
+            )
+
+    # What is shown around the value: offline, not set, alarm
+
+    def setEnabled(self, enabled: bool) -> None:
+        """Called by the program. The widget is always disabled while offline."""
+        self._own_enabled = enabled
+        self._apply_enabled(enabled and self._offline is None)
+
+    def setDisabled(self, disabled: bool) -> None:
+        """The opposite of :meth:`setEnabled`."""
+        self.setEnabled(not disabled)
+
+    def setToolTip(self, text: str) -> None:
+        """Called by the program. Problems are added to this text."""
+        self._own_tooltip = text
+        self.update_state()
+
+    def _apply_enabled(self, enabled: bool) -> None:
+        super().setEnabled(enabled)
+
+    def _apply_tooltip(self, text: str) -> None:
+        super().setToolTip(text)
+
+    def discard_edit(self) -> None:
+        """Forget what the user typed, but did not send yet."""
+
+    def update_state(self) -> None:
+        """Show if the instrument is offline, a value was not set, or an alarm.
+
+        The App calls this if the instrument comes online or is lost, and for alarms.
+        """
+        offline = None
+        if self.parameter != "ONLINE" and not self.app.is_available(self.instrument):
+            offline = f"'{self.instrument}' is offline"
+        if offline != self._offline:
+            self._offline = offline
+            if offline is not None:
+                # it would be sent when the widget loses the focus
+                self.discard_edit()
+            self.label.setEnabled(offline is None)
+            self._apply_enabled(self._own_enabled and offline is None)
+
+        alarms = [
+            f"Alarm: {alarm.condition}"
+            for alarm in self.app.alarm_manager.get_active(
+                self.instrument, self.parameter
+            )
+        ]
+        color = None
+        if self._not_set is not None:
+            color = ERROR_COLOR
+        elif alarms:
+            color = ALARM_COLOR
+        self.set_border(color)
+        lines = [self._own_tooltip, offline, self._not_set, *alarms]
+        self._apply_tooltip("\n".join(line for line in lines if line))
+
+    def _show_result(self, result: Result) -> None:
+        """Show if the value of the user was not set."""
+        self._not_set = result.text if result.is_problem else None
+        if result.is_problem:
+            logger.error(result.text)
+        self.update_state()
+
+    def send_value(self, value: Any) -> None:
+        """Set the parameter to a value of the user. The widget shows if this fails."""
+        self.app.set_instrument_parameter(
+            self.instrument, self.parameter, value, on_result=self._show_result
+        )
 
     def hide_missing(self) -> None:
         """Hide the widget, since the instrument does not have the parameter."""
@@ -277,6 +399,7 @@ class HCMixin:
         """Add a hook function to be called when a value in a widgets gets updated from app._data."""
 
         self.widget_hooks.append(function)
+        self.update_description()
 
     def hc_update(self):
         """Get the HC widget parameter value from the instrument and apply hooks to that value.
@@ -285,6 +408,8 @@ class HCMixin:
         written for each HC widget. If this function has not been defined the default widget_update
         function raises an AttributeError.
         """
+
+        self.update_state()
 
         # Don't update an HC widget if the focus is on the widget (if the widget has a focus)
         # This does not apply to HCOnOffButtons
@@ -299,26 +424,49 @@ class HCMixin:
         value = self.app.get_instrument_parameter(
             self.instrument, self.parameter, return_set_value=self.return_set_value
         )
+        if self._not_set is not None and is_change(self._last_value, value):
+            # the instrument has a new value, so the failed one is old
+            self._not_set = None
+            self.update_state()
+        self._last_value = value
         value = call_hooks(self.widget_hooks, value)
 
         if value is None:
-            logger.warning(
-                f"Widget update for '{self.instrument}:{self.parameter}' failed."
-            )
+            logger.debug(f"No value for '{self.instrument}:{self.parameter}'")
             return
 
         # every HCwidget has the following function to update itself.
-        self.widget_update(value)
+        try:
+            self.widget_update(value)
+        except (ValueError, TypeError, OverflowError):
+            self._cannot_show(
+                f"a value of the type {type(value).__name__}: {value!r:.80}"
+            )
+            self.show_unknown()
+        else:
+            self._unusable = None
+
+    def show_unknown(self) -> None:
+        """Show that there is a value, but that the widget cannot display it."""
 
     def widget_update(self, value):
         raise AttributeError(
             f"HC widget for instrument {self.instrument}, parameter {self.parameter} "
-            f"needs to define a update_widget function"
+            f"needs to define a widget_update function"
         )
 
 
 class HCLabel(HCMixin, QLabel):
-    """A simple indicator widget for a label (QLabel) and a value (QLabel)."""
+    """A simple indicator widget for a label (QLabel) and a value (QLabel).
+
+    Parameters
+    ----------
+    unit
+        The unit, or None for the one of the parameter. Use "" for no unit
+    use_prefix
+        Use, e.g., "mV" for small values. With None, this depends on the unit, see
+        :func:`~.widget_state.format_value`
+    """
 
     def __init__(
         self,
@@ -326,8 +474,8 @@ class HCLabel(HCMixin, QLabel):
         instrument: str,
         parameter: str,
         label: str | None = None,
-        unit: str = "",
-        use_prefix: bool = True,
+        unit: str | None = None,
+        use_prefix: bool | None = None,
         label_align: str = "left",
         min_width: int = 10,
         auto_update=True,
@@ -338,7 +486,6 @@ class HCLabel(HCMixin, QLabel):
             parameter=parameter,
             label=label,
             label_align=label_align,
-            text="",
             auto_update=auto_update,
         )
         self.unit = unit
@@ -348,18 +495,10 @@ class HCLabel(HCMixin, QLabel):
     def widget_update(self, value) -> None:
         self.setText(value)
 
-    def setText(self, text: str) -> None:
-        if self.unit:
-            if self.use_prefix:
-                text, prefix = convert_prefix(text)
-                text = f"{text} {prefix}{self.unit}"
-            else:
-                try:
-                    text = f"{float(text):.3g} {self.unit}"
-                except (TypeError, ValueError):
-                    text = f"{text} {self.unit}"
-        else:
-            text = str(text)
+    def setText(self, text: Any) -> None:
+        self._show_text(format_value(text, self.get_unit(), self.use_prefix))
+
+    def _show_text(self, text: str) -> None:
         if self.min_width:
             text = text.rjust(self.min_width)
         super().setText(text)
@@ -378,8 +517,12 @@ class HCLineEdit(HCMixin, DigitStepMixin, QLineEdit):
         If True, retain the input in the HCLinEdit; if False, periodiccaly update
         the input with the parameter readout
     validator
-        A QValidator object to be used to validate the lineedit input
+        A QValidator object to be used to validate the lineedit input. The default is
+        a number, unless the parameter is a text. Use None to accept everything
     """
+
+    unsuitable_types = (dict, np.ndarray)
+    unit_in_name = True
 
     def __init__(
         self,
@@ -402,10 +545,8 @@ class HCLineEdit(HCMixin, DigitStepMixin, QLineEdit):
             auto_update=auto_update,
         )
 
-        if validator == "default":
-            self.validator = QDoubleValidator()
-        else:
-            self.validator = validator
+        self._default_validator = validator == "default"
+        self.validator = QDoubleValidator() if self._default_validator else validator
         self.return_set_value = return_set_value
 
         if self.validator is not None:
@@ -415,6 +556,22 @@ class HCLineEdit(HCMixin, DigitStepMixin, QLineEdit):
 
         self._setup_digit_steps(self)
         self.editingFinished.connect(self.value_change)
+        self.update_description()
+
+    def update_description(self) -> None:
+        super().update_description()
+        if self._default_validator:
+            description = self.app.get_parameter_description(
+                self.instrument, self.parameter
+            )
+            self.validator = None if description.type is str else QDoubleValidator()
+            self.setValidator(self.validator)
+
+    def discard_edit(self) -> None:
+        self.setModified(False)
+
+    def show_unknown(self) -> None:
+        self.setText("unknown")
 
     def _step_digit(self, steps: int) -> None:
         text = step_text(self.text(), self._digit, steps)
@@ -444,9 +601,11 @@ class HCLineEdit(HCMixin, DigitStepMixin, QLineEdit):
         value = self.text()
         if self._digit is not None:
             value = strip_padding(value)
-        self.app.set_instrument_parameter(self.instrument, self.parameter, value)
+        self.send_value(value)
 
     def widget_update(self, value) -> None:
+        if isinstance(value, self.unsuitable_types):
+            raise TypeError
         self.setText(str(value))
 
 
@@ -463,21 +622,74 @@ class UserEditMixin(DigitStepMixin):
     DEFAULT_LIMIT = 1_000_000_000
 
     def _setup_user_edits(self) -> None:
-        self.setRange(-self.DEFAULT_LIMIT, self.DEFAULT_LIMIT)
         self._edited = False
+        # why the value of the instrument cannot be shown, and the text for it
         self._out_of_range = None
+        self._shown_text = None
+        self._own_limits = [False, False]
+        self._own_suffix = False
+        self._set_limits(None, None)
         self.lineEdit().textEdited.connect(self._mark_edited)
         self._setup_digit_steps(self.lineEdit())
 
-    def _mark_edited(self) -> None:
-        self._edited = True
+    def setMinimum(self, minimum) -> None:
+        """Set the smallest value, instead of the limit of the parameter."""
+        self._own_limits[0] = True
+        super().setMinimum(minimum)
+
+    def setMaximum(self, maximum) -> None:
+        """Set the largest value, instead of the limit of the parameter."""
+        self._own_limits[1] = True
+        super().setMaximum(maximum)
+
+    def setRange(self, minimum, maximum) -> None:
+        """Set both limits, instead of the ones of the parameter."""
+        self.setMinimum(minimum)
+        self.setMaximum(maximum)
+
+    def setSuffix(self, suffix: str) -> None:
+        """Set the text after the value, instead of the unit of the parameter."""
+        self._own_suffix = True
+        super().setSuffix(suffix)
+
+    def _set_limits(self, minimum: float | None, maximum: float | None) -> None:
+        """Use the limits of the parameter, unless the program has set others."""
+        limit = self.DEFAULT_LIMIT
+        minimum = -limit if minimum is None else max(-limit, min(minimum, limit))
+        maximum = limit if maximum is None else max(-limit, min(maximum, limit))
+        if isinstance(self, QSpinBox):
+            minimum, maximum = math.ceil(minimum), math.floor(maximum)
+        if not self._own_limits[0]:
+            super().setMinimum(minimum)
+        if not self._own_limits[1]:
+            super().setMaximum(maximum)
+
+    def _set_unit(self, unit: str) -> None:
+        if not self._own_suffix:
+            super().setSuffix(f" {unit}" if unit else "")
+
+    def _mark_edited(self, text: str | None = None) -> None:
+        """Called after a step, or with the text for each key of the user."""
+        unknown = self._shown_text is not None
         self._out_of_range = None
+        self._shown_text = None
+        if text is None:
+            self._edited = True
+            return
+        if unknown and not digit_places(text.removesuffix(self.suffix())):
+            # start with what was typed into, e.g., "unknown"
+            self.lineEdit().setText(re.sub(r"[^0-9.,+-]", "", text))
+        # Qt would use the old value for a text that is not a possible value
+        self._edited = self.lineEdit().hasAcceptableInput()
+
+    def discard_edit(self) -> None:
+        self._edited = False
 
     def stepBy(self, steps: int) -> None:
         """Called by Qt for the arrow buttons, the arrow keys and the mouse wheel."""
         if self._out_of_range is not None:
             logger.warning(
-                f"'{getattr(self, 'name', '')}' does not show the value of the instrument, {self._out_of_range}: type a new value instead of changing it in steps"
+                f"'{getattr(self, 'name', '')}' cannot be changed in steps from {self._out_of_range}: type a new value"
             )
             return
         old = self.value()
@@ -495,12 +707,17 @@ class UserEditMixin(DigitStepMixin):
 
     def textFromValue(self, value) -> str:
         """Called by Qt. Keeps the selected digit visible if it becomes zero."""
+        if getattr(self, "_shown_text", None) is not None:
+            return self._shown_text
         text = super().textFromValue(value)
         digit = getattr(self, "_digit", None)
         return text if digit is None else pad_number(text, digit)
 
     def _remove_padding(self) -> None:
-        self.lineEdit().setText(self.textFromValue(self.value()))
+        self.lineEdit().setText(self.textFromValue(self.value()) + self.suffix())
+
+    def _number_text(self) -> str:
+        return self.lineEdit().text().removesuffix(self.suffix())
 
     def take_edit(self) -> bool:
         """Return True once after the user changed the value."""
@@ -511,21 +728,47 @@ class UserEditMixin(DigitStepMixin):
         """Display a value from the instrument. This replaces an edit not yet sent."""
         self._edited = False
         if not math.isfinite(value):
-            if self._out_of_range != str(value):
-                logger.warning(f"'{getattr(self, 'name', '')}' cannot display {value}")
-            self._out_of_range = str(value)
-            return
-        # Qt raises an exception for integers of more than 32 bits
-        self.setValue(max(self.minimum(), min(value, self.maximum())))
-        outside = not self.minimum() <= value <= self.maximum()
-        if outside and str(value) != self._out_of_range:
-            logger.warning(
-                f"'{getattr(self, 'name', '')}' cannot display {value}, the range is {self.minimum()} to {self.maximum()}"
+            self._show_other_text(str(value), f"cannot display {value}")
+        elif not self.minimum() <= value <= self.maximum():
+            self._show_other_text(
+                f"{value:.6g}",
+                f"cannot display {value}, the range is {self.minimum()} to {self.maximum()}",
+                max(self.minimum(), min(value, self.maximum())),
             )
-        self._out_of_range = str(value) if outside else None
+        else:
+            self._out_of_range = self._shown_text = None
+            self.setValue(value)
+
+    def show_unknown(self) -> None:
+        self._edited = False
+        self._show_other_text("unknown")
+
+    def _show_other_text(self, text: str, problem: str = "", value=None) -> None:
+        """Show a text that is not the value of the spin box, which cannot be stepped."""
+        if problem and self._out_of_range != text:
+            logger.warning(f"'{getattr(self, 'name', '')}' {problem}")
+        self._out_of_range = self._shown_text = text
+        # this also shows the text
+        self.setValue(self.value() if value is None else value)
 
 
-class HCDoubleSpinBox(HCMixin, UserEditMixin, QDoubleSpinBox):
+class _SpinBoxMixin(HCMixin, UserEditMixin):
+    """What both spin boxes have in common."""
+
+    unsuitable_types = (dict, np.ndarray)
+    show_unknown = UserEditMixin.show_unknown
+    discard_edit = UserEditMixin.discard_edit
+
+    def update_description(self) -> None:
+        super().update_description()
+        limits = (None, None)
+        if not self._is_converted():
+            limits = self.app.get_limits(self.instrument, self.parameter)
+        self._set_limits(*limits)
+        self._set_unit(self.get_unit())
+
+
+class HCDoubleSpinBox(_SpinBoxMixin, QDoubleSpinBox):
     """A simple control widget with a label (QLabel) and an input box (QDoubleSpinBox).
 
     A value changed by the user is sent on Enter or when the widget loses the focus.
@@ -539,6 +782,7 @@ class HCDoubleSpinBox(HCMixin, UserEditMixin, QDoubleSpinBox):
         label: str | None = None,
         label_align="left",
         auto_update=True,
+        unit: str | None = None,
     ):
         super().__init__(
             app=app,
@@ -551,15 +795,17 @@ class HCDoubleSpinBox(HCMixin, UserEditMixin, QDoubleSpinBox):
 
         self._setup_user_edits()
         self.setValue(0)
+        self.unit = unit
 
         self.editingFinished.connect(self.value_change)
+        self.update_description()
 
     def value_change(self) -> None:
         if not self.take_edit():
             return
         # without the digits after the ones that are displayed
         value = float(f"{self.value():.{self.decimals()}f}")
-        self.app.set_instrument_parameter(self.instrument, self.parameter, value)
+        self.send_value(value)
 
     def widget_update(self, value) -> None:
         self.show_value(float(value))
@@ -589,7 +835,9 @@ class HCPushButton(HCMixin, QPushButton):
         self.clicked.connect(self.value_change)
 
     def value_change(self) -> None:
-        self.app.call_instrument_command(self.instrument, self.parameter)
+        self.app.call_instrument_command(
+            self.instrument, self.parameter, on_result=self._show_result
+        )
 
     def widget_update(self, value) -> None:
         pass
@@ -616,6 +864,8 @@ class HCOnOffButton(HCMixin, QPushButton):
     icon_unchecked : str
         Icon to show when instrument parameter is 'Off'
     """
+
+    unsuitable_types = (dict, np.ndarray)
 
     def __init__(
         self,
@@ -710,13 +960,15 @@ class HCOnOffButton(HCMixin, QPushButton):
             new_value = False
         else:
             new_value = not state
-        self.app.set_instrument_parameter(self.instrument, self.parameter, new_value)
+        self.send_value(new_value)
         if self.show_set_text:
             self.set_btn_state(new_value)
 
     def widget_update(self, value):
         if not self.show_set_text:
             self.set_btn_state(value)
+            if is_on(value) is None:
+                raise ValueError
 
 
 class HCOnOffIndicator(HCMixin, QLabel):
@@ -740,6 +992,8 @@ class HCOnOffIndicator(HCMixin, QLabel):
     tooltip : str
         Optional text to be displayed when mousing over the indicator
     """
+
+    unsuitable_types = (dict, np.ndarray)
 
     def __init__(
         self,
@@ -813,6 +1067,8 @@ class HCOnOffIndicator(HCMixin, QLabel):
 
     def widget_update(self, value):
         self.set_state(value)
+        if is_on(value) is None:
+            raise ValueError
 
 
 class HCComboBox(HCMixin, QComboBox):
@@ -821,19 +1077,22 @@ class HCComboBox(HCMixin, QComboBox):
     Parameters
     ----------
     items : list
-        List of options to be place in the HCComboBox
+        List of options to be place in the HCComboBox, or None for the choices of the
+        parameter
     lookuptable : dict
         An optional table that can be used to convert the items in the HCComboBox
         into values to be sent to the instrument
     """
+
+    unsuitable_types = (dict, np.ndarray)
 
     def __init__(
         self,
         app,
         instrument: str,
         parameter: str,
-        label: str | None,
-        items: list,
+        label: str | None = None,
+        items: list | None = None,
         label_align: str = "left",
         lookuptable: dict | None = None,
         upper: bool = False,
@@ -847,11 +1106,14 @@ class HCComboBox(HCMixin, QComboBox):
             label_align=label_align,
             auto_update=auto_update,
         )
-        self.items = items
+        self._uses_choices = items is None
+        self.items = []
         self.upper = upper
-
-        self.addItems(self.items)
-        self.setCurrentText(self.items[0])
+        # for a value that is not in the list
+        self.setPlaceholderText("unknown")
+        if items is not None:
+            self._set_items(items)
+        self.update_description()
 
         self.lookuptable = lookuptable
         if self.lookuptable is not None:
@@ -862,13 +1124,43 @@ class HCComboBox(HCMixin, QComboBox):
         # only emitted for a choice by the user, not for updates by the program
         self.activated.connect(self.value_change)
 
+    def update_description(self) -> None:
+        super().update_description()
+        if not self._uses_choices:
+            return
+        description = self.app.get_parameter_description(
+            self.instrument, self.parameter
+        )
+        choices = [str(choice) for choice in description.choices]
+        if not choices and description.type is bool:
+            choices = ["Off", "On"]
+        if choices and choices != self.items:
+            self._set_items(choices)
+
+    def _check_type(self) -> None:
+        super()._check_type()
+        if not self.items and self.app.parameters_known(self.instrument):
+            logger.error(
+                f"The HCComboBox for '{self.instrument}:{self.parameter}' needs items, "
+                "since the driver does not declare choices"
+            )
+
+    def _set_items(self, items: list) -> None:
+        self.items = list(items)
+        self.clear()
+        self.addItems(self.items)
+        self.setCurrentIndex(0)
+
+    def show_unknown(self) -> None:
+        self.setCurrentIndex(-1)
+
     def value_change(self) -> None:
         value = self.currentText()
         if self.upper:
             value = value.upper()
         if self.lookuptable:
             value = self.lookuptable[value]
-        self.app.set_instrument_parameter(self.instrument, self.parameter, value)
+        self.send_value(value)
 
     def widget_update(self, value) -> None:
         if self.lookuptable:
@@ -876,20 +1168,14 @@ class HCComboBox(HCMixin, QComboBox):
                 if is_same(value, sent):
                     value = item
                     break
-            else:
-                logger.error(
-                    f"HCComboBox for '{self.parameter}': could not find '{value}' in the lookup table."
-                )
         for item in self.items:
             if is_same(value, item):
                 self.setCurrentText(item)
                 return
-        logger.error(
-            f"HCComboBox for '{self.parameter}': could not find '{value}' in item list."
-        )
+        raise ValueError(f"{value!r} is not in the list")
 
 
-class _UnitSpinBox(UserEditMixin, QDoubleSpinBox):
+class _UnitSpinBox(BorderMixin, UserEditMixin, QDoubleSpinBox):
     """The input box of a HCDoubleSpinComboBox."""
 
     def __init__(self):
@@ -909,6 +1195,8 @@ class HCDoubleSpinComboBox(HCMixin):
         A dictionary with keys that are units (str) and values that are the corresponding
         scale factors (float) to convert to the fundamental unit
     """
+
+    unsuitable_types = (dict, np.ndarray)
 
     def __init__(
         self,
@@ -941,6 +1229,27 @@ class HCDoubleSpinComboBox(HCMixin):
         self.spin.editingFinished.connect(self.value_change)
         self.combo.currentIndexChanged.connect(self.show_in_unit)
 
+    # this is not a widget itself, so everything is passed on to the input boxes
+
+    def _apply_enabled(self, enabled: bool) -> None:
+        self.spin.setEnabled(enabled)
+        self.combo.setEnabled(enabled)
+
+    def _apply_tooltip(self, text: str) -> None:
+        self.spin.setToolTip(text)
+        self.combo.setToolTip(text)
+
+    def set_border(self, color: str | None) -> None:
+        """Show a border around the number."""
+        self.spin.set_border(color)
+
+    def discard_edit(self) -> None:
+        self.spin.discard_edit()
+
+    def show_unknown(self) -> None:
+        self._value = None
+        self.spin.show_unknown()
+
     def hide(self) -> None:
         """Hide both input boxes, since this is not a widget itself."""
         self.spin.hide()
@@ -950,7 +1259,7 @@ class HCDoubleSpinComboBox(HCMixin):
         if not self.spin.take_edit():
             return
         self._value = self.spin.value() * self.units[self.combo.currentText()]
-        self.app.set_instrument_parameter(self.instrument, self.parameter, self._value)
+        self.send_value(self._value)
 
     def show_in_unit(self) -> None:
         """Display the last known value in the selected unit."""
@@ -967,7 +1276,7 @@ class HCDoubleSpinComboBox(HCMixin):
         self.show_in_unit()
 
 
-class HCSpinBox(HCMixin, UserEditMixin, QSpinBox):
+class HCSpinBox(_SpinBoxMixin, QSpinBox):
     """A simple control widget with a label (QLabel) and an input box (QSpinBox).
 
     A step (arrows or mouse wheel) is sent at once, a typed value on Enter or
@@ -982,6 +1291,7 @@ class HCSpinBox(HCMixin, UserEditMixin, QSpinBox):
         label: str | None = None,
         label_align: str = "left",
         auto_update=True,
+        unit: str | None = None,
     ):
         super().__init__(
             app=app,
@@ -993,7 +1303,9 @@ class HCSpinBox(HCMixin, UserEditMixin, QSpinBox):
         )
 
         self._setup_user_edits()
+        self.unit = unit
         self.editingFinished.connect(self.value_change)
+        self.update_description()
 
     def stepBy(self, steps: int) -> None:
         super().stepBy(steps)
@@ -1003,7 +1315,7 @@ class HCSpinBox(HCMixin, UserEditMixin, QSpinBox):
         if not self.take_edit():
             return
         value = self.value()
-        self.app.set_instrument_parameter(self.instrument, self.parameter, value)
+        self.send_value(value)
 
     def widget_update(self, value) -> None:
         # an integer can be reported as, e.g., "5.0" or "1E+3"
@@ -1023,7 +1335,10 @@ class HCHeader(QLabel):
 
 
 class HCFixedLabel(HCMixin, QLabel):
-    """A simple control widget with a label (QLabel)that fixes its width to the given initial string."""
+    """A simple control widget with a label (QLabel) that fixes its width to the given initial string.
+
+    The unit has to be given here, since it needs to fit into the width.
+    """
 
     def __init__(
         self,
@@ -1032,7 +1347,7 @@ class HCFixedLabel(HCMixin, QLabel):
         parameter: str,
         init_label: str = "",
         unit: str = "",
-        use_prefix: bool = True,
+        use_prefix: bool | None = None,
         color: str = None,
         fontsize: int = 18,
         bold: bool = False,
@@ -1078,14 +1393,5 @@ class HCFixedLabel(HCMixin, QLabel):
     def widget_update(self, value) -> None:
         self.setText(value)
 
-    def setText(self, text: str) -> None:
-        if self.unit:
-            if self.use_prefix:
-                text, prefix = convert_prefix(text)
-                text = f"{text} {prefix}{self.unit}"
-            else:
-                try:
-                    text = f"{float(text):.3g} {self.unit}"
-                except (TypeError, ValueError):
-                    text = f"{text} {self.unit}"
-        super().setText(str(text))
+    def setText(self, text: Any) -> None:
+        super().setText(format_value(text, self.unit, self.use_prefix))

@@ -4,6 +4,7 @@ import pytest
 from PyQt6.QtWidgets import QApplication
 
 from hardware_control.gui.controls.KeysightPowerSupply import KeysightPowerSupply
+from widget_app import WidgetApp
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -18,7 +19,7 @@ def no_validation(monkeypatch):
     )
 
 
-class FakeSupply:
+class FakeSupply(WidgetApp):
     """Has all parameters, and records what the control uses.
 
     It cannot set anything: the control must not do this when it is created.
@@ -26,9 +27,6 @@ class FakeSupply:
 
     def __init__(self):
         self.updated, self.widgets, self.functions = set(), set(), {}
-
-    def is_parameter(self, instrument, parameter):
-        return True
 
     def add_widget(self, instrument, parameter, widget):
         self.widgets.add(parameter)
