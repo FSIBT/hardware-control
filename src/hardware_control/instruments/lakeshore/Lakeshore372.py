@@ -12,12 +12,12 @@ https://www.lakeshore.com/docs/default-source/product-downloads/manuals/372_manu
 
 import logging
 
-from ...base import Instrument
+from .LakeshoreBase import LakeshoreBase
 
 logger = logging.getLogger(__name__)
 
 
-class Lakeshore_372(Instrument):
+class Lakeshore_372(LakeshoreBase):
     """
     A driver for the Lakeshore 372 Temp Monitor
     Instrument home page:

@@ -39,10 +39,13 @@ class LakeshoreBase(Instrument):
         self.active_channels = active_channels
         self._termination = "\r\n"
 
+        # curves of the channels that were turned off
+        self._curves = {}
+
         self.check_connection_commands = ["*IDN?"]
 
         for channel in self.active_channels:
-            self.add_command(f"SET_CH{channel}_OFF", f"INCRV {channel} 0")
+            self.add_command(f"SET_CH{channel}_OFF", f"INCRV {channel},0")
             self.add_command(
                 f"READ_CH{channel}_STATUS", partial(self.read_status, channel)
             )
@@ -50,7 +53,7 @@ class LakeshoreBase(Instrument):
             self.add_parameter(
                 f"CH{channel}_CURVE",
                 read_command=f"INCRV? {channel}",
-                set_command=f"INCRV {channel} {{}}",
+                set_command=f"INCRV {channel},{{}}",
                 post_hooks=[lambda value: value if value != "00" else None],
                 dummy_return="",
             )
@@ -58,7 +61,6 @@ class LakeshoreBase(Instrument):
             self.add_parameter(
                 f"CH{channel}_READ_TEMP",
                 read_command=f"KRDG? {channel}",
-                set_command="",
                 post_hooks=[lambda value: value if value != "00" else None],
                 dummy_return=lambda: random.random() * 200 + 200,
             )
@@ -66,10 +68,38 @@ class LakeshoreBase(Instrument):
             self.add_parameter(
                 f"CH{channel}_ON-OFF",
                 read_command=f"INCRV? {channel}",
-                set_command=f"INCRV {channel} {{}}",
-                post_hooks=[lambda value: value if value != "00" else None],
-                dummy_return="",
+                set_command=partial(self.set_on_off, channel),
+                post_hooks=[lambda value: str(int(value) != 0)],
+                dummy_return="True",
             )
+
+    def set_on_off(self, channel, value):
+        """Turn the conversion to a temperature on or off.
+
+        Off means that no curve is selected. On selects the curve again that was
+        in use before.
+        """
+        if str(value) not in ("True", "False"):
+            logger.error(f"{self.name}: CH{channel}_ON-OFF must be True or False.")
+            return
+        if self._dummy:
+            return
+        present = self.query(f"INCRV? {channel}")
+        if present is None:
+            return
+        is_on = int(present) != 0
+        if str(value) == "False":
+            if is_on:
+                self._curves[channel] = int(present)
+                self.write(f"INCRV {channel},0")
+        elif not is_on:
+            if channel in self._curves:
+                self.write(f"INCRV {channel},{self._curves[channel]}")
+            else:
+                logger.error(
+                    f"{self.name}: the curve of channel {channel} is not known, "
+                    f"set CH{channel}_CURVE to turn it on."
+                )
 
     def read_status(self, channel):
         """

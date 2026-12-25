@@ -197,6 +197,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `DISPLAY_CONFIGURATION` failed with an exception, and `CH<X>_TERMINAL_CONFIG` was
   ignored. Its default is now "DEFAULT", the setting of the module, which was in
   effect before (not tested on hardware)
+- `Lakeshore_372` could not be created. `Lakeshore_224` and `Lakeshore_372`:
+  setting a curve was sent without the comma from the manual, `CH<X>_ON-OFF` is
+  now "True" or "False" and turning a channel on selects its curve again, and
+  `CH<X>_READ_TEMP` can no longer be set (not tested on hardware)
 
 ## [4.1.2] 2026-11-01
 
