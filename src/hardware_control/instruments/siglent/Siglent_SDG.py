@@ -8,11 +8,34 @@ See class definition for details.
 """
 
 import logging
+import re
 
 from ...base import Instrument
-from ...base.hooks import splitter, substring_hook, format_float
+from ...base.hooks import splitter, format_float
 
 logger = logging.getLogger(__name__)
+
+
+def _number(name: str, unit: str):
+    """Create a hook that finds a number in a reply, e.g. 'FRQ,1000HZ'.
+
+    The fields in the reply depend on the model and the waveform, e.g. noise has
+    no frequency. The value is then None.
+    """
+
+    def converter(reply):
+        fields = reply.strip().split(" ")[-1].split(",")
+        value = dict(zip(fields[::2], fields[1::2])).get(name)
+        if value is None:
+            logger.debug(f"Siglent_SDG: no {name} in the reply '{reply}'")
+            return None
+        match = re.fullmatch(rf"([-+.\dE]+?)({unit})?", value, re.IGNORECASE)
+        if match is None:
+            logger.error(f"Siglent_SDG: cannot read {name} in the reply '{reply}'")
+            return None
+        return match[1]
+
+    return converter
 
 
 class Siglent_SDG(Instrument):
@@ -56,12 +79,12 @@ class Siglent_SDG(Instrument):
                 {
                     "Sine": "SINE",
                     "Square": "SQUARE",
-                    "Ramp": "RAMP",
+                    "Triangle": "RAMP",
+                    "Ramp": "RAMP",  # the last one is used for the readback
                     "Pulse": "PULSE",
                     "PRBS": "PRBS",
                     "Noise": "NOISE",
                     "DC": "DC",
-                    "Triangle": "RAMP",
                     "Arbitrary": "ARB",
                 },
             )
@@ -70,7 +93,7 @@ class Siglent_SDG(Instrument):
                 read_command=f"C{ch}:BSWV?",
                 set_command=f"C{ch}:BSWV FRQ,{{}}",
                 pre_hooks=[format_float(".6E")],
-                post_hooks=[splitter([3]), substring_hook(max_char=3)],
+                post_hooks=[_number("FRQ", "HZ")],
                 dummy_return="100",
             )
 
@@ -79,7 +102,7 @@ class Siglent_SDG(Instrument):
                 read_command=f"C{ch}:BSWV?",
                 set_command=f"C{ch}:BSWV AMP,{{}}",
                 pre_hooks=[format_float(".6E")],
-                post_hooks=[splitter([7]), substring_hook(max_char=1)],
+                post_hooks=[_number("AMP", "V")],
                 dummy_return="2",
             )
 
@@ -88,7 +111,7 @@ class Siglent_SDG(Instrument):
                 read_command=f"C{ch}:BSWV?",
                 set_command=f"C{ch}:BSWV OFST,{{}}",
                 pre_hooks=[format_float(".6E")],
-                post_hooks=[splitter([9]), substring_hook(max_char=1)],
+                post_hooks=[_number("OFST", "V")],
                 dummy_return="0",
             )
 

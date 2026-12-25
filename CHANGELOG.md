@@ -209,6 +209,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its readings can no longer be set. `VQM835`: setting a parameter did not send
   the value (not tested on hardware)
 - `TENMA_72_2710`: `CH1_STATUS` failed or was empty (not tested on hardware)
+- `Siglent_SDG`: frequency, amplitude and offset were cut to their first digits.
+  They are now also found if the generator sends other fields, and "Ramp" is no
+  longer read as "Triangle" (not tested on hardware)
 
 ## [4.1.2] 2026-11-01
 
