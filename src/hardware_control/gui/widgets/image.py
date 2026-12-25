@@ -50,7 +50,9 @@ class ImageWidget(QWidget):
         The colors for pictures that have none, a name that pyqtgraph knows, e.g.
         "viridis", "CET-L1" (gray), or "inferno"
     autoscale
-        Use the smallest and largest value of each picture for the range of the colors
+        Use the smallest and largest value of each picture for the range of the colors.
+        If False, the range is 0 to 255 for pictures with 8 bits, and the one of the first
+        picture for all others.
     """
 
     def __init__(
@@ -69,6 +71,7 @@ class ImageWidget(QWidget):
         self.image: np.ndarray | None = None
         """The array that is shown"""
         self._receiver = None
+        self._has_range = False
         self._count = 0
         self._rate = 0.0
         self._rate_start = time.monotonic()
@@ -197,7 +200,14 @@ class ImageWidget(QWidget):
         else:
             self.image_item.setColorMap(self.color_bar.colorMap())
             self.image_item.setImage(data, autoLevels=False)
-            if self.autoscale_box.isChecked():
+            if (
+                not self._has_range
+                and data.dtype == np.uint8
+                and self.image.dtype != bool
+            ):
+                self.color_bar.setLevels((0, 255))
+                self._has_range = True
+            if self.autoscale_box.isChecked() or not self._has_range:
                 self._autoscale(data)
         self._update_label()
 
@@ -212,9 +222,11 @@ class ImageWidget(QWidget):
         if low == high:
             high = low + 1
         self.color_bar.setLevels((low, high))
+        self._has_range = True
 
     def _range_moved(self) -> None:
         """The user moved the ends of the color bar."""
+        self._has_range = True
         self.autoscale_box.setChecked(False)
 
     def _mouse_moved(self, position) -> None:

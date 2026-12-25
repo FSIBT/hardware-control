@@ -30,6 +30,29 @@ class TestInstrument:
         assert self.instrument.PRESSURE == 2.2
 
 
+def test_dummy_returns_what_was_set(caplog):
+    supply = hc.Instrument("supply")
+    supply._dummy = supply._online = True
+    supply.add_parameter(
+        "V",
+        "V?",
+        "V {}",
+        pre_hooks=[lambda value: None if value > 5 else f"{value:.1f}"],
+        dummy_return="1",
+        type=float,
+    )
+    supply.add_parameter("T", "T?", "T {}", dummy_return=lambda: 7, type=float)
+    assert supply["V"] == 1
+    supply["V"] = 3
+    assert supply["V"] == 3
+    # the driver does not allow this
+    supply["V"] = 6
+    assert supply["V"] == 3
+    # the function decides
+    supply["T"] = 3
+    assert supply["T"] == 7
+
+
 def test_commands_with_arguments(caplog):
     calls = []
     motor = hc.Instrument("motor", "127.0.0.1:1")

@@ -314,3 +314,17 @@ def test_to_jpeg_makes_large_pictures_smaller():
 def test_to_jpeg_needs_a_picture(data):
     with pytest.raises(ValueError, match="not a picture"):
         to_jpeg(data)
+
+
+def test_range_without_autoscale(qapp):
+    view = ImageWidget(autoscale=False)
+    view.show_image(np.full((4, 5), 100, dtype=np.uint8))
+    assert view.color_bar.levels() == (0, 255)
+
+    view = ImageWidget(autoscale=False)
+    view.show_image(np.array([[2.0, 7.0]]))
+    assert view.color_bar.levels() == (2, 7)
+    # the range stays the same for the next picture
+    view.show_image(np.array([[0.0, 100.0]]))
+    assert view.color_bar.levels() == (2, 7)
+    assert not view.autoscale_box.isChecked()

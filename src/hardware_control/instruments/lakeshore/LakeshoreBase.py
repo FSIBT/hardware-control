@@ -5,11 +5,20 @@ Base class for Lake Shore temperature measurement instruments.
 
 from functools import partial
 import logging
+import math
 import random
+import time
 
 from ...base import Instrument
 
 logger = logging.getLogger(__name__)
+
+
+def simulated_temperature(channel: int | str) -> float:
+    """A temperature in K that changes slowly, for dummy mode."""
+    number = sum(str(channel).encode())
+    slow = math.sin(time.time() / 40 + number)
+    return round(290 + number % 7 * 5 + 6 * slow + random.gauss(0, 0.1), 3)
 
 
 class LakeshoreBase(Instrument):
@@ -63,7 +72,7 @@ class LakeshoreBase(Instrument):
                 f"CH{channel}_READ_TEMP",
                 read_command=f"KRDG? {channel}",
                 post_hooks=[lambda value: value if value != "00" else None],
-                dummy_return=lambda: random.random() * 200 + 200,
+                dummy_return=partial(simulated_temperature, channel),
                 type=float,
                 unit="K",
             )

@@ -170,8 +170,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - All drivers have types, units, and, where known, limits and choices for their
   parameters. Upper and lower case do not matter for choices
 - Simulated values for the drivers that had none
+- Examples `first_program.py` and `small_lab.py`, a complete program with simulated
+  instruments
 
 ### Changed
+- With `--dummy`, a value that was set is read back from then on, unless the driver has
+  a function for it. The simulated temperatures of Lake Shore change slowly
 - The indicators for remote access and the web monitor have a colored dot, and the one
   for the web monitor shows its message after a click
 - A widget that cannot show a value shows "unknown" and logs one error with the instrument

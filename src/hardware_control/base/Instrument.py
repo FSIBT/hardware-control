@@ -70,7 +70,8 @@ class Instrument:
     An instrument can also be used in `dummy` mode. In this mode,
     python will not try to connect to the physical instrument; it will
     instead return pre-defined data or call a user-defined function to
-    generate the return value. This can be handy for creating and
+    generate the return value. A value that was set is returned from then on, unless
+    there is a function for it. This can be handy for creating and
     debugging an app when one does not have access to the hardware.
 
     When creating an instrument one can pick the pyvisa driver to be
@@ -660,6 +661,7 @@ class Instrument:
                     f"{parameter} was not set: {e}", status=Status.REJECTED
                 )
                 return
+            checked = value
             if parameter in self.pre_hooks:
                 hooks = self.pre_hooks[parameter]
                 converted = call_hooks(hooks, value)
@@ -675,6 +677,9 @@ class Instrument:
                 self.set_commands[parameter](value)
             else:
                 self.write(self.set_commands[parameter].format(value))
+            if self._dummy and not callable(self.dummy_returns.get(parameter)):
+                # read this value from now on, as with a real instrument
+                self.dummy_returns[parameter] = checked
             return
         self.report_problem(
             f"When calling 'Instrument.set_value': '{parameter}' not available in instrument '{self.name}'",
