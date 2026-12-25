@@ -208,6 +208,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `GP_356`: reading sent the text "{self.ins_add}" instead of the address, and
   its readings can no longer be set. `VQM835`: setting a parameter did not send
   the value (not tested on hardware)
+- `TENMA_72_2710`: `CH1_STATUS` failed or was empty (not tested on hardware)
 
 ## [4.1.2] 2026-11-01
 

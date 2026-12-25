@@ -74,13 +74,18 @@ class TENMA_72_2710(Instrument):
             post_hooks=[
                 self._return_status,
             ],
+            dummy_return="",
         )
         self.add_parameter("SAVE", set_command="SAV{}")
         self.add_parameter("RECALL", set_command="RCL{}")
 
     def _return_status(self, value):
-        value = int(value)
-        status = {"CONTROL_MODE": value & 1, "ON_OFF": value & 64}
+        """Return the status; CONTROL_MODE is 1 for constant voltage.
+
+        The instrument sends the 8 status bits as a single character.
+        """
+        value = ord(value) if len(value) == 1 else int(value)
+        return {"CONTROL_MODE": value & 1, "ON_OFF": value & 64}
 
     def on_connect(self):
         self.config_serial(baud_rate=9600, stop_bits=10, data_bits=8, parity=0)
