@@ -2,6 +2,8 @@
 .. image:: /images/controls/KeysightPowerSupply.png
 """
 
+import logging
+
 from PyQt6.QtWidgets import QGroupBox, QVBoxLayout, QPushButton, QGridLayout
 
 from ...base.gui_control import ValidatedControl
@@ -11,6 +13,9 @@ from ..widgets import (
     HCOnOffButton,
     HCGridLayout,
 )
+
+
+logger = logging.getLogger(__name__)
 
 
 class ChannelDisplay(QVBoxLayout):
@@ -106,7 +111,22 @@ class KeysightPowerSupply(ValidatedControl, QGroupBox):
 
     With the default ``persona`` "3631A" the power supply turns all channels on
     or off together, so there is one button. With any other value each channel has
-    its own button.
+    its own button. The power supply has to be in the same mode, see below. An
+    error is logged if there is one button, but the supply is in another mode, since
+    the button then only switches channel 1.
+
+    The control does not change any setting when it is created. To set voltages,
+    limits, or the mode of the power supply each time it comes online, use
+    :meth:`~hardware_control.base.App.on_online`:
+
+    .. code-block:: python
+
+        def setup():
+            app.call_instrument_command("supply", "ALLOW_NEG_OUTPUT")
+            app.set_instrument_parameter("supply", "CH2_V_PROT", 6)
+
+
+        app.on_online("supply", setup)
 
     See Also
     --------
@@ -132,12 +152,6 @@ class KeysightPowerSupply(ValidatedControl, QGroupBox):
         "CH3_V_OUT",
         "CH3_I_OUT",
     ]
-    _required_write_only = [
-        "CH1_V_PROT",
-        "CH2_V_PROT",
-        "CH3_V_PROT",
-    ]
-    _required_commands = ["ALLOW_NEG_OUTPUT"]
 
     def __init__(
         self,
@@ -188,22 +202,10 @@ class KeysightPowerSupply(ValidatedControl, QGroupBox):
             self.all_enable_but = HCOnOffButton(
                 self.app,
                 self.instrument,
-                f"CH1_ENABLE",  # one channel will enale/disable all channels in this mode
+                "CH1_ENABLE",  # one channel will enable/disable all channels in this mode
                 label="",
                 show_icon=True,
             )
-
-        # Now safe to use - validation passed
-        # Allow negative outputs
-        self.app.call_instrument_command(self.instrument, "ALLOW_NEG_OUTPUT")
-        # Set protection levels on channels
-        self.app.set_instrument_parameter(self.instrument, "CH2_V_PROT", 6)
-        self.app.set_instrument_parameter(self.instrument, "CH3_V_PROT", -6)
-        self.app.set_instrument_parameter(self.instrument, "CH1_V_SET", 5)
-        self.app.set_instrument_parameter(self.instrument, "CH2_V_SET", 5)
-        self.app.set_instrument_parameter(self.instrument, "CH2_I_SET", 0.5)
-        self.app.set_instrument_parameter(self.instrument, "CH3_V_SET", -5)
-        self.app.set_instrument_parameter(self.instrument, "CH3_I_SET", 0.5)
 
         self.hbox = QVBoxLayout()
 
@@ -221,6 +223,18 @@ class KeysightPowerSupply(ValidatedControl, QGroupBox):
         self.setLayout(self.hbox)
 
         self.default_update_readout()
+        if persona == "3631A" and app.is_parameter(instrument_name, "PERSONA"):
+            app.on_change(instrument_name, "PERSONA", self.check_persona)
+
+    def check_persona(self, persona):
+        """Log an error if the button for all channels only switches channel 1."""
+        if persona and "3631A" not in persona:
+            logger.error(
+                f"{self.instrument} is in the mode {persona}, so the button of the"
+                " control only switches channel 1. Call the command"
+                " ALLOW_NEG_OUTPUT when the supply comes online, or create the"
+                f' control with persona="{persona}"'
+            )
 
     def enable_all(self):
         """Enable all channels."""

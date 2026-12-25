@@ -3,6 +3,36 @@
 This guide lists what you may have to change in your program when you go from
 version 4.2 to 5.0. The [changelog](CHANGELOG.md) has all changes.
 
+## First: programs with a Keysight E36300 power supply
+
+The control `KeysightPowerSupply` no longer changes settings when your program starts.
+Before, it set the mode, voltages, currents, and the overvoltage protection. **Without
+the following code your program no longer sets them**, and the supply keeps what it has:
+
+```python
+def setup_supply():
+    app.call_instrument_command("supply", "ALLOW_NEG_OUTPUT")
+    app.set_instrument_parameter("supply", "CH2_V_PROT", 6)
+    app.set_instrument_parameter("supply", "CH3_V_PROT", -6)
+    app.set_instrument_parameter("supply", "CH1_V_SET", 5)
+    app.set_instrument_parameter("supply", "CH2_V_SET", 5)
+    app.set_instrument_parameter("supply", "CH2_I_SET", 0.5)
+    app.set_instrument_parameter("supply", "CH3_V_SET", -5)
+    app.set_instrument_parameter("supply", "CH3_I_SET", 0.5)
+
+app.on_online("supply", setup_supply)
+```
+
+- These are the values from before. Change them to what your setup needs.
+- `ALLOW_NEG_OUTPUT` also selects the mode in which one button switches all channels.
+  Without it, the single button of the control may only switch channel 1. The program
+  logs an error in this case.
+- The overvoltage protection now takes effect. The command had a typing error before, so
+  the limits were probably ignored. An output that is above its limit switches off, so check
+  the limits before you connect to a supply that is in use.
+- `CH<X>_I_PROT` is now on or off (`True` or `False`). The current at which it switches
+  off is `CH<X>_I_SET`.
+
 ## Installation
 
 Programs with version 4 and 5 cannot talk to each other. If you use remote

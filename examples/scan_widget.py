@@ -45,6 +45,13 @@ class Demo(hc.HCMainWindow):
         self.app.add_instrument(
             hc.instruments.Keysight_36300("Keysight_36300", "192.168.0.3:5025")
         )
+        # Use the mode in which one button switches all channels
+        self.app.on_online(
+            "Keysight_36300",
+            lambda: self.app.call_instrument_command(
+                "Keysight_36300", "ALLOW_NEG_OUTPUT"
+            ),
+        )
         # Create a keysight powersupply control with channels 1, 2, and 3
         self.keysight_ctrl = hc.gui.KeysightPowerSupply(
             self.app,

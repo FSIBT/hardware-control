@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Breaking changes
+- Keysight E36300: the control `KeysightPowerSupply` no longer sets the mode,
+  voltages, currents, and the overvoltage protection when it is created. Do this
+  in a function for `App.on_online()`, see the migration guide
+- Keysight E36300: `CH<X>_I_PROT` switches the overcurrent protection on or off.
+  Before, it sent a command that does not exist. Along the manual, not tested
+  with the instrument
 - The hooks `make_negative` and `scaling_converter` return a float and
   `format_int` an int, instead of text
 - `format_bool` raises an error for a value that is neither on nor off. Before,
@@ -108,6 +114,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unknown turns off
 
 ### Fixed
+- Keysight E36300: the command for the overvoltage protection (`CH<X>_V_PROT`) had
+  no comma before the channel. It now takes effect: an output above its limit
+  switches off. Along the manual, not tested with the instrument
 - An address without a port gets an error that says so
 - Outputs of the Keysight 36300, Keysight 33500B, TDKL GenH, and TPI were
   switched off by the text "ON"

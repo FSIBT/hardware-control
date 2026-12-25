@@ -33,6 +33,9 @@ class Keysight_36300(Instrument):
             * Output current for channel 'X'.
         * CH<X>_V_PROT (*float*)
             * Level at which overvoltage protection trips for channel 'X'.
+        * CH<X>_I_PROT (*bool*)
+            * Overcurrent protection for channel 'X': if on, the output switches
+              off when it reaches the current in CH<X>_I_SET.
 
     The attributes ``max_V`` and ``max_I`` hold an optional software limit per
     channel (None: no limit); voltages and currents above it are rejected.
@@ -140,7 +143,7 @@ class Keysight_36300(Instrument):
             self.add_parameter(
                 f"CH{channel}_V_PROT",
                 read_command=None,
-                set_command=f"SOURCE:VOlTAGE:PROTECTION {{}} (@{channel})",
+                set_command=f"SOURCE:VOLTAGE:PROTECTION {{}}, (@{channel})",
                 dummy_return="6",
                 type=float,
                 unit="V",
@@ -149,8 +152,10 @@ class Keysight_36300(Instrument):
             self.add_parameter(
                 f"CH{channel}_I_PROT",
                 read_command=None,
-                set_command=f"SOURCE:CURRENT:PROTECTION {{}} (@{channel})",
-                dummy_return="7",
+                set_command=f"SOURCE:CURRENT:PROTECTION:STATE {{}}, (@{channel})",
+                pre_hooks=[lambda value: "ON" if value else "OFF"],
+                dummy_return="False",
+                type=bool,
             )
 
         self.add_command("CLEAR", "*CLS")

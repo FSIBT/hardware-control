@@ -44,8 +44,6 @@ DRIVERS = [
     "TPI",
     "VQM835",
 ]
-# their type changes together with the messages, or their setting is revised
-NOT_YET = ("_I_PROT",)
 
 
 def create(name):
@@ -64,7 +62,7 @@ def test_every_parameter_has_a_type(name):
     missing = [
         parameter
         for parameter, description in create(name).descriptions.items()
-        if description.type is None and not parameter.endswith(NOT_YET)
+        if description.type is None
     ]
     assert missing == []
 

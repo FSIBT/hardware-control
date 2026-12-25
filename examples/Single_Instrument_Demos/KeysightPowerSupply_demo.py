@@ -15,7 +15,6 @@ Options:
 """
 
 import logging
-from pathlib import Path
 import sys
 
 from docopt import docopt
@@ -47,11 +46,8 @@ class Demo(hc.HCMainWindow):
             hc.instruments.Keysight_36300("Keysight_36300", conn_addr)
         )
 
-        # Load a settings file with preset values for the instrument parameters
-        keysight_settings = (
-            Path.cwd() / "settings_files" / "keysight_powersupply_init.json"
-        )
-        self.app.add_load_settings_hook("Keysight_36300", keysight_settings)
+        # Set up the power supply each time it comes online
+        self.app.on_online("Keysight_36300", self.setup_supply)
 
         # Create a keysight powersupply control with channels 1, 2, and 3
         # with color gold, green, and blue, and the option to set voltage
@@ -76,6 +72,20 @@ class Demo(hc.HCMainWindow):
 
         self.setCentralWidget(self.main_widget)
         self.show()
+
+    def setup_supply(self):
+        """Set the mode, the protection, and the start values."""
+        name = "Keysight_36300"
+        # Channel 3 is negative and all channels are switched together
+        self.app.call_instrument_command(name, "ALLOW_NEG_OUTPUT")
+        # An output switches off if its voltage is above this
+        self.app.set_instrument_parameter(name, "CH2_V_PROT", 6)
+        self.app.set_instrument_parameter(name, "CH3_V_PROT", -6)
+        self.app.set_instrument_parameter(name, "CH1_V_SET", 5)
+        self.app.set_instrument_parameter(name, "CH2_V_SET", 5)
+        self.app.set_instrument_parameter(name, "CH2_I_SET", 0.5)
+        self.app.set_instrument_parameter(name, "CH3_V_SET", -5)
+        self.app.set_instrument_parameter(name, "CH3_I_SET", 0.5)
 
 
 if __name__ == "__main__":
