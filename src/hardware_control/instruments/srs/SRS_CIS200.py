@@ -106,19 +106,19 @@ class SRS_CIS200(Instrument):
         # Setting up the Scans
         self.add_parameter(
             "INITIAL_MASS",
-            read_command="",
+            read_command="MI?",
             set_command="MI{}",
             dummy_return="1",
         )
         self.add_parameter(
             "FINAL_MASS",
-            read_command="",
+            read_command="MF?",
             set_command="MF{}",
             dummy_return="51",
         )
         self.add_parameter(
             "SCAN_RATE",
-            read_command="",
+            read_command="NF?",
             set_command="NF{}",
             dummy_return="7",
         )  # Noise floor too
@@ -130,26 +130,22 @@ class SRS_CIS200(Instrument):
         )  # followed by the steps/amu
         self.add_parameter(
             "ANALOG_SCANS",
-            read_command="",
             set_command="SC{}",
             dummy_return="1",
         )  # followed by the scan times
         self.add_parameter(
             "HISTOGRAM_SCANS",
-            read_command="",
             set_command="HS{}",
             dummy_return="1",
         )  # followed by the Scan times
         self.add_parameter(
             "SINGLE_MEASUREMENT",
-            read_command="",
             set_command="MR{}",
             dummy_return="18",
         )  # followed by the mass of the measurement
 
         self.add_parameter(
             "MASS_FILTER",
-            read_command="",
             set_command="ML{}",
             dummy_return="18",
         )  # followed by the mass of the measurement

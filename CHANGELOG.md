@@ -191,6 +191,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `TRIGGER_SOURCE` now takes names such as "INTERNAL". The driver is now part of
   `hardware_control.instruments`. Removed `CH<X>_OUTPUT_MODE`, which the DG645
   does not have (not tested on hardware)
+- `SRS_CIS200`: reading the initial and final mass and the scan rate sent an empty
+  command. Settings without a query can now only be set (not tested on hardware)
 
 ## [4.1.2] 2026-11-01
 

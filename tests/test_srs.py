@@ -1,0 +1,55 @@
+"""Stanford Research Systems drivers: commands as in the manuals."""
+
+from hardware_control.base import Instrument
+from hardware_control.instruments import SRS_CIS200, SRS_DG645
+
+from fake_device import FakeVisa, online
+
+
+def dg645(replies=None):
+    return online(SRS_DG645("dg", "None"), FakeVisa(replies))
+
+
+def test_dg645_connects_without_a_trigger(monkeypatch):
+    device = FakeVisa({"*IDN?": "Stanford Research Systems,DG645"})
+    instrument = SRS_DG645("dg", "None")
+    instrument.startup_delay = instrument.delay = 0
+    instrument.connection_type = Instrument.VISA
+
+    def connect():
+        instrument.device = device
+        return True
+
+    monkeypatch.setattr(
+        type(instrument), "establish_connection", lambda self: connect()
+    )
+    assert instrument.try_connect() is True
+    assert device.sent == ["*IDN?", "*CLS"]
+    # the regular check of the connection
+    assert instrument.try_connect() is True
+    assert device.sent == ["*IDN?", "*CLS", "*IDN?"]
+
+
+def test_dg645_outputs_have_their_own_number():
+    instrument = dg645()
+    for output in ("AB", "CD", "EF", "GH"):
+        instrument[f"CH{output}_OUTPUT_AMPLITUDE"] = "3"
+    assert instrument.device.sent == [f"LAMP {i},3.0" for i in (1, 2, 3, 4)]
+
+
+def test_dg645_trigger_source_uses_names():
+    instrument = dg645({"TSRC?": "1", "TRAT?": "+1000.000000", "DLAY? 3": "2,+0.001"})
+    instrument.delay = 0
+    instrument["TRIGGER_SOURCE"] = "SINGLE"
+    assert instrument.device.sent == ["TSRC 5"]
+    assert instrument["TRIGGER_SOURCE"] == "EXTERNAL_RISING"
+    assert instrument["INTERNAL_TRIGGER_RATE"] == "+1000.000000"
+    assert instrument["CHB_RELATIVE"] == "A"
+
+
+def test_cis200_only_reads_what_has_a_query():
+    instrument = SRS_CIS200("rga", "None")
+    assert "" not in instrument.read_commands.values()
+    assert instrument.read_commands["INITIAL_MASS"] == "MI?"
+    assert "ANALOG_SCANS" not in instrument.read_commands
+    assert "ANALOG_SCANS" in instrument.set_commands
