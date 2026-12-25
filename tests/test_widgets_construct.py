@@ -32,6 +32,7 @@ V, ON = (app, "psu", "V"), (app, "psu", "ON")
 arguments = {
     "StatusTool": (app,),
     "DataWidget": (app,),
+    "HealthWidget": (app,),
     "FunctionRunnerTool": ("name", "label", print),
     "PlotTool": (app,),
     "MiniPlotTool": (app,),

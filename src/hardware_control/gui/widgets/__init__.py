@@ -10,6 +10,7 @@ __lazy_modules__ = [
     "hardware_control.gui.widgets.connection_status",
     "hardware_control.gui.widgets.data_widget",
     "hardware_control.gui.widgets.function_runner",
+    "hardware_control.gui.widgets.health",
     "hardware_control.gui.widgets.plot",
     "hardware_control.gui.widgets.qtconsole",
     "hardware_control.gui.widgets.scan_widget",
@@ -22,6 +23,7 @@ if sys.version_info >= (3, 15):
     from .connection_status import StatusTool
     from .data_widget import DataWidget
     from .function_runner import FunctionRunnerTool
+    from .health import HealthWidget
     from .plot import PlotTool, MiniPlotTool
     from .qtconsole import Qtconsole
     from .scan_widget import ScanWidget

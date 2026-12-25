@@ -20,6 +20,7 @@ write instrument drivers and so on.
    base/logging
    base/ZMQAdapter
    base/ZMQRemoteAdapter
+   base/health
    base/hooks
    base/zmq_helper
    base/alarm

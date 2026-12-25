@@ -109,6 +109,8 @@ class App(QApplication):
         self.zmq_subscribers = {}
         # last ONLINE value reported by every instrument, before any hooks
         self._online_states = {}
+        # when the last message of every instrument arrived (monotonic time)
+        self.last_messages: dict[str, float] = {}
         # instruments that run in another program, by name
         self._remote_instruments = {}
         # remote instruments that never connected, so that we don't know their
@@ -639,6 +641,7 @@ class App(QApplication):
                 except zmq.ZMQError:
                     break
                 logger.debug(f"App got '{msg}' from '{name}'")
+                self.last_messages[name] = time.monotonic()
                 if name in self._remote_instruments:
                     self._remote_instruments[name].seen()
 
@@ -859,6 +862,13 @@ class App(QApplication):
            loading settings from a file for example)
         """
         self._send_set_request(instrument, parameter, value, priority, skip_hooks)
+
+    def is_online(self, instrument: str) -> bool:
+        """Return True if the instrument reported that it is online.
+
+        Unlike the parameter ``ONLINE`` this does not depend on any hooks.
+        """
+        return self._online_states.get(instrument) == "True"
 
     def _is_disconnected(self, instrument: str) -> bool:
         """Return True for a remote instrument whose program is not available."""

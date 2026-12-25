@@ -86,6 +86,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   once more after the upgrade, because older logins cannot be ended this way
 - Web monitor: a limit for login attempts per client address (`login_rate_limit`).
   Login attempts of unknown clients are no longer stored in the database
+- `HealthWidget`, for example for a tab: the state of every instrument, the time since
+  its last message, its queue and the CPU usage of its thread, together with the CPU
+  usage, memory and uptime of the program. `hc.health.HealthMonitor` collects the same
+  numbers without a widget
 
 ### Changed
 - `hc-mcp` rewritten for `mcp >= 2.3.0`, supporting the 2026-07-28 protocol. It

@@ -27,6 +27,7 @@ if sys.version_info >= (3, 15):
         alarm_manager,
         error_handling,
         gui_control,
+        health,
         hooks,
         logging,
         remote_access,

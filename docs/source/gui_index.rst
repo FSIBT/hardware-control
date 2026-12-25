@@ -30,6 +30,7 @@ showing the connection status of all instruments.
    gui/widgets/data_widget
    gui/widgets/function_runner
    gui/widgets/hc_widgets
+   gui/widgets/health
    gui/widgets/plot
    gui/widgets/qtconsole
    gui/widgets/scan_widget
