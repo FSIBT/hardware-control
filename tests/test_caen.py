@@ -61,3 +61,9 @@ def test_caen_reply_without_a_value_is_not_a_number(caen, caplog):
     caen.device.default = b"garbage\n"
     assert caen.get_value("CH1_V_OUT") is None
     assert "garbage" in caplog.text
+
+
+def test_caen_ramp_is_read_as_a_number(caen):
+    caen.device.default = b"#BD:00,CMD:OK,VAL:050\r\n"
+    for name in ("RAMP_UP", "RAMP_DOWN", "RAMP_UPDOWN"):
+        assert caen[f"CH1_{name}"] == "050"

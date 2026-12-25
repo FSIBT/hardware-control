@@ -151,6 +151,7 @@ class Caen_RSeries(Instrument):
                 f"CH{channel}_RAMP_UP",
                 read_command=f"$BD:00,CMD:MON,CH:{channel},PAR:RUP",
                 set_command=f"$BD:00,CMD:SET,CH:{channel},PAR:RUP,VAL:{{}}",
+                post_hooks=[_parse_instrument_response],
                 dummy_return="13.0",
             )
 
@@ -158,6 +159,7 @@ class Caen_RSeries(Instrument):
                 f"CH{channel}_RAMP_DOWN",
                 read_command=f"$BD:00,CMD:MON,CH:{channel},PAR:RDW",
                 set_command=f"$BD:00,CMD:SET,CH:{channel},PAR:RDW,VAL:{{}}",
+                post_hooks=[_parse_instrument_response],
                 dummy_return="13.0",
             )
 
@@ -165,6 +167,7 @@ class Caen_RSeries(Instrument):
                 f"CH{channel}_RAMP_UPDOWN",
                 read_command=f"$BD:00,CMD:MON,CH:{channel},PAR:RUP",  # not sure what the best to do here is
                 set_command=self._set_ramp_up_down(channel),
+                post_hooks=[_parse_instrument_response],
                 dummy_return="13.0",
             )
 
