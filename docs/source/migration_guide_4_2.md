@@ -25,7 +25,7 @@ your program:
 app.set_remote_access("read-only")  # or "full"
 ```
 
-`persist=True` keeps this after a restart. See [Remote access](remote_access.rst)
+`persist=True` keeps this after a restart. See {doc}`remote_access`
 for time limits and tokens.
 
 ## Log files
@@ -122,7 +122,7 @@ Lakeshore monitors. Check what your program sends to them.
 
 ## New features
 
-- [Web monitor](web_monitor.rst): the state, plots and alarms of your experiments
+- {doc}`web_monitor`: the state, plots and alarms of your experiments
   in a browser.
 - `HealthWidget` shows if an instrument is slow or does not respond:
   `tabs.addTab(hc.gui.HealthWidget(app), "Health")`.
