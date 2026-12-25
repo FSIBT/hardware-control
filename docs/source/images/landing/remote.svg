@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" font-family="sans-serif" font-size="26" text-anchor="middle">
+<rect width="800" height="500" fill="#f4f6f8"/>
+<g fill="#fff" stroke="#33658a" stroke-width="4">
+<rect x="50" y="150" width="270" height="180" rx="14"/>
+<rect x="480" y="50" width="270" height="110" rx="14"/>
+<rect x="480" y="195" width="270" height="110" rx="14"/>
+<rect x="480" y="340" width="270" height="110" rx="14"/></g>
+<g stroke="#33658a" stroke-width="4" fill="none">
+<path d="M320 240H480M400 240V105H480M400 240V395H480"/></g>
+<g fill="#1d2b36"><text x="185" y="232" font-weight="bold">Your program</text><text x="185" y="270" font-size="21">office computer</text>
+<text x="615" y="98" font-weight="bold">Power supply</text><text x="615" y="132" font-size="21">on the network</text>
+<text x="615" y="243" font-weight="bold">Raspberry Pi</text><text x="615" y="277" font-size="21">flow controller, USB</text>
+<text x="615" y="388" font-weight="bold">Lab computer</text><text x="615" y="422" font-size="21">camera</text></g>
+<text x="400" y="485" font-size="1"> </text>
+</svg>

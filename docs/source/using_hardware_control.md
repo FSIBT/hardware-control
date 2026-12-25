@@ -6,7 +6,7 @@ program using Hardware Control.
 
 **Requirements:** Python 3.12 or higher (up to 3.15 is tested)
 
-### 1. Import Hardware Control
+## 1. Import Hardware Control
 
 Once installed (see installation instructions if you need help), you can import
 Hardware Control with the following statement:
@@ -16,7 +16,7 @@ Hardware Control with the following statement:
 Now you can access any instrument with `hc.instruments.<instrument_class_name>` and all other
 classes, including the user interfaces, with `hc.gui.<class_name>`.
 
-### 2. Create an App Class
+## 2. Create an App Class
 
 Hardware Control uses Qt to create windows and graphics. Qt applications expect
 the user to create a class that inherits from QMainWindow. To create your
@@ -33,7 +33,7 @@ class would start off looking like:
 A MainWindow requires a QT-app class object as an argument. HCMainWindow will automatically
 create an QT-app class object, but you can also define it explicitly as we will do below.
 
-### 3. Create and Add Instruments
+## 3. Create and Add Instruments
 
 Your program will focus on three main objectives: using instrument drivers to communicate
 with instruments, using frontend GUI interfaces that contain widgets and GUI elements
@@ -79,7 +79,7 @@ Putting together all three steps is how you add an instrument to your
 control program. By repeating these steps, you can add multiple
 instruments and build complicated control programs with minimal code.
 
-### 4. Prepare your Window to Display
+## 4. Prepare your Window to Display
 
 You need to tell your window what to display and when. An easy way to do this is
 to create a new QWidget, Qt's base widget class, and set it to use the layout
@@ -95,7 +95,7 @@ window.
     self.show()
 
 
-### 5. Create Instance of Your Class and App
+## 5. Create Instance of Your Class and App
 
 The next step is to create an instance of your class. To do this, you
 can pass in an App object. Hardware Control provides it's own version
@@ -109,7 +109,7 @@ can also be created automatically if you set `app` to `None`.
     demo_prog = DemoProgram(app)
 
 
-### 6. Execute Program
+## 6. Execute Program
 
 To run your program, just call `sys.exit(app.exec_())`!
 
@@ -160,7 +160,7 @@ Note that we enforce _dummy_ mode in this program, which enables you
 to run and test the program without having the instrument hardware
 actually connected to your computer.
 
-### 7. Virtual Instruments (Optional)
+## 7. Virtual Instruments (Optional)
 
 *New in version 4.0.0*
 

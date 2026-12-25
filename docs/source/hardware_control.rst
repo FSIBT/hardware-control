@@ -24,3 +24,4 @@ The package is split into three parts:
    base_index
    gui_index
    instrument_index
+   CHANGELOG.md

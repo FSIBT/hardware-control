@@ -1,0 +1,43 @@
+/* Pictures of programs are light, also in the dark mode */
+.hc-shot img,
+img.hc-shot {
+  border: 1px solid var(--pst-color-border);
+  border-radius: 6px;
+}
+
+.hc-lead {
+  font-size: 1.35rem;
+  line-height: 1.45;
+}
+
+.sd-card-img-top {
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  object-position: top left;
+  border-bottom: 1px solid var(--pst-color-border);
+}
+
+/* the theme makes pictures darker in the dark mode, which is not needed here */
+html[data-theme="dark"] .bd-content img:not(.only-dark, .dark-light) {
+  background: none;
+}
+
+/* the landing page */
+.bd-main .bd-content .bd-article-container:has(.hc-lead) {
+  max-width: 76rem;
+}
+
+.hc-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-bottom: 1.5rem;
+}
+
+.hc-buttons p {
+  margin: 0;
+}
+
+.bd-article-container:has(.hc-lead) div.highlight pre {
+  font-size: 0.8rem;
+}

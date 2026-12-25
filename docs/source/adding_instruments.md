@@ -12,7 +12,7 @@ driver.
 **Note:** If you're migrating from version 3.x, see the [Migration Guide](migration_guide.md)
 for details on the new connection API introduced in version 4.0.0.
 
-### 1. Start With a Template
+## 1. Start With a Template
 
 Start by duplicating an existing driver for the same type of
 instrument (e.g.  if you are adding a driver for a new oscilloscope,
@@ -22,7 +22,7 @@ off on the right foot with regard to common tasks such as writing
 import statements, configuring logger, and adding parameters and
 commands.
 
-### 2. Implement the `__init__()` Function
+## 2. Implement the `__init__()` Function
 
 The instrument base class (which all instrument drivers typically
 inherit from) takes care of most things in the init function, but
@@ -77,7 +77,7 @@ widget (although this would be nice).
 `read_command` or `set_command`. The base class validates this and will log
 an error if neither is provided.
 
-### 3. Implement Connection Methods (If Needed)
+## 3. Implement Connection Methods (If Needed)
 
 *Changed in version 4.0.0*
 
@@ -89,7 +89,7 @@ the connection methods.
 **Important:** Do NOT override `try_connect()`. It uses the template method pattern
 and manages connection state automatically. Override these methods instead:
 
-#### `establish_connection()`
+### `establish_connection()`
 
 Override this to create your device connection. This is called by the base class
 when the instrument is not yet online.
@@ -113,7 +113,7 @@ def establish_connection(self):
     return True  # or False if failed
 ```
 
-#### `cleanup_connection()` (Optional)
+### `cleanup_connection()` (Optional)
 
 Override this only if your device needs custom cleanup beyond calling `.close()`.
 
@@ -126,7 +126,7 @@ def cleanup_connection(self):
         self.device = None
 ```
 
-#### `on_connect()` (Optional)
+### `on_connect()` (Optional)
 
 Override this to send initialization commands after the connection is established
 and verified.
@@ -149,7 +149,7 @@ def on_connect(self):
 See the [Migration Guide](migration_guide.md) for detailed examples and the
 rationale behind this change.
 
-### 4. Interfacing with the Instrument through Hardware-Control
+## 4. Interfacing with the Instrument through Hardware-Control
 
 To trigger a driver command, use `instance.command(<HC name of the
 command>)`. You can read parameters with `instance[<HC name of

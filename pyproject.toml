@@ -98,9 +98,11 @@ changelog = "https://github.com/FSIBT/hardware-control/blob/main/CHANGELOG.md"
 
 [dependency-groups]
 docs = [
-    "Sphinx >= 4.0.0",
-    "recommonmark",
-    "sphinx_rtd_theme",
+    "Sphinx >= 8.0",
+    "myst-parser >= 4.0",
+    "pydata-sphinx-theme >= 0.16",
+    "sphinx-copybutton",
+    "sphinx-design",
 ]
 
 [tool.uv]

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" font-family="monospace" font-size="21" xml:space="preserve">
+<rect width="800" height="500" fill="#1e2630"/>
+<g fill="#dfe6ec">
+<text x="30" y="60"><tspan fill="#7fd18b">$</tspan> hc-query get thermometer.T_SAMPLE</text>
+<text x="30" y="110" fill="#8fb8de">Instrument   Parameter   Value</text>
+<text x="30" y="145">thermometer  T_SAMPLE    144.7</text>
+<text x="30" y="215"><tspan fill="#7fd18b">$</tspan> hc-query set heater.V_SET=14</text>
+<text x="30" y="265" fill="#8fb8de">Instrument  Parameter  Status   Result</text>
+<text x="30" y="300">heater      V_SET      success  done</text>
+<text x="30" y="370"><tspan fill="#7fd18b">$</tspan> hc-query set heater.V_SET=50</text>
+<text x="30" y="420" fill="#8fb8de">Instrument  Parameter  Error</text>
+<text x="30" y="455">heater      V_SET      50 is above the maximum of 20</text>
+</g></svg>

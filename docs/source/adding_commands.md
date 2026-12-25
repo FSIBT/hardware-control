@@ -4,7 +4,7 @@ Almost all instruments have commands that are not currently implemented in our i
 drivers. If you want to add a command to an instrument that is not yet implemented,
 this guide will show you how.
 
-### 1. Identify Instrument Syntax
+## 1. Identify Instrument Syntax
 
 In Hardware Control we distinguid between two different ways of
 communicating with an instrument: _commands_ and _parameters_. A
@@ -39,7 +39,7 @@ If your driver notices that something did not work, for example since the instru
 reports an error, call `self.report_problem("the reason")` or raise an exception. The
 app then gets "failed" as the result, see `hardware_control.base.result`.
 
-### 2. Linking to an Existing GUI Widget
+## 2. Linking to an Existing GUI Widget
 
 Once you have added your command or parameter to the instrument driver, you need to
 link it to a control or readout in the GUI widget. The `add_parameter` or `add_command`
@@ -55,7 +55,7 @@ corresponding GUI, you will need to add a widget to the frontend GUI that allows
 you to interface with your new command/parameter. For guidance on this, view the
 instructions on how to create a new user interface.
 
-### 3. Hooks
+## 3. Hooks
 
 You can add pre-hooks or post-hooks to operate on values passed from the GUI to
 the backend or from the backend to the GUI, respectively. This is often useful if
@@ -72,7 +72,7 @@ or the command will not be sent.
 If you only want to know about a new value and not change it, use `app.on_change` instead,
 see below.
 
-### 4. Reacting to an Instrument and its Values
+## 4. Reacting to an Instrument and its Values
 
 Call a function each time an instrument comes online, for example to set it up:
 
@@ -102,7 +102,7 @@ app.on_change("gauge", "PRESSURE", lambda p: start_button.setEnabled(p < 1e-5))
 - `on_change` also reads the parameter every second. Use `auto_update=False` if you don't
   want this.
 
-### 5. Names and Limits
+## 5. Names and Limits
 
 Give a parameter a name for people, for example since the driver only knows the channel.
 Plots, tables, files, and widgets without their own label use it:
@@ -120,7 +120,7 @@ app.set_limits("ps1", "CH1_V_SET", minimum=0, maximum=12)
 
 A value outside the limits is rejected with an error in the log.
 
-### 6. Commands in the Driver After Connecting
+## 6. Commands in the Driver After Connecting
 
 If you're writing a custom instrument driver and need to send commands immediately
 after connection, it's better to override the `on_connect()` method in your driver

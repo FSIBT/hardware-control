@@ -3,21 +3,40 @@ How To
 
 .. toctree::
    :maxdepth: 1
+   :caption: Build your program
 
-   using_hardware_control.md
-   adding_commands.md
-   adding_user_interfaces.md
-   adding_instruments.md
    virtual_instruments.md
-   saving_data.md
-   data_browser
    plots_and_alarms.md
    pictures_and_traces.md
    after_a_crash.md
+
+.. toctree::
+   :maxdepth: 1
+   :caption: Data
+
+   saving_data.md
+   data_browser
+
+.. toctree::
+   :maxdepth: 1
+   :caption: From somewhere else
+
    remote_instruments
    remote_access
    web_monitor
+
+.. toctree::
+   :maxdepth: 1
+   :caption: Extend it
+
+   adding_instruments.md
+   adding_commands.md
+   adding_user_interfaces.md
+
+.. toctree::
+   :maxdepth: 1
+   :caption: Update
+
    migration_guide_5_0.md
    migration_guide_4_2.md
    migration_guide.md
-

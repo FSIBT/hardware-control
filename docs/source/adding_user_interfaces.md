@@ -7,15 +7,15 @@ with using Qt, it is relatively easy to make a new interface. This guide is desi
 to help you through the process of creating a new interface.
 
 
-### 1. Start with a Template
+## 1. Start with a Template
 
 We would recommend starting by duplicating an existing interface so you can see
 exactly which functions you will need to define in your class. This can make the
 process of creating a new GUI much smoother.
 
-### 2. Define the GUI
+## 2. Define the GUI
 
-#### GUI Basics
+### GUI Basics
 
 The user interfaces do little more than define a GUI using a series of
 widgets.  Usually, this is done entirely within the `__init__()`
@@ -25,7 +25,7 @@ the repeated structures are created. We would recommend looking at the
 Oscilloscope widget as an example of a UI with these repeated
 structures.
 
-#### Hardware-Control Widgets
+### Hardware-Control Widgets
 
 Hardware-Control defines a set of modified widgets to simplify
 building instrument interfaces. Examples of such widgets include the
@@ -62,7 +62,7 @@ For a widget of your own, inherit from `HCMixin` and a Qt widget, and define
 `widget_update(value)` to show a value. Raise a `ValueError` if this is not possible.
 Send a value of the user with `self.send_value(value)`.
 
-### 3. Getting Help
+## 3. Getting Help
 
 Looking at other UIs defined in Hardware Control is by far the quickest way to
 learn about building new interfaces. However, please do not hesitate to visit the Qt
