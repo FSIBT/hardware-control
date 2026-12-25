@@ -2,8 +2,8 @@ Messages
 ========
 
 
-hardware_control.base.messages module
--------------------------------------
+messages
+--------
 
 .. automodule:: hardware_control.base.messages
    :members:
@@ -11,8 +11,8 @@ hardware_control.base.messages module
    :show-inheritance:
 
 
-hardware_control.base.result module
------------------------------------
+result
+------
 
 .. automodule:: hardware_control.base.result
    :members:

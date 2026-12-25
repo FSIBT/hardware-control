@@ -41,3 +41,34 @@ html[data-theme="dark"] .bd-content img:not(.only-dark, .dark-light) {
 .bd-article-container:has(.hc-lead) div.highlight pre {
   font-size: 0.8rem;
 }
+
+/* the table of all instruments */
+table.hc-search td {
+  vertical-align: middle;
+}
+
+table.hc-search img {
+  max-height: 70px;
+  max-width: 110px;
+  object-fit: contain;
+}
+
+table.hc-search td p {
+  margin: 0;
+}
+
+.hc-search-field {
+  max-width: 24rem;
+  margin-bottom: 1rem;
+}
+
+/* long names of classes and functions are not cut off */
+.bd-article h1,
+.bd-article h2,
+dt.sig {
+  overflow-wrap: anywhere;
+}
+
+dl.py table.table td p {
+  margin: 0;
+}

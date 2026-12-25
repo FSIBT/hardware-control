@@ -9,8 +9,8 @@ Vortran Stradus Laser
 
 Solid-state laser with digital modulation and power control.
 
-hardware_control.instruments.vortran.Stradus module
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Stradus
+~~~~~~~
 
 .. automodule:: hardware_control.instruments.vortran.Stradus
    :members:

@@ -1,6 +1,7 @@
 """
 .. image:: /images/controls/MicrowaveController.png
-  :height: 150
+   :width: 556
+   :class: hc-shot
 """
 
 import logging

@@ -3,7 +3,7 @@
 .. image:: /images/controls/camera.png
   :height: 300
 
-This needs OpenCV, install it with ``pip install hardware-control[camera]``.
+This needs OpenCV, install it with ``uv add "hardware-control[camera]"``.
 """
 
 import logging

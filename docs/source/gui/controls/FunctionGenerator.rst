@@ -1,8 +1,8 @@
 Function Generators
 ===================
 
-hardware_control.gui.controls.FunctionGenerator module
-------------------------------------------------------
+FunctionGenerator
+-----------------
 
 .. automodule:: hardware_control.gui.controls.FunctionGenerator
    :members:

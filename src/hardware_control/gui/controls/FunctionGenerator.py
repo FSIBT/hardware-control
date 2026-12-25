@@ -1,6 +1,7 @@
 """
 .. image:: /images/controls/FunctionGenerator.png
-  :height: 350
+   :width: 464
+   :class: hc-shot
 """
 
 import logging

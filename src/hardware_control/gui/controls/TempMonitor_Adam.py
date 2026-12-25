@@ -1,5 +1,7 @@
 """
-.. image:: /images/controls/TempMonitor.png
+.. image:: /images/controls/TempMonitor_Adam.png
+   :width: 460
+   :class: hc-shot
 """
 
 import logging

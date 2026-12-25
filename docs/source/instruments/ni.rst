@@ -1,8 +1,8 @@
-Ni
-==
+National Instruments
+====================
 
-hardware_control.instruments.ni.Ni_9000 module
-----------------------------------------------
+Ni_9000
+-------
 
 .. automodule:: hardware_control.instruments.ni.Ni_9000
    :members:

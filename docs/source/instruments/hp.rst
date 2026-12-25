@@ -9,8 +9,8 @@ HP 3478A Digital Multimeter
 
 A 5½ digit DMM with GPIB interface.
 
-hardware_control.instruments.HP.HP_3478A module
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+HP_3478A
+~~~~~~~~
 
 .. automodule:: hardware_control.instruments.HP.HP_3478A
    :members:
@@ -25,8 +25,8 @@ HP 34401A Digital Multimeter
 
 A 6½ digit precision DMM.
 
-hardware_control.instruments.HP.HP_34401A module
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+HP_34401A
+~~~~~~~~~
 
 .. automodule:: hardware_control.instruments.HP.HP_34401A
    :members:

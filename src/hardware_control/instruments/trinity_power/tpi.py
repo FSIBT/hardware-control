@@ -159,16 +159,13 @@ class TPI(Instrument):
         """Read a full package from the instrument.
 
         Reads a package and checks the checksum.
-        A package consists of:
+        A package consists of
+        0xAA, 0x55, L1, L2, body bytes, checksum with
 
-        0xAA, 0x55, L1, L2, body bytes, checksum
-
-        with:
-           L1 the high order bytes of a 16 bit integer
-           L2 the low order bytes of a 16 bit integer
-              that is L = 256*L1 + L2
-           body bytes are L bytes
-           checksum is 0xFF - sum(all bytes ignoreing the first two)
+        - L1: the high order bytes of a 16 bit integer
+        - L2: the low order bytes, so that L = 256*L1 + L2
+        - body bytes: L bytes
+        - checksum: 0xFF - sum(all bytes except the first two)
 
         Raises a ConnectionError for a damaged package. The start of the next
         one is then not known, so the connection needs to be opened again.
@@ -196,15 +193,13 @@ class TPI(Instrument):
     def write_package(self, command: bytes):
         """Low level write binary data to the instrument.
 
-        Builds a package and sends it. A package consists of:
-        0xAA, 0x55, L1, L2, body bytes, checksum
+        Builds a package and sends it. A package consists of
+        0xAA, 0x55, L1, L2, body bytes, checksum with
 
-        with:
-           L1 the high order bytes of a 16 bit integer
-           L2 the low order bytes of a 16 bit integer
-              that is L = 256*L1 + L2
-           body bytes are L bytes
-           checksum is 0xFF - sum(all bytes ignoreing the first two)
+        - L1: the high order bytes of a 16 bit integer
+        - L2: the low order bytes, so that L = 256*L1 + L2
+        - body bytes: L bytes
+        - checksum: 0xFF - sum(all bytes except the first two)
         """
 
         L = len(command)

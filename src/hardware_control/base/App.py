@@ -1,3 +1,5 @@
+"""The App: keeps the latest values of all instruments and passes on new ones."""
+
 from collections import defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
@@ -182,11 +184,60 @@ def ensure_parameter_and_instrument_exists(f):
 
 
 class App(QApplication):
-    """The main app class.
+    """The center of a program: it knows all instruments and their latest values.
 
-    This class should be used to create the main Qt app in your
-    program. It keeps track of all connected instruments, settings,
-    and current data.
+    Each instrument runs in a thread of its own and sends its values to the App. The App
+    keeps the latest ones, checks the alarms, and tells the widgets. Widgets and your own
+    functions only talk to the App and never wait for an instrument.
+
+    Usually :class:`~hardware_control.base.HCMainWindow.HCMainWindow` creates the App, and
+    you use it as ``self.app``::
+
+        app.add_instrument(hc.instruments.Keysight_36300("supply", "192.168.0.3:5025"))
+        app.set_name("supply", "CH1_V_SET", "Heater voltage")
+        app.set_limits("supply", "CH1_V_SET", maximum=12)
+
+        # each time the instrument comes online
+        app.on_online(
+            "supply", lambda: app.set_instrument_parameter("supply", "CH1_V_SET", 5)
+        )
+        # each time a value changes
+        app.on_change("supply", "CH1_V_OUT", lambda volts: print(f"now {volts} V"))
+
+    .. rubric:: The most important functions
+
+    .. list-table::
+       :widths: 30 70
+
+       * - Instruments
+         - :meth:`add_instrument`, :meth:`add_remote_instrument`,
+           :meth:`add_virtual_instrument`, :meth:`list_instruments`, :meth:`is_online`
+       * - Values and commands
+         - :meth:`get_instrument_parameter`, :meth:`set_instrument_parameter`,
+           :meth:`call_instrument_command`, :meth:`update_virtual_instrument_parameter`
+       * - Names, units, limits
+         - :meth:`set_name`, :meth:`get_unit`, :meth:`set_limits`
+       * - Your own functions
+         - :meth:`on_online`, :meth:`on_offline`, :meth:`on_change`, :meth:`on_data`,
+           :meth:`add_hook`
+       * - Data and settings
+         - :meth:`add_dataset`, :meth:`save_settings`, :meth:`add_load_settings_hook`
+       * - Regular updates
+         - :meth:`add_auto_update_instrument_parameter`, :meth:`add_continuous_command`
+
+    Alarms are in ``app.alarm_manager``, see
+    :class:`~hardware_control.base.alarm_manager.AlarmManager`.
+
+    Parameters
+    ----------
+    ipaddress
+        The address for programs that ask this one for values, by default only from this
+        computer
+    dummy
+        Simulate all instruments, so that the program runs without any hardware
+    app_name
+        The name of the program for ``hc-query`` and ``hc-mcp``, and for the folder
+        in which its data is saved
     """
 
     # remote requests that change something, needing the full access mode

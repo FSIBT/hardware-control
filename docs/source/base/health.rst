@@ -1,8 +1,8 @@
 Health
 ======
 
-hardware_control.base.health module
------------------------------------
+health
+------
 
 .. automodule:: hardware_control.base.health
    :members:

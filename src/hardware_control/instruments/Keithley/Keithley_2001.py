@@ -1,10 +1,4 @@
-"""
-Control class to handle 2001 Keithly .
-
-.. image:: /images/Lake_Shore_224.png
-  :height: 200
-
-"""
+"""Driver for the Keithley 2001 multimeter."""
 
 from functools import partial
 import logging
@@ -16,10 +10,7 @@ logger = logging.getLogger(__name__)
 
 
 class Keithley_2001(Instrument):
-    """
-    A driver for the Keithley_2001
-    Instrument home page:
-    """
+    """A driver for the Keithley 2001 multimeter."""
 
     def __init__(
         self,

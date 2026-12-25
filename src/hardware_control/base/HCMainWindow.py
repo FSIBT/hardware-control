@@ -1,3 +1,5 @@
+"""The main window of a program, with menus for data, settings, and remote access."""
+
 import sys
 import logging
 import signal
@@ -19,17 +21,66 @@ logger = logging.getLogger(__name__)
 
 
 class HCMainWindow(QMainWindow):
-    """Create a QMainWindow with some additional menus unique to hardware control (HC).
+    """The main window of a program. It also creates the :class:`~.App.App`.
 
-    Typically, a new program will inherit from this class.
+    A program is usually a class based on this one, which adds instruments and
+    widgets::
+
+        import hardware_control as hc
+        from hardware_control.gui.widgets import AlarmButton
+
+
+        class MyExperiment(hc.HCMainWindow):
+            def __init__(self):
+                super().__init__(dummy=True)
+                self.setWindowTitle("My experiment")
+                self.app.add_instrument(
+                    hc.instruments.Keysight_36300("supply", "192.168.0.3:5025")
+                )
+                self.setCentralWidget(
+                    hc.gui.KeysightPowerSupply(
+                        self.app, "supply", [1, 2], ["red", "blue"]
+                    )
+                )
+                self.add_to_status_bar(AlarmButton(self.app))
+                self.show()
+
+
+        window = MyExperiment()
+        window.app.exec()
+
+    .. image:: /images/widgets/main_window.png
+       :width: 700
+       :alt: This program, with its menus and the status bar
+
+    It is a normal `QMainWindow <https://doc.qt.io/qt-6/qmainwindow.html>`_ with these
+    additions:
+
+    .. list-table::
+       :widths: 30 70
+
+       * - Menu *File*
+         - Save the settings of all instruments (Ctrl+Shift+S), save the data
+           (Ctrl+S), and close the program (Ctrl+W)
+       * - Menu *Settings*
+         - Restore settings after a crash, see :doc:`/after_a_crash`
+       * - Menu *Remote Access*
+         - What ``hc-query`` and AI assistants are allowed to do, see
+           :doc:`/remote_access`
+       * - Status bar
+         - Shows the remote access, and small widgets of your own, see
+           :meth:`add_to_status_bar`
+       * - Ctrl+C in the terminal
+         - Closes the program
+
+    To add a menu of your own, use ``self.bar.addMenu("Name")``.
 
     Parameters
     ----------
-    app :
-       The main app that will store all instruments, parameters, commands, etc. This parameter is optional.
-    dummy :
-       If True, then the app runs in dummy mode. Only used if app is None.
-
+    app
+       An existing App. By default, the window creates one
+    dummy
+       Simulate all instruments, only used without ``app``
     """
 
     def __init__(self, app: App | None = None, dummy: bool = False):
@@ -52,7 +103,7 @@ class HCMainWindow(QMainWindow):
         signal.signal(signal.SIGINT, self.ctrl_c)
 
     def ctrl_c(self, signum: int, frame: Any) -> None:
-        "Close the app via Ctrl-C."
+        """Close the app via Ctrl-C."""
         self.close()
         sys.exit(0)
 

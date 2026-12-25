@@ -2,8 +2,8 @@ Data Widget
 ===========
 
 
-hardware_control.gui.widgets.data_widget module
------------------------------------------------
+data_widget
+-----------
 
 .. automodule:: hardware_control.gui.widgets.data_widget
    :members:

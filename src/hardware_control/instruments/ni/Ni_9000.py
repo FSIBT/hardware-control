@@ -22,23 +22,26 @@ logger = logging.getLogger(__name__)
 
 
 class Ni_9000(Instrument):
-    """
-        Native Instruments (NI) 9000 series DAQ Module instrument class.
+    """National Instruments (NI) 9000 series DAQ Module instrument class.
 
-        NI objects require a name for the instrument, a connection address for
-        the physical instrument, and a list of modules in the instrument. Each
-        module contains a given number of analog and/or digital channels. These
-        channels can be specified in the analog_channels and digital_channels
-        dictionaries, which have module numbers as keys and a list of channel
-        numbers (either analog or digital) as values. As an example, one can
-        initialize an NI_9000 object like so:
+    NI objects require a name for the instrument, a connection address for
+    the physical instrument, and a list of modules in the instrument. Each
+    module contains a given number of analog and/or digital channels. These
+    channels are given in the dictionaries analog_channels and digital_channels,
+    which have module numbers as keys and a list of channels as values. A
+    channel is a text with "i" for an input or "o" for an output, and its number::
 
-        Ni_9000("Power_Supplies", connection_addr = "cDAQ1", modules = [1, 6],
-        analog_channels = {1: [0, 1]}, digital_channels = {6: [6, 7]})
+        Ni_9000(
+            "Power_Supplies",
+            connection_addr="cDAQ1",
+            modules=[1, 6],
+            analog_channels={1: ["o0", "o1"]},
+            digital_channels={6: ["i6", "i7"]},
+        )
 
-        Channel names consist of a module number, a signal type ('a' for analog
-        and 'd' for digital), and a channel number. For example, channel number 1 on
-        module number 2 with an analog signal would be 'Mod2/a-1'.
+    The names of the channels have the number of the module, "a" for analog or
+    "d" for digital, and the channel. For example, the first output of the
+    analog module 1 is "Mod1/ao0", and its value the parameter "CHMod1/ao0_ANALOG".
 
     PARAMETERS
         * CH<X>_V_MAX (*float*)

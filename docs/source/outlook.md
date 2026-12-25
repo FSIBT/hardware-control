@@ -1,14 +1,18 @@
-Future Development
-==================
+# Future Development
 
-Plans for the future include (but are not limited to):
-- Adding more instrument drivers
-- Expanding the instrument drivers we have to implement more parameters/commands
-- Modifying the auto-update functionality of the main app to be more flexible, e.g. custom timeout for each instrument
-- Create a custom widget that shows all logging messages and lets you filter them on the fly (by loglevel and instrument driver, etc.)
-- Code improvement:
-   - adding more type hints
-   - adding more tests (e.g. figuring out how to test Qt apps)
-   - improving the code base (running linters such as pylint, ruff)
-   - replace some logging instances with raising an exception where appropiate (currently we only use logger.error)
-   - in the instrument drivers switch from commands (no argument) and parameters (one argument) to something that can handle multiple arguments
+Version 5.0 did most of what used to be on this list: values with types and units, commands
+with several arguments, pictures and long traces, and tests for the windows and for all
+drivers. See the [changelog](CHANGELOG.md) for the details.
+
+Ideas for later, in no particular order:
+
+- **More instruments**, and more functions for the ones we have, for example the choice of
+  the gas for the Alicat flow controllers and the mass scans of the residual gas analyzer
+- **Different update rates**: read some instruments more often than others. Now the App
+  has one interval for all of them
+- **A widget with the log messages** that can be filtered by level and by instrument,
+  without opening the log file
+
+Is something missing that you need? Please open an
+[issue on GitHub](https://github.com/FSIBT/hardware-control/issues), or see
+[How to contribute](how_to_contribute.rst). New drivers are especially welcome.

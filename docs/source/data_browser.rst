@@ -38,8 +38,8 @@ The tab "Python" has the same names as the
 To see the data that a program keeps by itself, also without autosave, open its history. On
 Linux this is ``~/.local/share/hardware-control/history/<program name>``.
 
-hardware_control.gui.data_browser module
-----------------------------------------
+data_browser
+------------
 
 .. automodule:: hardware_control.gui.data_browser
    :members: DataBrowser, DataTab

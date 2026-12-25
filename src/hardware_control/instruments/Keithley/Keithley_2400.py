@@ -1,15 +1,4 @@
-"""
-Control class to handle HP34401A Multimeter readouts.
-
-.. image:: /images/Lake_Shore_224.png
-  :height: 200
-
-Has been tested with HP34401A.
-connection works over proprietary driver, with "tasks"
-https://engineering.purdue.edu/~aae520/hp34401manual.pdf for the manual
-
-
-"""
+"""Driver for the Keithley 2400 source meter."""
 
 from functools import partial
 import logging
@@ -21,11 +10,7 @@ logger = logging.getLogger(__name__)
 
 
 class Keithley_2400(Instrument):
-    """
-    A driver for the Keithley_2400
-    Instrument home page:
-    https://www.keysight.com/us/en/product/34401A/digital-multimeter-6-digit.html
-    """
+    """A driver for the Keithley 2400 source meter."""
 
     def __init__(
         self,

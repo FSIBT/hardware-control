@@ -11,7 +11,7 @@ App, in datasets, or in the history.
 of any instrument with a stream:
 
 ```python
-app.add_instrument(hc.instruments.Camera("camera", 0))  # pip install hardware-control[camera]
+app.add_instrument(hc.instruments.Camera("camera", 0))  # needs "hardware-control[camera]"
 view = hc.gui.ImageWidget(app, "camera")
 ```
 

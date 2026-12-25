@@ -2,8 +2,8 @@ ZMQAdapter class
 ================
 
 
-hardware_control.base.ZMQAdapter module
----------------------------------------
+ZMQAdapter
+----------
 
 .. automodule:: hardware_control.base.ZMQAdapter
    :members:

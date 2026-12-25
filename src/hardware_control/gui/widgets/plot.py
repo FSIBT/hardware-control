@@ -1,5 +1,7 @@
 """
 .. image:: /images/widgets/plot.png
+   :width: 800
+   :class: hc-shot
 """
 
 from collections.abc import Hashable

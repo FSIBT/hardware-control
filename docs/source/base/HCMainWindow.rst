@@ -1,8 +1,8 @@
 Main Window class
 =================
 
-hardware_control.base.HCMainWindow module
------------------------------------------
+HCMainWindow
+------------
 
 .. automodule:: hardware_control.base.HCMainWindow
    :members:

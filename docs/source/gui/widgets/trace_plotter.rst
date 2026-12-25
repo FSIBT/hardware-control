@@ -1,8 +1,8 @@
 Trace Plotter Widget
 ====================
 
-hardware_control.gui.widgets.trace_plotter module
---------------------------------------------------
+trace_plotter
+-------------
 
 .. automodule:: hardware_control.gui.widgets.trace_plotter
    :members:

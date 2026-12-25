@@ -9,8 +9,8 @@ GP356 Vacuum Gauge
 
 Multi-sensor vacuum gauge controller supporting various gauge types.
 
-hardware_control.instruments.mks.GP356 module
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GP356
+~~~~~
 
 .. automodule:: hardware_control.instruments.mks.GP356
    :members:
@@ -25,8 +25,8 @@ VQM835 Vacuum Quality Monitor
 
 Residual gas analyzer for vacuum system monitoring and leak detection.
 
-hardware_control.instruments.mks.VQM835 module
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+VQM835
+~~~~~~
 
 .. automodule:: hardware_control.instruments.mks.VQM835
    :members:

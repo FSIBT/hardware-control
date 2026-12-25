@@ -1,3 +1,5 @@
+"""The base class of all instrument drivers."""
+
 from collections.abc import Callable, Iterable
 from dataclasses import replace
 from functools import wraps

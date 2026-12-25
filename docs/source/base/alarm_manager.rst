@@ -2,8 +2,8 @@ Alarm Manager class
 ===================
 
 
-hardware_control.base.alarm_manager module
-------------------------------------------
+alarm_manager
+-------------
 
 .. automodule:: hardware_control.base.alarm_manager
    :members:

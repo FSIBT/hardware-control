@@ -1,8 +1,8 @@
 Temperature Monitors
 ====================
 
-hardware_control.gui.controls.TempMonitor module
-------------------------------------------------
+TempMonitor
+-----------
 
 .. automodule:: hardware_control.gui.controls.TempMonitor
    :members:

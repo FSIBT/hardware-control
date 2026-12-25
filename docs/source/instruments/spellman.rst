@@ -9,8 +9,8 @@ Spellman SL120P300 High Voltage Power Supply
 
 High voltage power supply capable of up to 120kV and 300W output.
 
-hardware_control.instruments.spellman.Spellman_SL module
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Spellman_SL
+~~~~~~~~~~~
 
 .. automodule:: hardware_control.instruments.spellman.Spellman_SL
    :members:

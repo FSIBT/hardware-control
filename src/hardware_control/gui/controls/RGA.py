@@ -1,5 +1,7 @@
 """
 .. image:: /images/controls/RGA.png
+   :width: 396
+   :class: hc-shot
 
 """
 

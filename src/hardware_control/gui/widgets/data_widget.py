@@ -1,7 +1,7 @@
 """
 .. image:: /images/widgets/data_widget.png
-  :height: 490
-  :width: 700
+   :width: 800
+   :class: hc-shot
 """
 
 import datetime

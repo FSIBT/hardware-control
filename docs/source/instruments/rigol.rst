@@ -1,16 +1,16 @@
 Rigol
 =====
 
-hardware_control.instruments.rigol.Rigol_DP832 module
------------------------------------------------------
+Rigol_DP832
+-----------
 
 .. automodule:: hardware_control.instruments.rigol.Rigol_DP832
    :members:
    :undoc-members:
    :show-inheritance:
 
-hardware_control.instruments.rigol.Rigol_DS1000Z module
--------------------------------------------------------
+Rigol_DS1000Z
+-------------
 
 .. automodule:: hardware_control.instruments.rigol.Rigol_DS1000Z
    :members:

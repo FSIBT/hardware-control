@@ -48,15 +48,15 @@ of four colors, a short text, and a tooltip that a click also shows.
 
 Try it with ``python examples/status_bar.py``.
 
-hardware_control.gui.widgets.status_bar module
-----------------------------------------------
+status_bar
+----------
 
 .. automodule:: hardware_control.gui.widgets.status_bar
    :members:
    :show-inheritance:
 
-hardware_control.base.status_button module
-------------------------------------------
+status_button
+-------------
 
 .. automodule:: hardware_control.base.status_button
    :members:

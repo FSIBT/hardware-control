@@ -1,5 +1,7 @@
 """
 .. image:: /images/controls/Oscilloscope.png
+   :width: 800
+   :class: hc-shot
 """
 
 import logging

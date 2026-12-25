@@ -1,3 +1,10 @@
+"""A plot for traces, e.g. of an oscilloscope.
+
+.. image:: /images/widgets/trace_plotter.png
+   :width: 800
+   :class: hc-shot
+"""
+
 import pyqtgraph as pg
 import numpy as np
 
@@ -21,6 +28,12 @@ logger = logging.getLogger(__name__)
 class TracePlotter(QGroupBox):
     """Widget that displays a constantly refreshing plot of traces.
 
+    The plot shows a trace whenever it is read. The Oscilloscope control reads
+    the traces regularly; without this control, the App has to be told to do so::
+
+        plot = TracePlotter(app, "scope", "Traces", [1], ["Pickup"], ["V"])
+        app.add_auto_update_instrument_parameter("scope", "CH1_WAVEFORM")
+
     Parameters
     ----------
     app : hc.base.App
@@ -34,7 +47,7 @@ class TracePlotter(QGroupBox):
     channel_names : List[str]
         Names of channels to displayed on the y-axis
     units : List[str]
-        Units for eahc channel
+        Units for each channel
     bkg_color : Optional[str]
         Color of plot background
     loading_hooks : Optional[List]

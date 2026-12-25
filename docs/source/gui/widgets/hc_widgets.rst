@@ -1,8 +1,8 @@
 Widget Utility Functions
 ========================
 
-hardware_control.gui.widgets.hc_widgets module
-----------------------------------------------
+hc_widgets
+----------
 
 .. automodule:: hardware_control.gui.widgets.hc_widgets
    :members:

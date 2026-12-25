@@ -2,8 +2,8 @@ ZMQ helper functions
 ====================
 
 
-hardware_control.base.zmq_helper module
----------------------------------------
+zmq_helper
+----------
 
 .. automodule:: hardware_control.base.zmq_helper
    :members:

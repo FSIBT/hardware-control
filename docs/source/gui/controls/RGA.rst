@@ -1,8 +1,8 @@
 Residual Gas Analyzers
 ======================
 
-hardware_control.gui.controls.RGA module
-----------------------------------------
+RGA
+---
 
 .. automodule:: hardware_control.gui.controls.RGA
    :members:

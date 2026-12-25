@@ -1,5 +1,7 @@
 """
 .. image:: /images/widgets/function_runner.png
+   :width: 420
+   :class: hc-shot
 """
 
 import logging

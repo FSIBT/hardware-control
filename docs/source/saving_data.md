@@ -39,8 +39,8 @@ All formats keep the exact values and types.
 |---|---|---|
 | `SQLITE` | the default, fast, also for large files | |
 | `CSV` | all other programs | |
-| `HDF5` | other programs, arrays | `pip install "hardware-control[hdf5]"` |
-| `PARQUET` | large files that you analyse later | `pip install "hardware-control[parquet]"` |
+| `HDF5` | other programs, arrays | `uv add "hardware-control[hdf5]"` |
+| `PARQUET` | large files that you analyse later | `uv add "hardware-control[parquet]"` |
 | `JSON`, `PICKLE`, `NPY` | small files | |
 
 - `PARQUET`, `JSON`, `PICKLE`, and `NPY` files are written completely each time, which takes

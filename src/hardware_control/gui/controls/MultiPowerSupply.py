@@ -1,5 +1,7 @@
 """
 .. image:: /images/controls/MultiPowerSupply.png
+   :width: 800
+   :class: hc-shot
 """
 
 import logging

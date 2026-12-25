@@ -29,7 +29,7 @@ On the machine that runs the server:
 
 .. code-block:: bash
 
-   uv pip install hardware-control[server]
+   uv pip install "hardware-control[server]"
 
 The ``server`` extra adds Flask, ``webauthn``, gunicorn and ``plotly`` (only
 for its bundled JavaScript). A plain ``pip install hardware-control`` does not

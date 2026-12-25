@@ -1,3 +1,5 @@
+"""Runs an instrument in a thread of its own and connects it to the App."""
+
 import logging
 import threading
 from typing import Any

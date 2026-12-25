@@ -1,24 +1,24 @@
 Stanford Research Instruments
 =============================
 
-hardware_control.instruments.srs.SRS_DG535 module
--------------------------------------------------
+SRS_DG535
+---------
 
 .. automodule:: hardware_control.instruments.srs.SRS_DG535
    :members:
    :undoc-members:
    :show-inheritance:
 
-hardware_control.instruments.srs.SRS_CIS200 module
---------------------------------------------------
+SRS_CIS200
+----------
 
 .. automodule:: hardware_control.instruments.srs.SRS_CIS200
    :members:
    :undoc-members:
    :show-inheritance:
 
-hardware_control.instruments.srs.SRS_DG645 module
--------------------------------------------------
+SRS_DG645
+---------
 
 .. automodule:: hardware_control.instruments.srs.SRS_DG645
    :members:

@@ -1,3 +1,10 @@
+"""A table of the alarms.
+
+.. image:: /images/widgets/alarm_panel.png
+   :width: 800
+   :class: hc-shot
+"""
+
 from PyQt6.QtCore import Qt, QSize
 from PyQt6.QtGui import QPainter, QColor
 from PyQt6.QtWidgets import (
@@ -13,9 +20,12 @@ from ...base.alarm import Alarm
 
 
 class AlarmPanel(QWidget):
-    """Shows every configured alarm, its current state and a 'Clear' button.
+    """A table of all alarms with their state, and a button to clear each one.
 
-    The clear button will deactivate the alarm and can stop, e.g.,  playing sounds.
+    Clearing an alarm also stops its sound. It goes off again if its condition is still
+    met. The widget finds the alarms by itself, also those that are added later::
+
+        self.tabs.addTab(AlarmPanel(self.app), "Alarms")
     """
 
     def __init__(self, app):

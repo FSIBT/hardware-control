@@ -1,11 +1,10 @@
 """
-Instrument driver class to handle Granville Phillips 356 Series Ion gauge for pressure readout.
+Instrument driver class to handle the Granville Phillips 835 vacuum quality monitor.
 
-.. image:: /images/NI9000.jpeg
+.. image:: /images/GP_VQM835.jpg
   :height: 200
 
-Has been tested with VQM835s
-connection works over proprietary driver, with "tasks"
+Has been tested with a VQM835.
 """
 
 import logging
@@ -17,7 +16,7 @@ logger = logging.getLogger(__name__)
 
 
 class VQM835(Instrument):
-    """Grandville Phillips Ion Gauge instrument class.
+    """Granville Phillips 835 vacuum quality monitor.
 
     Instrument home page: https://www.mksinst.com/f/835-vacuum-quality-monitor
     The instrument uses USB-A and is controlled using the pyvisa library.

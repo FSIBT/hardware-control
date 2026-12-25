@@ -1,6 +1,7 @@
 """
 .. image:: /images/widgets/scan_widget.png
-  :height: 400
+   :width: 800
+   :class: hc-shot
 """
 
 from collections.abc import Callable

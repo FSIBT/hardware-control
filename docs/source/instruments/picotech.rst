@@ -1,8 +1,8 @@
 Picotech
 ========
 
-hardware_control.instruments.picotech.Picoscope module
-------------------------------------------------------
+Picoscope
+---------
 
 .. automodule:: hardware_control.instruments.picotech.Picoscope
    :members:

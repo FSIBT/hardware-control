@@ -10,13 +10,19 @@ The goal is to provide reusable code for hardware control using python and Qt.
 
 Documentation can be found at [Read the Docs](https://readthedocs.org/projects/hardware-control/).
 
-A web monitor (`pip install hardware-control[server]`, then `hc-web`) shows the
+A web monitor (`uv add "hardware-control[server]"`, then `hc-web`) shows the
 state, plots and alarms of your experiments in a browser, from anywhere. See
 the "Web monitor" page of the documentation.
 
 ## How do I get set up?
 
-The easiest way is to pip install the software:
+The easiest way is to use [uv](https://docs.astral.sh/uv/) in the folder of your project:
+
+    uv init
+    uv add hardware-control
+    uv run my_program.py
+
+Or use pip:
 
     pip install hardware-control
 
@@ -43,7 +49,8 @@ predefined value or the result of a function.
 
 To run the tests use:
 
-    python -m pytest
+    uv sync --extra test
+    uv run pytest
 
 
 ## Contribution guidelines
@@ -54,9 +61,8 @@ We use ruff to format the code, so please format your code
 accordingly. The easiest way to achieve this is to install pre-commit
 and use the config file we provide:
 
-    pip install pre-commit
     # cd into repo
-    pre-commit install
+    uvx pre-commit install
 
 ## How to cite this package
 

@@ -1,5 +1,7 @@
 """
 .. image:: /images/controls/KeysightPowerSupply.png
+   :width: 678
+   :class: hc-shot
 """
 
 import logging

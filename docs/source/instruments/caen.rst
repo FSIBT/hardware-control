@@ -1,8 +1,8 @@
 Caen
 ====
 
-hardware_control.instruments.caen.Caen_RSeries module
------------------------------------------------------
+Caen_RSeries
+------------
 
 .. automodule:: hardware_control.instruments.caen.Caen_RSeries
    :members:

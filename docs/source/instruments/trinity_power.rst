@@ -1,10 +1,10 @@
 Trinity Power
 =============
 
-hardware_control.instruments.trinity_power.tpi module
------------------------------------------------------
+tpi
+---
 
-.. automodule:: hardware_control.instruments.trinity_power.TPI
+.. automodule:: hardware_control.instruments.trinity_power.tpi
    :members:
    :undoc-members:
    :show-inheritance:

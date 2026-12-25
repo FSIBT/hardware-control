@@ -4,24 +4,24 @@ HC Web
 Driver that reads channels of other experiments from an ``hc_web`` server.
 See :doc:`../web_monitor` for the server and for how to publish data.
 
-hardware_control.instruments.hc_web.HCWebServer module
-------------------------------------------------------
+HCWebServer
+-----------
 
 .. automodule:: hardware_control.instruments.hc_web.HCWebServer
    :members:
    :undoc-members:
    :show-inheritance:
 
-hardware_control.web.history module
------------------------------------
+history
+-------
 
 .. automodule:: hardware_control.web.history
    :members:
    :undoc-members:
    :show-inheritance:
 
-hardware_control.web.publisher module
--------------------------------------
+publisher
+---------
 
 .. automodule:: hardware_control.web.publisher
    :members:

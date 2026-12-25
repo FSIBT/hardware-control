@@ -1,8 +1,8 @@
 IO Modules
 ==========
 
-hardware_control.gui.controls.IOModule module
----------------------------------------------
+IOModule
+--------
 
 .. automodule:: hardware_control.gui.controls.IOModule
    :members:

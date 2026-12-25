@@ -1,8 +1,8 @@
 Streams
 =======
 
-hardware_control.base.stream module
------------------------------------
+stream
+------
 
 .. automodule:: hardware_control.base.stream
    :members:
@@ -10,8 +10,8 @@ hardware_control.base.stream module
    :show-inheritance:
 
 
-hardware_control.base.stream_receivers module
----------------------------------------------
+stream_receivers
+----------------
 
 .. automodule:: hardware_control.base.stream_receivers
    :members:
@@ -19,8 +19,8 @@ hardware_control.base.stream_receivers module
    :show-inheritance:
 
 
-hardware_control.base.images module
------------------------------------
+images
+------
 
 .. automodule:: hardware_control.base.images
    :members:

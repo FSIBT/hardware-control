@@ -1,11 +1,10 @@
 """
 Instrument driver class to handle Granville Phillips 356 Series Ion gauge for pressure readout.
 
-.. image:: /images/NI9000.jpeg
+.. image:: /images/GP356.jpg
   :height: 200
 
-Has been tested with GP356 Ion gauge
-connection works over proprietary driver, with "tasks"
+Has been tested with a GP356 ion gauge.
 """
 
 import logging
@@ -16,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 
 class GP_356(Instrument):
-    """Grandville Phillips Ion Gauge instrument class."""
+    """Granville Phillips Ion Gauge instrument class."""
 
     def __init__(
         self,

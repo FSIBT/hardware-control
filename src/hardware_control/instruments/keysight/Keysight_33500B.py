@@ -34,16 +34,14 @@ class Keysight_33500B(Instrument):
             * Horizontal resolution in time per division.
         * TIME_OFFSET (*float*)
             * Time offset from trigger.
-        * NUM_POINTS (*int*)
-            * Number of points on the time axis.
         * LABELS_ENABLED (*bool*)
             * Enables or disables channel labels on the instrument.
-        * TRIGGER_LEVEL (*float*)
-            * Trigger level.
-        * TRIGGER_COUPLING (*AC*, *DC*, *LFReject*)
-            * Trigger coupling type.
-        * TRIGGER_EDGE (*BOTH*, *NEG*, *POS*, *ALT*)
-            * Edge of waveform that the oscilloscope triggers on.
+        * CH<X>_TRIGGER_LEVEL (*float*)
+            * Trigger level for channel 'X'.
+        * CH<X>_TRIGGER_COUPLING (*AC*, *DC*, *LFReject*)
+            * Trigger coupling type for channel 'X'.
+        * CH<X>_TRIGGER_EDGE (*NEG*, *POS*)
+            * Edge that channel 'X' triggers on.
         * CH<X>_ENABLE (*bool*)
             * Enables or disables channel 'X'.
         * CH<X>_VOLTS_DIV (*float*)

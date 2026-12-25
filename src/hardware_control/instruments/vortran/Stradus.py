@@ -1,5 +1,8 @@
 """
 Control class to handle vortran Stradus lasers.
+
+.. image:: /images/Vortran_laser.jpg
+  :height: 200
 """
 
 import logging

@@ -1,8 +1,8 @@
 Connection Status
 =================
 
-hardware_control.gui.widgets.connection_status module
------------------------------------------------------
+connection_status
+-----------------
 
 .. automodule:: hardware_control.gui.widgets.connection_status
    :members:

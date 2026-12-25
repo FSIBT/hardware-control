@@ -1,8 +1,8 @@
 Delay Generators
 ================
 
-hardware_control.gui.controls.DelayGenerator module
----------------------------------------------------
+DelayGenerator
+--------------
 
 .. automodule:: hardware_control.gui.controls.DelayGenerator
    :members:

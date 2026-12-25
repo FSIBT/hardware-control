@@ -1,8 +1,8 @@
 Temperature Monitor (Adam)
 ==========================
 
-hardware_control.gui.controls.TempMonitor_Adam module
-------------------------------------------------------
+TempMonitor_Adam
+----------------
 
 .. automodule:: hardware_control.gui.controls.TempMonitor_Adam
    :members:

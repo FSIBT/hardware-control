@@ -1,6 +1,7 @@
 """
 .. image:: /images/controls/FlowController.png
-  :height: 150
+   :width: 556
+   :class: hc-shot
 """
 
 import logging

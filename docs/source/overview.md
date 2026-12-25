@@ -4,10 +4,9 @@ Hardware-control is a Python package for controlling laboratory
 equipment, a task we do every day in our lab. Specifically, these
 include power supplies, scopes, and many other instruments that work
 using (slow) communication of read and write statements to an
-instrument.  Hardware that currently will not work well with this code
-base are, for example, live streaming cameras or any other instrument
-that relies on a fast readout and communication between the program
-and the instrument. Also, since our use cases are the experiments we
+instrument. Pictures of cameras and long traces of oscilloscopes can also
+arrive much faster, see [](pictures_and_traces.md). What does not fit are
+control loops that have to react within milliseconds. Also, since our use cases are the experiments we
 run, we normally only deal with a moderate amount of instruments
 (which can be connected to different computers). If you want to scale
 this to hundreds of instruments your mileage may vary ;)
@@ -51,8 +50,8 @@ Hardware-control consists of three fundamental parts:
    When a user adds an instrument driver to the app, the code will
    automatically create a background thread and set up communication
    channels between the main Qt-app and the driver using ZMQ. The
-   communication follows a simple ASCII protocol to set and read
-   values that gets triggered by the user interacting with the UI or
+   communication uses small binary messages to set and read
+   values, which keep their type, that gets triggered by the user interacting with the UI or
    by an automated timer. The drivers then translate those requests
    into the actual commands that need to be sent to the instrument.
 

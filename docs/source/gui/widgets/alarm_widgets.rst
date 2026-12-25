@@ -1,8 +1,8 @@
 Alarm Widgets
 =============
 
-hardware_control.gui.widgets.alarm_widgets module
--------------------------------------------------
+alarm_widgets
+-------------
 
 .. automodule:: hardware_control.gui.widgets.alarm_widgets
    :members:

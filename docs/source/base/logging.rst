@@ -2,8 +2,8 @@ Logging functions
 =================
 
 
-hardware_control.base.logging module
-------------------------------------
+logging
+-------
 
 .. automodule:: hardware_control.base.logging
    :members:

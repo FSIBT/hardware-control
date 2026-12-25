@@ -2,8 +2,8 @@ Parameter/Command Hooks
 =======================
 
 
-hardware_control.base.hooks module
-----------------------------------
+hooks
+-----
 
 .. automodule:: hardware_control.base.hooks
    :members:

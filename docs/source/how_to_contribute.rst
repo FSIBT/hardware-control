@@ -6,19 +6,15 @@ The source code can be found at::
   https://github.com/FSIBT/hardware-control/
 
 We use `pre-commit <https://pre-commit.com/>`_ to run checks and
-format the code, so please install *pre-commit* using::
+format the code, so please run::
 
-  pip install pre-commit
-
-and then run::
-
-  pre-commit install
+  uvx pre-commit install
 
 from within the git repository of hardware control before creating
 any commits that you want to share.
 
 Using pre-commit ensures that the code will be formatted according to
-the styl we expect, i.e., it will run ruff over the new code and some
+the style we expect, i.e., it will run ruff over the new code and some
 other programs to ensure the code matches the coding style in the
 repository.
 
@@ -41,7 +37,8 @@ existing GUIs.
 Also, please add tests if feasible and make sure that the old tests
 still run. Tests can be run using::
 
-   python -m pytest
+   uv sync --extra test
+   uv run pytest
 
 Making a release
 ----------------

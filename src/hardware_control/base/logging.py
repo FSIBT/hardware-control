@@ -1,3 +1,5 @@
+"""Log messages of a program: the file, the level, and the format."""
+
 import itertools
 import logging
 import logging.handlers

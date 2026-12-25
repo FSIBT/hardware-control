@@ -1,6 +1,7 @@
 """
 .. image:: /images/widgets/connection_status.png
-  :height: 400
+   :width: 800
+   :class: hc-shot
 """
 
 import logging

@@ -1,6 +1,7 @@
 """
 .. image:: /images/controls/IOModule.png
-  :height: 350
+   :width: 444
+   :class: hc-shot
 """
 
 import json

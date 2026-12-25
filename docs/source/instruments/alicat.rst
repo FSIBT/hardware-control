@@ -1,8 +1,8 @@
 Alicat
 ======
 
-hardware_control.instruments.alicat.Alicat_M_Series module
-----------------------------------------------------------
+Alicat_M_Series
+---------------
 
 .. automodule:: hardware_control.instruments.alicat.Alicat_M_Series
    :members:

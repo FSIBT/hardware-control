@@ -1,32 +1,85 @@
 Installation
 ============
 
-Hardware control requires python ≥ 3.12.
+Hardware Control needs Python 3.12 or newer. We recommend `uv <https://docs.astral.sh/uv/>`_:
+it is fast, installs Python too if needed, and keeps the packages of each project apart.
+See `how to install uv <https://docs.astral.sh/uv/getting-started/installation/>`_.
 
-The code is available on `PyPi
-<https://pypi.org/project/hardware-control>`_ and therefore can be
-installed using pip using the following command::
+A project for your experiment
+-----------------------------
 
-  pip install hardware_control
+.. code-block:: console
 
-Or use the *-U* flag to update the package::
+   $ uv init my-experiment
+   $ cd my-experiment
+   $ uv add hardware-control
 
-  pip install -U hardware_control
+Save your program in this folder and start it with:
 
-Running pip install will also install all the required packages that
-*hardware control* is relying on.
+.. code-block:: console
 
-If you want to also work on the code, e.g. add new instruments or
-supply bug fixes, you can clone the code from GitHub using::
+   $ uv run my_program.py
 
-  git clone https://github.com/FSIBT/hardware-control.git
+The file ``uv.lock`` in the folder has the exact versions of all packages. If you copy the
+folder to another computer, ``uv run`` installs the same ones there.
 
-and then cd into the repository and use::
+To update to the newest version:
 
-  pip install -e .
+.. code-block:: console
 
-This will install the package, but instead of copying the files it
-creates links so that when you edit a file you don't need to rerun the
-installation command (depending on your setup, you will need to
-restart python though). If you however create a new file, you will
-have to rerun the last command to create new links for the new files.
+   $ uv add --upgrade-package hardware-control hardware-control
+
+With pip
+--------
+
+In a virtual environment:
+
+.. code-block:: console
+
+   $ pip install hardware-control
+   $ pip install -U hardware-control    # update
+
+Optional parts
+--------------
+
+Some parts need more packages. Add their names in brackets, for example
+``uv add "hardware-control[hdf5,camera]"``:
+
+.. list-table::
+   :widths: 20 80
+
+   * - ``camera``
+     - Webcams and network cameras
+   * - ``hdf5``
+     - Save data as HDF5
+   * - ``parquet``
+     - Save data as Parquet
+   * - ``mcp``
+     - Let an AI assistant use your program, see :doc:`remote_access`
+   * - ``server``
+     - The server of the :doc:`web monitor <web_monitor>`
+
+Only the command line programs
+------------------------------
+
+On a computer that only needs programs such as ``hc-query``:
+
+.. code-block:: console
+
+   $ uv tool install hardware-control
+
+Work on Hardware Control itself
+-------------------------------
+
+To add an instrument or fix a problem, get the source code:
+
+.. code-block:: console
+
+   $ git clone https://github.com/FSIBT/hardware-control.git
+   $ cd hardware-control
+   $ uv sync --extra test
+   $ uv run python examples/small_lab.py
+   $ uv run pytest
+
+Your changes to the code are used at the next start, without installing it again. See
+:doc:`how_to_contribute`.

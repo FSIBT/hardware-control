@@ -258,7 +258,7 @@ First install the optional MCP dependency:
 
 .. code-block:: bash
 
-   pip install -e ".[mcp]"
+   uv add "hardware-control[mcp]"
 
 Starting the Server
 ^^^^^^^^^^^^^^^^^^^
@@ -584,7 +584,7 @@ Install optional dependencies with:
 
 .. code-block:: bash
 
-   pip install -e ".[mcp]"
+   uv add "hardware-control[mcp]"
 
 Examples
 --------

@@ -1,8 +1,8 @@
 Image
 =====
 
-hardware_control.gui.widgets.image module
------------------------------------------
+image
+-----
 
 .. automodule:: hardware_control.gui.widgets.image
    :members:

@@ -1,8 +1,8 @@
 Health
 ======
 
-hardware_control.gui.widgets.health module
-------------------------------------------
+health
+------
 
 .. automodule:: hardware_control.gui.widgets.health
    :members:

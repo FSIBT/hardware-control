@@ -63,12 +63,14 @@ This is all of it. It sets a voltage, shows and plots a temperature, and saves t
          :class: hc-shot
          :alt: The window of this program
 
-      Install it, save the program as a file, and run it:
+      Save it as a file and run it with `uv <https://docs.astral.sh/uv/>`_, which
+      installs everything it needs:
 
       .. code-block:: console
 
-         $ pip install hardware-control
-         $ python first_program.py
+         $ uv run --with hardware-control first_program.py
+
+      For a real project, or with pip, see :doc:`installation`.
 
       It starts with simulated instruments. If an instrument is offline, the program runs
       without it, and connects as soon as it is back.
@@ -136,7 +138,8 @@ What you get
       :link: gui/widgets/qtconsole
       :link-type: doc
 
-      A Python tab in the running program: try something without writing a button for it.
+      A Python tab in the running program: read and set your instruments, or step through
+      values in a loop, without writing a button for it.
 
 
 Is it for me?
@@ -159,9 +162,13 @@ Is it for me?
       - Protection of people or equipment: use interlocks that work without a computer
       - Facilities with thousands of channels: have a look at
         `EPICS <https://epics-controls.org>`_ or `Tango <https://www.tango-controls.org>`_
+      - Microscopes and other scanned measurements: `ScopeFoundry <https://scopefoundry.org>`_
+        has more for them
       - Only a script without a window: the drivers work without the rest, but
         `PyMeasure <https://pymeasure.readthedocs.io>`_ and
         `QCoDeS <https://microsoft.github.io/Qcodes>`_ have more of them
+
+      See also :doc:`similar_projects`.
 
 
 Instruments

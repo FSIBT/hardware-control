@@ -1,8 +1,8 @@
 Scan Widget
 ===========
 
-hardware_control.gui.widgets.scan_widget module
------------------------------------------------
+scan_widget
+-----------
 
 .. automodule:: hardware_control.gui.widgets.scan_widget
    :members:

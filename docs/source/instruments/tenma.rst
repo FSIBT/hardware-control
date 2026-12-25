@@ -9,8 +9,8 @@ Tenma 72-2710 Programmable DC Power Supply
 
 Triple-output programmable DC power supply with independent channel control.
 
-hardware_control.instruments.tenma.ps_72_2710 module
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ps_72_2710
+~~~~~~~~~~
 
 .. automodule:: hardware_control.instruments.tenma.ps_72_2710
    :members:

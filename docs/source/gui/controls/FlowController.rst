@@ -1,8 +1,8 @@
 Flow Controllers
 ================
 
-hardware_control.gui.controls.FlowController module
----------------------------------------------------
+FlowController
+--------------
 
 .. automodule:: hardware_control.gui.controls.FlowController
    :members:

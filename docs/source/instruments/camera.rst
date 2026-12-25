@@ -1,8 +1,8 @@
 Cameras
 =======
 
-hardware_control.instruments.camera.Camera module
--------------------------------------------------
+Camera
+------
 
 .. automodule:: hardware_control.instruments.camera.Camera
    :members:

@@ -2,8 +2,8 @@ Function Runner
 ===============
 
 
-hardware_control.gui.widgets.function_runner module
----------------------------------------------------
+function_runner
+---------------
 
 .. automodule:: hardware_control.gui.widgets.function_runner
    :members:

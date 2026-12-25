@@ -1,6 +1,8 @@
 Instrument Drivers
 ==================
 
+See :doc:`supported_instruments` for a table of all instruments with a search.
+
 Instrument drivers to control hardware directly. Instrument drivers
 are written in a way so that they don't require Qt and can
 therefore be easily used on the command line or in other
@@ -19,7 +21,7 @@ existing python packages. Example for the latter usecase are the
 drivers for the NI-DAQ modules and picoscopes.
 
 .. toctree::
-   :maxdepth: 2
+   :maxdepth: 1
    :caption: Supported instrument drivers by company:
 
    instruments/advantech

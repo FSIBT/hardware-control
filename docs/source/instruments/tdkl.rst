@@ -1,8 +1,8 @@
 TDKL
 ====
 
-hardware_control.instruments.tdkl.TDKL_GenH module
---------------------------------------------------
+TDKL_GenH
+---------
 
 .. automodule:: hardware_control.instruments.tdkl.TDKL_GenH
    :members:

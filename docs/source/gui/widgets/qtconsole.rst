@@ -46,15 +46,15 @@ instrument is then still available with ``hc["name"]``.
 
 Try it with ``python examples/interactive_python.py --dummy``.
 
-hardware_control.gui.widgets.qtconsole module
----------------------------------------------
+qtconsole
+---------
 
 .. automodule:: hardware_control.gui.widgets.qtconsole
    :members:
    :show-inheritance:
 
-hardware_control.gui.widgets.interactive module
------------------------------------------------
+interactive
+-----------
 
 The names in the tab. They do not need the console, so a program of your own can use them
 as well.

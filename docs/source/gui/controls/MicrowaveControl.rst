@@ -1,8 +1,8 @@
 Microwave Controller
 ====================
 
-hardware_control.gui.controls.MicrowaveControl module
-------------------------------------------------------
+MicrowaveControl
+----------------
 
 .. automodule:: hardware_control.gui.controls.MicrowaveControl
    :members:

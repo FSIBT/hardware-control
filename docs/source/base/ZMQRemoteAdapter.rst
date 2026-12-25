@@ -2,8 +2,8 @@ ZMQRemoteAdapter class
 ======================
 
 
-hardware_control.base.ZMQRemoteAdapter module
----------------------------------------------
+ZMQRemoteAdapter
+----------------
 
 .. automodule:: hardware_control.base.ZMQRemoteAdapter
    :members:

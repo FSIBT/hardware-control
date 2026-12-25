@@ -1,8 +1,8 @@
 Oscilloscopes
 =============
 
-hardware_control.gui.controls.Oscilloscope module
--------------------------------------------------
+Oscilloscope
+------------
 
 .. automodule:: hardware_control.gui.controls.Oscilloscope
    :members:

@@ -1,3 +1,5 @@
+"""Collect values over time, for plots and files."""
+
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator
 import datetime

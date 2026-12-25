@@ -1,6 +1,7 @@
 """
 .. image:: /images/widgets/health.png
-  :height: 300
+   :width: 800
+   :class: hc-shot
 """
 
 import logging
