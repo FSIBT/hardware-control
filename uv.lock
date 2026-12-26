@@ -17,6 +17,9 @@ resolution-markers = [
 exclude-newer = "0001-01-01T00:00:00Z" # This has no effect and is included for backwards compatibility when using relative exclude-newer values.
 exclude-newer-span = "P7D"
 
+[options.exclude-newer-package]
+vortran-lbl = false
+
 [[package]]
 name = "accessible-pygments"
 version = "0.0.5"
@@ -956,7 +959,7 @@ requires-dist = [
     { name = "setproctitle" },
     { name = "setuptools", marker = "extra == 'dev'" },
     { name = "setuptools-scm", marker = "extra == 'dev'" },
-    { name = "vortran-lbl" },
+    { name = "vortran-lbl", specifier = ">=1.0.1" },
     { name = "webauthn", marker = "extra == 'server'", specifier = ">=2.0" },
 ]
 provides-extras = ["camera", "hdf5", "parquet", "mcp", "server", "test", "dev"]
@@ -3358,15 +3361,15 @@ wheels = [
 
 [[package]]
 name = "vortran-lbl"
-version = "1.0.0"
+version = "1.0.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "libusb" },
     { name = "pyusb" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/98/da/b134f235d3756366836251697ae5e3aac8ef09b488ea93006a70bbccce60/vortran_lbl-1.0.0.tar.gz", hash = "sha256:01d064729f2e8a00009a9b9890d27010bba9ab3a5a51b89ac5ddaf1b07f96aa1", size = 9855, upload-time = "2026-02-06T16:12:02.091Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/72/bb/d4995e5b579ff93961e8bfa83dff83cb5682af8b45c9dc22335565c1c62c/vortran_lbl-1.0.1.tar.gz", hash = "sha256:fb2796c2ffb05a41c48afbd58a5300ea9c13d5986c3ba379ebc82c053f52a9f1", size = 61692, upload-time = "2026-12-26T17:02:48.293Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/76/cf/686e993a5e947e51c37b55a6a2372d56f431ccf12ee75186b2b2a29289e0/vortran_lbl-1.0.0-py3-none-any.whl", hash = "sha256:1d2d592436b83dd28156c5c0f3f9a381ebcf503cb2d13c4b6048f1291265aa1f", size = 11389, upload-time = "2026-02-06T16:12:00.43Z" },
+    { url = "https://files.pythonhosted.org/packages/8f/71/07755a3c71ae1e003618b2a1861f32a701a3016e196b238d610326e56532/vortran_lbl-1.0.1-py3-none-any.whl", hash = "sha256:80100112c45dfd4c49d3f4c1c7673344a04e0770ec9c0144c944672b0824ae1f", size = 12121, upload-time = "2026-12-26T17:02:47.247Z" },
 ]
 
 [[package]]

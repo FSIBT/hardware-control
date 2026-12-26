@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Vortran lasers need vortran_lbl 1.0.1 or newer, which is installed automatically. With
+  1.0.0 the fault code did not work
+
 ## [5.0.0] 2026-12-25
 
 ### Breaking changes

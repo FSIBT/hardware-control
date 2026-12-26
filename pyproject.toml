@@ -44,7 +44,7 @@ dependencies = [
     "qtconsole >= 5.3.2",
     "rich",
     "setproctitle",
-    "vortran_lbl",
+    "vortran_lbl >= 1.0.1",
     "pyzmq",
 ]
 
@@ -108,6 +108,8 @@ docs = [
 [tool.uv]
 # only use releases that are at least a week old (supply-chain cooldown)
 exclude-newer = "7 days"
+# our own package, there is no need to wait
+exclude-newer-package = { vortran-lbl = false }
 
 # the docs are built with Python 3.13 (CI, Read the Docs): locking the docs group for
 # Python 3.13 and newer only keeps one Sphinx version in uv.lock, so Dependabot can update it
