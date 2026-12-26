@@ -7,12 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-- `hooks.Ramp`: setting the value that was set last again went there in one step, e.g.
-  after a high voltage supply had switched off by itself, or after a ramp that did not
-  finish. A value is now always ramped from the value that was read, so it first goes to
-  `min_value` and then in small steps
-
 ## [5.0.1] 2026-12-26
 
 ### Changed
@@ -26,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Instruments with a VISA address (USB, serial, GPIB, `TCPIP::...`) could not connect after
   a new installation, unless pyvisa-py was installed by hand. It is now installed with
   hardware-control
+- `hooks.Ramp`: setting the value that was set last again went there in one step, e.g.
+  after a high voltage supply had switched off by itself, or after a ramp that did not
+  finish. A value is now always ramped from the value that was read, so it first goes to
+  `min_value` and then in small steps
 
 ## [5.0.0] 2026-12-25
 
