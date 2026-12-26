@@ -142,7 +142,7 @@ class Stradus(Instrument):
 
         self.add_parameter(
             parameter="FAULT_CODE",
-            read_command=lambda: getattr(self.device, "fault_code")[0],
+            read_command=lambda: str(sum(self.device.fault_code)),
             dummy_return="0",
             type=str,
         )

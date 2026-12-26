@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.0.0] 2026-12-25
+
 ### Breaking changes
 - Plots: zooming or moving switches "autoscale" off, and what you add to `plot.axes` is
   no longer deleted. `update()` is no longer called for new data; a class of your own
@@ -257,6 +259,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that is used to set them
 - SRS DG535: the trigger mode "Internal" of the control was not accepted
 - Vortran Stradus: `RATED_POWER` could not be read
+- Vortran Stradus: `FAULT_CODE` is the complete code and not only the first of several
+  faults. It needs vortran_lbl 1.0.1 or newer
 - SRS CIS200: an RGA that was switched on or plugged in after the start of the program
   stayed offline (not tested with the instrument)
 - An alarm with a `Path` as the action was ignored. It now plays the sound
