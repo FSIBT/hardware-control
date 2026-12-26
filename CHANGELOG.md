@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Vortran lasers need vortran_lbl 1.0.1 or newer, which is installed automatically. With
   1.0.0 the fault code did not work
 
+### Fixed
+- Instruments with a VISA address (USB, serial, GPIB, `TCPIP::...`) could not connect after
+  a new installation, unless pyvisa-py was installed by hand. It is now installed with
+  hardware-control
+
 ## [5.0.0] 2026-12-25
 
 ### Breaking changes

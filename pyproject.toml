@@ -39,6 +39,7 @@ dependencies = [
     "PyQt6",
     "pyqtgraph",
     "pyvisa",
+    "pyvisa-py >= 0.8.1",  # the default VISA backend, "@py"
     "pyserial",
     "pyusb",
     "qtconsole >= 5.3.2",

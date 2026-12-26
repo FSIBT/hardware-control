@@ -1,6 +1,8 @@
 """Tests for how the Instrument base class talks to devices."""
 
+import socketserver
 import struct
+import threading
 
 import pytest
 from fake_device import FakeVisa, online
@@ -117,3 +119,29 @@ def test_command_delay_is_the_time_between_two_commands():
     instrument.query("V?")
     assert time.monotonic() - start >= 0.1
     assert instrument.device.sent == ["A", "B", "V?"]
+
+
+def test_visa_with_the_default_backend():
+    """The backend "@py" has to be installed together with hardware-control."""
+
+    class Device(socketserver.StreamRequestHandler):
+        def handle(self):
+            for line in self.rfile:
+                if line == b"V?\n":
+                    self.wfile.write(b"1.5\n")
+
+    with socketserver.ThreadingTCPServer(("127.0.0.1", 0), Device) as server:
+        server.daemon_threads = True
+        server.block_on_close = False
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            port = server.server_address[1]
+            instrument = Instrument("PSU", f"TCPIP::127.0.0.1::{port}::SOCKET")
+            assert instrument.connection_type == Instrument.VISA
+            assert instrument.establish_connection()
+            instrument._online = True
+            assert instrument.query("V?") == "1.5"
+            instrument.device.close()
+            instrument.rm.close()
+        finally:
+            server.shutdown()
