@@ -482,23 +482,22 @@ class Ramp(QObject):
         if self._is_step:
             return value_orig
 
-        # there is nothing to ramp below the min value or for the value that was sent
-        # last. A ramp that is still going on ends here, e.g. if the user sets 0
-        if (value < self.min_value + self.epsilon) or (
-            abs(value - self.next_value) < self.epsilon
-        ):
+        # there is nothing to ramp below the min value. A ramp that is still going on
+        # ends here, e.g. if the user sets 0
+        if value < self.min_value + self.epsilon:
             self.timer.stop()
             self.target_value = self.current_value = self.next_value = value
             return value_orig
 
-        # start a new ramp cycle
+        # Start a new ramp, also for the value that was set last: the instrument may
+        # no longer be there, e.g. after it switched off by itself, or after a ramp
+        # that did not finish. It always starts at the value that the instrument has
+        # now, so a value that is already there is set in the first step.
         self.target_value = value
-        # adjust current value (e.g. if instrument already on when starting the program)
-        if self.current_value is None or abs(self.current_value - value) > self.epsilon:
-            self.current_value = self._read_current()
-            if self.current_value is None:
-                logger.warning(
-                    f"Ramp of {self.instrument} {self.set_parameter} to {value}: waiting "
-                    f"for a value of {self.read_parameter}"
-                )
+        self.current_value = self._read_current()
+        if self.current_value is None:
+            logger.warning(
+                f"Ramp of {self.instrument} {self.set_parameter} to {value}: waiting "
+                f"for a value of {self.read_parameter}"
+            )
         self.timer.start(self.timer_step)

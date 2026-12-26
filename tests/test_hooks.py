@@ -248,13 +248,12 @@ class TestRampHook:
         assert ramp("9.8") == "9.8"
         assert ramp("0") == "0"
 
-        # no ramps near next_value
+        # also the value that was set last is ramped: the instrument may not be there
         ramp.next_value = 15
-        assert ramp("15") == "15"
-        assert ramp("15.2") == "15.2"
-        assert ramp("14.8") == "14.8"
+        assert ramp("15") is None
 
         # this should start the ramp
+        app.data = [0]
         ramp("20")
         assert app.data == [0, 10, 11, 12, 13, 14]
 
@@ -475,9 +474,10 @@ def test_hooks_that_expect_text_are_found(function, expected):
 class SteppedRamp:
     """An App with a ramp whose timer only runs if the test calls ``step``."""
 
-    def __init__(self, value):
+    def __init__(self, value, **settings):
         self.value, self.sent, self.running = value, [], False
-        self.ramp = hc.hooks.Ramp(self, "PSU", "V", ramp_speed=10, timer_step=1000)
+        settings = {"ramp_speed": 10, "timer_step": 1000} | settings
+        self.ramp = hc.hooks.Ramp(self, "PSU", "V", **settings)
         self.ramp.timer = self
 
     def get_instrument_parameter(self, instrument, parameter):
@@ -518,3 +518,61 @@ def test_a_value_that_is_not_ramped_ends_the_ramp(value):
     for _ in range(5):
         app.step()
     assert app.sent[3:] == [value + 10, value + 25]
+
+
+def high_voltage(value=0):
+    """A ramp like the one of a high voltage supply: jump to 30 kV, then 0.5 kV steps."""
+    return SteppedRamp(value, ramp_speed=1, timer_step=500, min_value=30, epsilon=0.1)
+
+
+def test_a_high_voltage_jumps_to_the_min_value_and_then_ramps():
+    app = high_voltage()
+    app.set(60)
+    for _ in range(4):
+        app.step()
+    assert app.sent == [30, 30.5, 31, 31.5]
+
+
+def test_the_same_value_again_ramps_if_the_instrument_is_not_there():
+    """E.g. the supply switched off by itself and the user sets the value again."""
+    app = high_voltage()
+    app.set(32)
+    for _ in range(10):
+        app.step()
+    assert app.sent[-1] == 32
+    assert not app.running
+
+    app.value = 0  # tripped, the setpoint of the App is still 32
+    app.sent = []
+    app.set(32)
+    assert app.sent == []  # nothing set directly
+    for _ in range(10):
+        app.step()
+    # the last step can be up to epsilon larger
+    assert app.sent == [30, 30.5, 31, 32]
+
+
+def test_the_same_value_again_is_set_at_once_if_it_is_there():
+    app = high_voltage()
+    app.set(32)
+    for _ in range(10):
+        app.step()
+    app.sent = []
+    app.set(32)
+    app.step()
+    assert app.sent == [32]
+    assert not app.running
+
+
+def test_a_new_ramp_starts_at_the_value_that_was_read():
+    """A ramp that did not finish, e.g. since the instrument was slower."""
+    app = high_voltage()
+    app.set(40)
+    for _ in range(3):
+        app.step()
+    assert app.sent == [30, 30.5, 31]
+    app.value = 30.2  # what the instrument reached
+    app.sent = []
+    app.set(40)
+    app.step()
+    assert app.sent == [30.7]
