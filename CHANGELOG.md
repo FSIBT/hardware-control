@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - Vortran lasers need vortran_lbl 1.0.1 or newer, which is installed automatically. With
   1.0.0 the fault code did not work
+- Newer versions of the packages for the instruments are required: nidaqmx 1.3.0,
+  picoscope 0.7.33, pyserial 3.5, pyusb 1.3.1, and pyvisa 1.16.1. They support the Python
+  versions we support, and have fixes for closing connections and for USB
 
 ### Fixed
 - Instruments with a VISA address (USB, serial, GPIB, `TCPIP::...`) could not connect after
