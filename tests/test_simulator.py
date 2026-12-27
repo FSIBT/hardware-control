@@ -7,6 +7,7 @@ import pytest
 import hardware_control as hc
 from hardware_control.base.hooks import scaling_converter
 from hardware_control.simulation import (
+    Fault,
     NOT_SIMULATED,
     ManualClock,
     Simulator,
@@ -184,3 +185,17 @@ def test_a_method_can_answer_several_patterns(clock):
     m = meter(clock, Both)
     assert m["CH0_V"] == 5
     assert m["CH0_SET"] == 5
+
+
+def test_an_unknown_fault_lists_every_fault(clock):
+    class Faulty(MeterSimulator):
+        faults = {"stuck": Fault("stuck", channel=range(2))}
+
+        def start_stuck(self, fault_id, now, channel):
+            pass
+
+    m = meter(clock, Faulty)
+    with pytest.raises(ValueError) as error:
+        m.trigger_fault(1, "melt", {}, clock.now())
+    assert "stuck" in str(error.value)
+    assert "offline" in str(error.value)

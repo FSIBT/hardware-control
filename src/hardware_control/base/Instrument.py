@@ -724,15 +724,16 @@ class Instrument:
         """Start a fault in dummy mode; ValueError if it or its parameters are wrong."""
         if not self._dummy:
             raise RuntimeError(f"{self.name}: faults exist only in dummy mode")
+        faults = self.simulation_faults()
+        if name not in faults:
+            raise ValueError(
+                f"{self.name} has no fault {name!r}; it has {list(faults)}"
+            )
         if name in GENERIC_FAULTS:
-            params = self.simulation_faults()[name].check(params)
+            params = faults[name].check(params)
             with self._simulation_lock:
                 self._generic_faults[fault_id] = (name, params, now)
             return
-        if self._simulator is None:
-            raise ValueError(
-                f"{self.name} has no fault {name!r}; it has {sorted(GENERIC_FAULTS)}"
-            )
         self._simulator.trigger(fault_id, name, params, now)
 
     def clear_fault(self, fault_id: int, now: float) -> None:
