@@ -24,7 +24,9 @@ app = window.app
 `HCMainWindow` is a normal Qt window with a menu and a status bar. The `app` is the center
 of your program: it knows all instruments and their latest values.
 
-`dummy=True` simulates all instruments. Remove it once you want to use the real ones.
+`dummy=True` simulates all instruments. Remove it once you want to use the real ones. See
+[Simulation and dummy mode](simulation.md) for how to test what your program does when an
+instrument fails.
 
 ## 2. The instruments
 
