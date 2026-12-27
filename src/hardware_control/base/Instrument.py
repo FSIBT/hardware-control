@@ -625,17 +625,21 @@ class Instrument:
             for fault_id, fault in faults
             if fault[1].get("parameter") == parameter
         ]
-        for fault_id, (name, _params, _start) in mine:
-            if name == "frozen" and fault_id in self._frozen_values:
-                return self._frozen_values[fault_id]
+        frozen = [fault_id for fault_id, fault in mine if fault[0] == "frozen"]
+        with self._simulation_lock:
+            for fault_id in frozen:
+                if fault_id in self._frozen_values:
+                    return self._frozen_values[fault_id]
         value = apply_value_faults(
             self._dummy_get(parameter),
             [fault for _, fault in mine],
             self._clock.now(),
         )
-        for fault_id, (name, _params, _start) in mine:
-            if name == "frozen":
-                self._frozen_values[fault_id] = value
+        with self._simulation_lock:
+            for fault_id in frozen:
+                # only while the fault is active; another thread may have cleared it
+                if fault_id in self._generic_faults:
+                    self._frozen_values[fault_id] = value
         return value
 
     def _dummy_get(self, parameter: str) -> Any:

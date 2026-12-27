@@ -132,3 +132,18 @@ def test_faults_need_dummy_mode(clock):
     psu = hc.Instrument("real")
     with pytest.raises(RuntimeError):
         psu.trigger_fault(1, "offline", {}, clock.now())
+
+
+def test_a_frozen_fault_cleared_during_a_read_keeps_no_value(clock):
+    from hardware_control.simulation import Block
+
+    class ClearsWhileRead(Block):
+        def value(self, instrument, now):
+            instrument.clear_fault(1, now)  # as the GUI thread could
+            return 3.0
+
+    psu = supply(clock)
+    psu.dummy_returns["V_OUT"] = ClearsWhileRead()
+    psu.trigger_fault(1, "frozen", {"parameter": "V_OUT"}, clock.now())
+    assert psu["V_OUT"] == 3
+    assert psu._frozen_values == {}
