@@ -454,15 +454,18 @@ def test_restarted_in_the_right_mode_it_connects(context):
     assert wait_for(app.check) and app.connected and not app.dummy_differs
 
 
-def test_a_new_app_clears_the_faults(context):
+def test_a_new_app_clears_the_faults_and_world_values(context):
     remote = Remote(dummy=True, keep_running=True)
     driver = remote.driver
     first = connect(context, remote, dummy=True)
     driver.trigger_fault(7, "offline", {}, 0.0)
+    driver.set_world_values({"X": 1})
     first.join()
     assert wait_for(lambda: remote.thread.is_alive() and driver.active_faults())
     connect(context, remote, dummy=True)
     assert wait_for(lambda: driver.active_faults() == {})
+    # also the values of its world
+    assert driver._world_values == {}
 
 
 def test_a_new_program_at_the_address_is_not_known_to_be_dummy(context):

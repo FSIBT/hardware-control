@@ -266,11 +266,12 @@ class ZMQSingleInstrument:
             self.instrument._simulator = None
 
     def _clear_faults(self) -> None:
-        """The faults belong to the App that started them."""
+        """The faults and the world values belong to the App that started them."""
         now = self.clock.now()
         for fault_id in list(self.instrument.active_faults()):
             self.instrument.clear_fault(fault_id, now)
             logger.info(f"'{self.name}': fault {fault_id} of the last app was cleared")
+        self.instrument.clear_world_values()
 
     @property
     def max_poll_timeout(self) -> int:
@@ -459,7 +460,16 @@ class ZMQSingleInstrument:
         check_adapter_online(self, repeat=True)
 
     def _simulate(self, client: bytes, request: Simulation) -> None:
-        """Answer a request of the App for the simulation, right away."""
+        """Answer a request of the App for the simulation, right away.
+
+        A request with number 0 gets no answer, e.g. the values of a world.
+        """
+        if request.number == 0:
+            try:
+                self._simulation(request.action, request.arguments)
+            except Exception as e:
+                logger.error(f"'{self.name}': error of the simulation: {e}")
+            return
         try:
             reply = SimulationReply(
                 request.number, self._simulation(request.action, request.arguments)
@@ -508,6 +518,11 @@ class ZMQSingleInstrument:
             ids = instrument.active_faults() if fault_id is None else [int(fault_id)]
             for one in list(ids):
                 instrument.clear_fault(one, now)
+            return None
+        if action == "world":
+            if arguments.get("clear"):
+                instrument.clear_world_values()
+            instrument.set_world_values(dict(arguments.get("values", {})))
             return None
         if action == "state":
             if simulator is None:
@@ -713,6 +728,21 @@ class ZMQRemoteAdapter:
             raise RuntimeError(f"the request cannot be sent: {e}") from None
         self._expected.add(self._number)
         return self._number
+
+    def push_world(self, values: dict[str, Any], clear: bool = False) -> None:
+        """Send the values of a world of the App, without an answer.
+
+        ``clear`` forgets the values that were sent before. A value that
+        cannot be sent, e.g. because too many messages wait, is dropped:
+        the world sends new ones soon.
+        """
+        arguments: dict[str, Any] = {"values": values}
+        if clear:
+            arguments["clear"] = True
+        try:
+            self.send(Simulation(0, "world", arguments))
+        except (zmq.ZMQError, MessageError) as e:
+            logger.debug(f"'{self.name}': the values of the world were dropped: {e}")
 
     def forget_simulation(self, number: int) -> None:
         """Drop the reply to a request, also one that arrives later."""

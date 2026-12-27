@@ -304,3 +304,15 @@ def test_lists_wait_only_a_short_time(setup, monkeypatch):
     start = time.monotonic()
     sim.active()
     assert time.monotonic() - start < 1
+
+
+def test_a_world_pushes_values_without_an_answer(setup):
+    _sim, gauge, remote = setup
+    remote.push_world({"PRESSURE": 5e-5})
+    assert wait_for(lambda: gauge.get_value("PRESSURE") == 5e-5)
+    remote.push_world({}, clear=True)
+    assert wait_for(lambda: gauge.get_value("PRESSURE") == 1e-6)
+    # a request with number 0 gets no answer
+    time.sleep(0.1)
+    remote.check()
+    assert remote.simulation_replies == {} and remote._expected == set()
