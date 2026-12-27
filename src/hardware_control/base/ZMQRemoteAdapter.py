@@ -206,6 +206,8 @@ class ZMQSingleInstrument:
         self.clock = Clock()
         # Apps of the other mode that were refused, to log this once for each
         self._refused_apps: set[str] = set()
+        # errors of requests without an answer that were logged, to log them once
+        self._simulation_errors: set[str] = set()
         if dummy:
             self._start_simulation()
         self.online = False
@@ -468,7 +470,11 @@ class ZMQSingleInstrument:
             try:
                 self._simulation(request.action, request.arguments)
             except Exception as e:
-                logger.error(f"'{self.name}': error of the simulation: {e}")
+                # e.g. many events of a world with a wrong fault: log it once
+                error = f"{request.action}: {type(e).__name__}: {e}"
+                if error not in self._simulation_errors:
+                    self._simulation_errors.add(error)
+                    logger.error(f"'{self.name}': error of the simulation: {error}")
             return
         try:
             reply = SimulationReply(
@@ -728,6 +734,19 @@ class ZMQRemoteAdapter:
             raise RuntimeError(f"the request cannot be sent: {e}") from None
         self._expected.add(self._number)
         return self._number
+
+    def tell_simulation(self, action: str, arguments: dict[str, Any]) -> None:
+        """Send a request for the simulation that gets no answer.
+
+        Raises
+        ------
+        RuntimeError
+            If it cannot be sent
+        """
+        try:
+            self.send(Simulation(0, action, arguments))
+        except (zmq.ZMQError, MessageError) as e:
+            raise RuntimeError(f"the request cannot be sent: {e}") from None
 
     def push_world(self, values: dict[str, Any], clear: bool = False) -> None:
         """Send the values of a world of the App, without an answer.

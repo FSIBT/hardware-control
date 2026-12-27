@@ -192,7 +192,7 @@ class World(FaultHolder):
                 rate = event_rate()
                 count = 0 if rate is None else _poisson(self.random, rate * seconds)
                 for _ in range(count):
-                    self.app.simulation.trigger(instrument, fault, **parameters)
+                    self.app.simulation.trigger_later(instrument, fault, **parameters)
             except Exception as e:
                 self._failed(key, f"the event {fault} of {instrument}", e)
             else:

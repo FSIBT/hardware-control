@@ -415,6 +415,28 @@ class AppSimulation:
         self._owners[fault_id] = instrument
         return fault_id
 
+    def trigger_later(self, instrument: str, fault: str, **params: Any) -> int:
+        """Start a fault like :meth:`trigger`, without waiting for another program.
+
+        For an instrument in another program, the request is only sent, and an
+        error is logged there, so that e.g. the events of a world never block
+        the App. Raises SimulationError if it cannot be sent.
+        """
+        remote = None if self._is_world(instrument) else self._remote(instrument)
+        if remote is None:
+            return self.trigger(instrument, fault, **params)
+        if not remote.connected:
+            raise SimulationError(f"{instrument} is offline")
+        fault_id = self._new_id()
+        try:
+            remote.tell_simulation(
+                "trigger", {"fault_id": fault_id, "fault": fault, "parameters": params}
+            )
+        except RuntimeError as e:
+            raise SimulationError(f"{instrument}: {e}") from None
+        self._owners[fault_id] = instrument
+        return fault_id
+
     def active(self) -> list[dict[str, Any]]:
         """The faults that are active now, oldest first.
 

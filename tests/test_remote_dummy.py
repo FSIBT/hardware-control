@@ -316,3 +316,27 @@ def test_a_world_pushes_values_without_an_answer(setup):
     time.sleep(0.1)
     remote.check()
     assert remote.simulation_replies == {} and remote._expected == set()
+
+
+def test_events_of_a_world_do_not_wait_for_a_busy_remote_program(setup):
+    from hardware_control.simulation import World
+
+    sim, gauge, remote = setup
+    sim._app.simulation = sim
+    sim._app._data = {}
+    world = World(sim._app, seed=1)
+    world.events(("far", "offline"), rate=1000.0)
+    sim.world = world
+    remote.send(Set("SLOW", 1))
+    assert gauge.waiting.wait(5)
+    start = time.monotonic()
+    for _ in range(3):
+        sim.clock.advance(0.1)
+        sim.step()
+    assert time.monotonic() - start < 0.5
+    gauge.release.set()
+    # the remote program starts them when it is free
+    assert wait_for(lambda: len(gauge.active_faults()) == 20)
+    assert len(sim.active()) == 20
+    sim.clear()
+    assert gauge.active_faults() == {}
