@@ -5,15 +5,20 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import (
+    QAbstractItemView,
     QComboBox,
     QFormLayout,
+    QGroupBox,
+    QHeaderView,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QPushButton,
     QSplitter,
+    QTableWidget,
+    QTableWidgetItem,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
@@ -53,6 +58,10 @@ class SimulationWidget(QWidget):
         self.faults: QTreeWidget | None = None
         self.fields: dict[str, QComboBox | QLineEdit] = {}
         self._selected: tuple[str, str] | None = None
+        self._shown: list[tuple] | None = None
+        self._failed = False
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self._refresh)
         self.message = QLabel()
         self.message.setWordWrap(True)
         self.message.setTextInteractionFlags(
@@ -70,9 +79,14 @@ class SimulationWidget(QWidget):
         self.faults.currentItemChanged.connect(self._item_changed)
         splitter.addWidget(self.faults)
         splitter.addWidget(self._make_trigger_panel())
-        layout.addWidget(splitter, stretch=1)
+        outer = QSplitter(Qt.Orientation.Vertical)
+        outer.addWidget(splitter)
+        outer.addWidget(self._make_active_panel())
+        layout.addWidget(outer, stretch=1)
         layout.addWidget(self.message)
         self._fill_faults()
+        # guarded: a broken simulator must not stop the program
+        self._refresh()
 
     def _make_trigger_panel(self) -> QWidget:
         panel = QWidget()
@@ -90,6 +104,27 @@ class SimulationWidget(QWidget):
         buttons.addStretch()
         layout.addLayout(buttons)
         layout.addStretch()
+        return panel
+
+    def _make_active_panel(self) -> QWidget:
+        panel = QGroupBox("Active faults")
+        layout = QVBoxLayout(panel)
+        self.active = QTableWidget(0, 5)
+        self.active.setHorizontalHeaderLabels(
+            ["Id", "Instrument", "Fault", "Parameters", ""]
+        )
+        self.active.verticalHeader().setVisible(False)
+        self.active.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        header = self.active.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        layout.addWidget(self.active)
+        buttons = QHBoxLayout()
+        buttons.addStretch()
+        self.clear_all_button = QPushButton("Clear all")
+        self.clear_all_button.clicked.connect(lambda: self.clear(None))
+        buttons.addWidget(self.clear_all_button)
+        layout.addLayout(buttons)
         return panel
 
     def _fill_faults(self) -> None:
@@ -159,7 +194,69 @@ class SimulationWidget(QWidget):
             self._show_message(str(e), error=True)
             return None
         self._show_message(f"Fault {fault_id} started: {instrument} {fault}")
+        self.refresh()
         return fault_id
+
+    def clear(self, fault_id: int | None) -> None:
+        """Clear a fault, or all of them for None."""
+        try:
+            self.app.simulation.clear(fault_id)
+        except SimulationError as e:
+            self._show_message(str(e), error=True)
+        else:
+            self._show_message(
+                "All faults cleared"
+                if fault_id is None
+                else f"Fault {fault_id} cleared"
+            )
+        self.refresh()
+
+    def refresh(self) -> None:
+        """Show the active faults; the table is only rebuilt when they changed."""
+        if self.faults is None:
+            return
+        rows = [
+            (
+                str(row["id"]),
+                row["instrument"],
+                row["fault"],
+                " ".join(f"{k}={v}" for k, v in row["parameters"].items()),
+            )
+            for row in self.app.simulation.active()
+        ]
+        if rows == self._shown:
+            return
+        self._shown = rows
+        self.active.setRowCount(len(rows))
+        for number, row in enumerate(rows):
+            for column, text in enumerate(row):
+                self.active.setItem(number, column, QTableWidgetItem(text))
+            button = QPushButton("Clear")
+            button.clicked.connect(lambda _, i=int(row[0]): self.clear(i))
+            self.active.setCellWidget(number, 4, button)
+
+    def _refresh(self) -> None:
+        try:
+            self.refresh()
+        except Exception:
+            # only once, and not every second
+            if not self._failed:
+                logger.exception("Error while showing the active faults")
+            self._failed = True
+        else:
+            self._failed = False
+
+    def showEvent(self, event) -> None:
+        """Called by Qt."""
+        super().showEvent(event)
+        if self.faults is not None:
+            self._refresh()
+            self.timer.start(int(self.interval * 1000))
+
+    def hideEvent(self, event) -> None:
+        """Called by Qt."""
+        self.timer.stop()
+        super().hideEvent(event)
 
     def _show_message(self, text: str, error: bool = False) -> None:
         self.message.setStyleSheet("color: red" if error else "")
