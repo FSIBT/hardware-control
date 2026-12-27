@@ -17,6 +17,12 @@ from ...base import Instrument
 logger = logging.getLogger(__name__)
 
 
+# a reply to a measurement: voltage, current, resistance, time, and status
+_DUMMY_MEASUREMENT = (
+    "+1.000000E+00,+1.000000E-03,+1.000000E+03,+0.000000E+00,+0.000000E+00"
+)
+
+
 class Keithley_2400(Instrument):
     """A driver for the Keithley 2400 source meter."""
 
@@ -61,7 +67,7 @@ class Keithley_2400(Instrument):
             "MEAS_RES",
             read_command=f":MEAS:RES?",
             post_hooks=[self.parse_resistor],
-            dummy_return=1000.0,
+            dummy_return=_DUMMY_MEASUREMENT,
             type=float,
             unit="Ohm",
         )
@@ -69,7 +75,7 @@ class Keithley_2400(Instrument):
             "MEAS_VOLT",
             read_command=f":MEAS:VOLT?",
             post_hooks=[self.parse_voltage],
-            dummy_return=1.0,
+            dummy_return=_DUMMY_MEASUREMENT,
             type=float,
             unit="V",
         )
