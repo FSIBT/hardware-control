@@ -165,6 +165,12 @@ class Instrument:
         self.command_arguments: dict[str, dict[str, Parameter]] = {}
 
         self.dummy_returns = {}
+        # values set in dummy mode, in the units of the program; they are read
+        # back without the post hooks, since the read command may differ from
+        # the set command (e.g. set ON, read a status bitmask)
+        self._dummy_set_values: dict[str, Any] = {}
+        # parameters whose post hooks failed on the dummy_return, to log this once
+        self._bad_dummy_return: set[str] = set()
 
         # type, unit, limits, and choices of all parameters
         self.descriptions: dict[str, Parameter] = {}
@@ -283,8 +289,10 @@ class Instrument:
            the parameter. This string can include '{}' to indicate where the set_value should
            be place in the control command.
         dummy_return
-           A value or a user-defined function that will be returned in dummy mode.
-           These can easily be overwritten in an app in order to be customized.
+           What the instrument replies to the read command, or a function that
+           returns it, used in dummy mode. The post hooks run on it as on a real
+           reply. A value that is set in dummy mode is read back instead,
+           without the post hooks.
         type
            The type of the value: float, int, bool, str, dict, or numpy.ndarray.
            A value that was read is converted to it after the post hooks. A
@@ -558,6 +566,8 @@ class Instrument:
 
         value = None
         if self._dummy:
+            if parameter in self._dummy_set_values:
+                return self._convert(parameter, self._dummy_set_values[parameter])
             if parameter in self.dummy_returns:
                 value = self.dummy_returns[parameter]
                 if callable(value):
@@ -570,6 +580,8 @@ class Instrument:
                 logger.error(
                     f"When calling 'Instrument.get_value': User requested parameter '{parameter}' in instrument '{self.name}' in dummy mode, but no dummy return was defined."
                 )
+            if value is not None and parameter in self.post_hooks:
+                value = self._dummy_post_hooks(parameter, value)
         else:
             # talk to the instrument
             if parameter in self.read_commands:
@@ -577,13 +589,31 @@ class Instrument:
                     value = self.read_commands[parameter]()
                 else:
                     value = self.query(self.read_commands[parameter])
-            # only handle post_hooks at the instrument level when we are not in dummy mode
-            # since we call hooks such as IEEE754_converter_to_ulong_pair here
             if parameter in self.post_hooks:
                 hooks = self.post_hooks[parameter]
                 value = call_hooks(hooks, value)
 
         return self._convert(parameter, value)
+
+    def _dummy_post_hooks(self, parameter: str, reply: Any) -> Any:
+        """Run the post hooks on a dummy_return, as on a reply of the instrument.
+
+        A dummy_return that the hooks cannot handle, e.g. a value that was
+        already parsed, gives None and an error in the log, once.
+        """
+        try:
+            value = call_hooks(self.post_hooks[parameter], reply)
+        except Exception as e:
+            if parameter not in self._bad_dummy_return:
+                logger.error(
+                    f"{self.name}: the post hooks of '{parameter}' failed on its "
+                    f"dummy_return {reply!r}: {e}. dummy_return must be what the "
+                    "instrument replies."
+                )
+                self._bad_dummy_return.add(parameter)
+            return None
+        self._bad_dummy_return.discard(parameter)
+        return value
 
     def _convert(self, parameter: str, value: Any) -> Any:
         """Convert a value to the type of the parameter.
@@ -685,7 +715,7 @@ class Instrument:
                 self.write(self.set_commands[parameter].format(value))
             if self._dummy and not callable(self.dummy_returns.get(parameter)):
                 # read this value from now on, as with a real instrument
-                self.dummy_returns[parameter] = checked
+                self._dummy_set_values[parameter] = checked
             return
         self.report_problem(
             f"When calling 'Instrument.set_value': '{parameter}' not available in instrument '{self.name}'",

@@ -1,5 +1,7 @@
 """Test some instrument driver functionality"""
 
+import logging
+
 import pytest
 
 import hardware_control as hc
@@ -10,7 +12,10 @@ class TestInstrument:
     def test_read_parameters(self):
         """make sure we can use attributes and [] to access values in an instrument"""
         # setup
-        self.instrument = hc.instruments.Alicat_M_Series("alicat", "127.0.0.1:1111")
+        # without post hooks, so that the dummy returns are the values
+        self.instrument = hc.Instrument("flow", "127.0.0.1:1111")
+        self.instrument.add_parameter("RATE", "RATE?", dummy_return="0")
+        self.instrument.add_parameter("PRESSURE", "PRESSURE?", dummy_return="0")
         self.instrument._dummy = True
 
         # overwrite dummy output
@@ -110,3 +115,74 @@ def test_problem_of_a_set(value, status):
 def test_address_without_a_port_is_an_error_that_says_so():
     with pytest.raises(ValueError, match="'<address>:<port>'"):
         hc.Instrument("psu", "192.168.0.1")
+
+
+def test_dummy_return_goes_through_the_post_hooks():
+    meter = hc.Instrument("meter")
+    meter._dummy = meter._online = True
+    meter.add_parameter(
+        "I",
+        "I?",
+        post_hooks=[lambda reply: reply.removeprefix("I=")],
+        dummy_return="I=1.5",
+        type=float,
+    )
+    meter.add_parameter(
+        "T",
+        "T?",
+        post_hooks=[lambda reply: reply * 2],
+        dummy_return=lambda: 3,
+        type=float,
+    )
+    assert meter["I"] == 1.5
+    assert meter["T"] == 6
+
+
+def test_a_set_value_reads_back_without_the_post_hooks():
+    supply = hc.Instrument("supply")
+    supply._dummy = supply._online = True
+    # set with ON/OFF, read from a status bitmask, as on the CAEN
+    supply.add_parameter(
+        "ENABLE",
+        "STAT?",
+        "{}",
+        pre_hooks=[lambda on: "ON" if on else "OFF"],
+        post_hooks=[lambda reply: int(reply) & 1 > 0],
+        dummy_return="0",
+        type=bool,
+    )
+    assert supply["ENABLE"] is False
+    supply["ENABLE"] = True
+    assert supply["ENABLE"] is True
+
+
+def test_a_parsed_dummy_return_is_reported_once(caplog):
+    meter = hc.Instrument("meter")
+    meter._dummy = meter._online = True
+    meter.add_parameter(
+        "T",
+        "T?",
+        post_hooks=[lambda reply: reply.decode()],
+        dummy_return=20.0,
+        type=float,
+    )
+    with caplog.at_level(logging.ERROR):
+        assert meter.get_value("T") is None
+        assert meter.get_value("T") is None
+    assert len(caplog.records) == 1
+    assert "dummy_return must be what the instrument replies" in caplog.text
+    assert "meter" in caplog.text and "'T'" in caplog.text
+
+
+def test_post_hooks_are_not_called_with_none(caplog):
+    calls = []
+    meter = hc.Instrument("meter")
+    meter._dummy = meter._online = True
+    meter.add_parameter(
+        "T", "T?", post_hooks=[calls.append], dummy_return=lambda: None, type=float
+    )
+    meter.add_parameter("U", "U?", post_hooks=[calls.append], type=float)
+    with caplog.at_level(logging.ERROR):
+        assert meter.get_value("T") is None
+        assert meter.get_value("U") is None
+    assert calls == []
