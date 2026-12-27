@@ -92,15 +92,6 @@ def test_in_an_own_status_bar(qapp, tmp_path):
     assert len(statusbar.findChildren(DummyIndicator)) == 1
 
 
-def test_the_same_status_bar_set_again(qapp, tmp_path):
-    window = HCMainWindow(app=fake_app(tmp_path))
-    statusbar = window.statusBar()
-    window.setStatusBar(statusbar)
-    window.setStatusBar(statusbar)
-    assert len(statusbar.findChildren(DummyIndicator)) == 1
-    assert len(statusbar.findChildren(RemoteAccessIndicator)) == 1
-
-
 def open_popup(indicator):
     indicator.open_popup()
     QApplication.processEvents()
@@ -131,3 +122,20 @@ def test_an_open_popup_is_kept_while_the_faults_stay(qapp, tmp_path):
     indicator.refresh()
     assert indicator.popup.content is content
     indicator.popup.close()
+
+
+def test_the_same_status_bar_set_again(qapp, tmp_path):
+    window = HCMainWindow(app=fake_app(tmp_path))
+    statusbar = window.statusBar()
+    window.setStatusBar(statusbar)
+    window.setStatusBar(statusbar)
+    assert len(statusbar.findChildren(DummyIndicator)) == 1
+    assert len(statusbar.findChildren(RemoteAccessIndicator)) == 1
+
+
+def test_a_failing_simulation_does_not_stop_the_window(qapp, tmp_path):
+    app = fake_app(tmp_path)
+    app.simulation = MagicMock()
+    app.simulation.active.side_effect = RuntimeError("broken simulator")
+    window = HCMainWindow(app=app)
+    assert window.dummy_indicator is not None

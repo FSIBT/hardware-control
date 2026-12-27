@@ -16,7 +16,8 @@ class DummyIndicator(StatusButton):
     def __init__(self, app: Any, parent: Any = None) -> None:
         super().__init__("Dummy", interval=1, parent=parent)
         self.app = app
-        self.refresh()
+        # guarded: a broken simulator must not stop the program
+        self._refresh()
 
     def refresh(self) -> None:
         """Show the number of active faults."""
