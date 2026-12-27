@@ -55,8 +55,9 @@ App until someone turns it on. There are three modes:
   implemented as hooks.
 
 In an :class:`~hardware_control.base.HCMainWindow.HCMainWindow`, use the
-*Remote Access* menu or click the indicator in the status bar. The indicator
-appears if the program uses a status bar. The popup has these settings:
+*Remote Access* menu or click the indicator at the left of the status bar.
+``HCMainWindow(remote_access_indicator=False)`` or
+``window.remove_remote_access_indicator()`` hide it. The popup has these settings:
 
 * **Keep after restart**: otherwise the App starts with access off again.
   Settings are saved per ``app_name``.

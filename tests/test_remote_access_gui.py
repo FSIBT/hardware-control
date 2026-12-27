@@ -5,7 +5,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from PyQt6.QtCore import QPoint
-from PyQt6.QtWidgets import QApplication, QStatusBar
+from PyQt6.QtWidgets import QApplication, QLabel, QStatusBar, QWidget
 
 from hardware_control.base.HCMainWindow import HCMainWindow
 from hardware_control.base.remote_access import AccessMode, RemoteAccess
@@ -27,6 +27,7 @@ def app(qapp, tmp_path):
     fake = MagicMock()
     fake.settings_restore.mode = "off"
     fake.remote_access = RemoteAccess("gui", tmp_path)
+    fake.dummy = False
     fake.set_remote_access = fake.remote_access.configure
     return fake
 
@@ -114,11 +115,60 @@ def main_window(app):
     return HCMainWindow(app=app)
 
 
-def test_no_status_bar_is_created(app):
+def test_the_status_bar_always_exists(app):
     window = main_window(app)
-    assert window.remote_access_indicator is None
-    assert window.findChild(QStatusBar) is None
+    statusbar = window.findChild(QStatusBar)
+    assert statusbar is not None
+    assert window.remote_access_indicator.parent() is statusbar
     assert "Remote Access" in [a.text() for a in window.bar.actions()]
+
+
+def first_widget(statusbar):
+    """The widget at the left of a status bar."""
+    widgets = [w for w in statusbar.findChildren(QWidget) if w.parent() is statusbar]
+    return min(widgets, key=lambda w: w.x())
+
+
+def test_indicator_is_at_the_left(app):
+    window = main_window(app)
+    window.statusBar().addPermanentWidget(QLabel("right"))
+    window.statusBar().addWidget(QLabel("left"))
+    window.resize(800, 300)
+    window.show()
+    QApplication.processEvents()
+    assert first_widget(window.statusBar()) is window.remote_access_indicator
+    window.close()
+
+
+def test_indicator_at_the_left_of_an_own_status_bar(app):
+    window = main_window(app)
+    statusbar = QStatusBar()
+    statusbar.addWidget(QLabel("left"))
+    window.setStatusBar(statusbar)
+    window.resize(800, 300)
+    window.show()
+    QApplication.processEvents()
+    assert first_widget(statusbar) is window.remote_access_indicator
+    assert len(statusbar.findChildren(RemoteAccessIndicator)) == 1
+    window.close()
+
+
+def test_no_indicator_if_not_wanted(app):
+    window = HCMainWindow(app=app, remote_access_indicator=False)
+    assert window.remote_access_indicator is None
+    window.statusBar()
+    window.setStatusBar(QStatusBar())
+    assert window.remote_access_indicator is None
+    assert window.findChildren(RemoteAccessIndicator) == []
+
+
+def test_remove_remote_access_indicator(app):
+    window = main_window(app)
+    window.remove_remote_access_indicator()
+    assert window.remote_access_indicator is None
+    window.statusBar()
+    window.setStatusBar(QStatusBar())
+    assert window.findChildren(RemoteAccessIndicator) == []
 
 
 def test_menu_opens_popup(app):

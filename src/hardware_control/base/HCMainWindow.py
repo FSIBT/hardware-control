@@ -68,8 +68,8 @@ class HCMainWindow(QMainWindow):
          - What ``hc-query`` and AI assistants are allowed to do, see
            :doc:`/remote_access`
        * - Status bar
-         - Shows the remote access, and small widgets of your own, see
-           :meth:`add_to_status_bar`
+         - Shows the remote access mode at the left, and small widgets of your own,
+           see :meth:`add_to_status_bar`
        * - Ctrl+C in the terminal
          - Closes the program
 
@@ -81,9 +81,17 @@ class HCMainWindow(QMainWindow):
        An existing App. By default, the window creates one
     dummy
        Simulate all instruments, only used without ``app``
+    remote_access_indicator
+       Show the remote access mode at the left of the status bar. See also
+       :meth:`remove_remote_access_indicator`
     """
 
-    def __init__(self, app: App | None = None, dummy: bool = False):
+    def __init__(
+        self,
+        app: App | None = None,
+        dummy: bool = False,
+        remote_access_indicator: bool = True,
+    ):
         if app is None:
             app = App(dummy=dummy)
         self.app = app
@@ -91,6 +99,7 @@ class HCMainWindow(QMainWindow):
         super().__init__()
 
         self.remote_access_indicator = None
+        self._show_remote_access = remote_access_indicator
         self.remote_access_popup = RemoteAccessPopup(self.app, self)
 
         # Make the main window object into an app class variable
@@ -98,6 +107,8 @@ class HCMainWindow(QMainWindow):
         self.app.main_window = self
 
         self.add_menu()
+        # always, so that the remote access mode can be seen
+        self.statusBar()
 
         self.app.aboutToQuit.connect(self.close)
         signal.signal(signal.SIGINT, self.ctrl_c)
@@ -133,12 +144,26 @@ class HCMainWindow(QMainWindow):
         self.statusBar().addPermanentWidget(widget)
 
     def _add_remote_access_indicator(self, statusbar) -> None:
-        """Add the indicator, which only exists if the program uses a status bar."""
+        """Add the indicator at the left of the status bar, once."""
+        if not self._show_remote_access:
+            return
         indicator = self.remote_access_indicator
         if indicator is not None and indicator.parent() is statusbar:
             return
         self.remote_access_indicator = RemoteAccessIndicator(self.app, statusbar)
-        statusbar.addPermanentWidget(self.remote_access_indicator)
+        # a message of statusBar().showMessage() covers it while it is shown
+        statusbar.insertWidget(0, self.remote_access_indicator)
+
+    def remove_remote_access_indicator(self) -> None:
+        """Do not show the remote access mode in the status bar."""
+        self._show_remote_access = False
+        indicator = self.remote_access_indicator
+        self.remote_access_indicator = None
+        if indicator is not None:
+            if indicator.parent() is not None:
+                indicator.parent().removeWidget(indicator)
+            indicator.setParent(None)
+            indicator.deleteLater()
 
     def show_remote_access(self) -> None:
         """Open the popup to change the remote access settings."""
