@@ -22,7 +22,8 @@ class Status(StrEnum):
     DEFERRED = "deferred"
     """A hook sets the value later, e.g. a ramp."""
     SKIPPED = "skipped"
-    """The App runs in dummy mode, where nothing is set."""
+    """Not sent. Until 5.0 for every value in dummy mode; since 5.1 the App does not
+    use it any more, and it stays for programs that check for it."""
 
 
 @dataclass(frozen=True)

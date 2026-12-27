@@ -1663,10 +1663,6 @@ class App(QApplication):
                 Result(instrument, parameter, value, status, message), on_result
             )
 
-        # Don't try to set parameters in dummy mode
-        if self.dummy:
-            finish(Status.SKIPPED, "App is running in dummy mode")
-            return
         if self.stop_threads_event.is_set():
             finish(Status.FAILED, "App is stopping")
             return
