@@ -169,8 +169,8 @@ def test_errors_of_the_remote_program(setup):
     with pytest.raises(SimulationError, match="pressure"):
         sim.settings("far", pressure="high")
     assert gauge.active_faults() == {}
-    # an id that failed is used again
-    assert sim.trigger("far", "offline") == 1
+    # an id is used once, also if the fault did not start
+    assert sim.trigger("far", "offline") == 3
 
 
 def test_state_and_settings(setup):
@@ -232,3 +232,45 @@ def test_an_answer_that_cannot_be_sent(setup):
         sim.state("far")
     gauge._simulator.extra = {}
     assert sim.state("far") == {"rate": 0.0}
+
+
+def test_an_id_is_not_used_again_after_a_missing_answer(setup, monkeypatch):
+    sim, gauge, remote = setup
+    monkeypatch.setattr(SIMULATION, "REMOTE_TIMEOUT", 0.2)
+    monkeypatch.setattr(SIMULATION, "REMOTE_QUIET", 0.0)
+    remote.send(Set("SLOW", 1))
+    assert gauge.waiting.wait(5)
+    with pytest.raises(SimulationError, match="did not answer"):
+        sim.trigger("far", "leak", rate=1.0)
+    gauge.release.set()
+    # the remote program starts it late
+    assert wait_for(lambda: gauge.active_faults())
+    assert sim.trigger("near", "leak", rate=2.0) == 2
+    assert [(r["id"], r["instrument"]) for r in sim.active()] == [
+        (1, "far"),
+        (2, "near"),
+    ]
+    sim.clear(1)
+    assert gauge.active_faults() == {}
+
+
+def test_a_function_of_the_user_can_trigger_while_the_app_waits(setup):
+    """The App runs hooks and the like while it waits for the answer."""
+    sim, _gauge, _remote = setup
+    app = sim._app
+    read = app._read_messages
+    inner = []
+
+    def read_and_trigger(name, socket):
+        if not inner:
+            inner.append(sim.trigger("near", "offline"))
+        read(name, socket)
+
+    app._read_messages = read_and_trigger
+    outer = []
+    thread = threading.Thread(
+        target=lambda: outer.append(sim.trigger("far", "offline")), daemon=True
+    )
+    thread.start()
+    thread.join(5)
+    assert outer and inner and sorted(outer + inner) == [1, 2]

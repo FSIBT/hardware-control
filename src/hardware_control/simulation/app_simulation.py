@@ -209,6 +209,12 @@ class AppSimulation:
             raise SimulationError(f"{name}: {reply.error}")
         return reply.result
 
+    def _new_id(self) -> int:
+        """A new id for a remote instrument; it is used also if the request fails."""
+        with self._id_lock:
+            self._last_id += 1
+            return self._last_id
+
     def _fault_table(self, name: str) -> dict[str, tuple[dict[str, Any], str]]:
         """The faults of an instrument: (parameters, description) by name."""
         if self._remote(name) is not None:
@@ -262,6 +268,7 @@ class AppSimulation:
             for fault_name, fault in instrument.simulation_faults().items()
         ]
         for name in self._connected_remotes():
+            faults = self._ask(name, "faults")
             rows.extend(
                 {
                     "instrument": name,
@@ -269,7 +276,7 @@ class AppSimulation:
                     "parameters": row["parameters"],
                     "description": row["description"],
                 }
-                for fault_name, row in self._ask(name, "faults").items()
+                for fault_name, row in (faults or {}).items()
             )
         return rows
 
@@ -277,23 +284,23 @@ class AppSimulation:
         """Start a fault of an instrument and return its id."""
         remote = self._remote(instrument)
         target = None if remote is not None else self._instrument(instrument)
-        with self._id_lock:
-            # the App chooses the ids, also of instruments in other programs
-            fault_id = self._last_id + 1
-            if target is None:
-                self._ask(
-                    instrument,
-                    "trigger",
-                    fault_id=fault_id,
-                    fault=fault,
-                    parameters=params,
-                )
-            else:
+        if target is None:
+            # the App chooses the ids, also of instruments in other programs; it
+            # does not wait with the lock held, since it handles other messages
+            # meanwhile, and a remote program can start a fault whose answer was
+            # missing, so its id is used anyway
+            fault_id = self._new_id()
+            self._ask(
+                instrument, "trigger", fault_id=fault_id, fault=fault, parameters=params
+            )
+        else:
+            with self._id_lock:
+                fault_id = self._last_id + 1
                 try:
                     target.trigger_fault(fault_id, fault, params, self.clock.now())
                 except ValueError as e:
                     raise SimulationError(f"{instrument}: {e}") from None
-            self._last_id = fault_id
+                self._last_id = fault_id
         self._owners[fault_id] = instrument
         return fault_id
 
@@ -305,15 +312,19 @@ class AppSimulation:
         self._check()
         rows = []
         for name in self._connected_remotes():
-            rows.extend(
-                {
-                    "id": fault_id,
-                    "instrument": name,
-                    "fault": fault,
-                    "parameters": params,
-                }
-                for fault_id, fault, params in self._ask(name, "active")
-            )
+            for fault_id, fault, params in self._ask(name, "active"):
+                rows.append(
+                    {
+                        "id": fault_id,
+                        "instrument": name,
+                        "fault": fault,
+                        "parameters": params,
+                    }
+                )
+                # also one whose answer was missing can be cleared
+                self._owners.setdefault(fault_id, name)
+                with self._id_lock:
+                    self._last_id = max(self._last_id, fault_id)
         for name, instrument in self._instruments.items():
             for fault_id, (fault, params) in instrument.active_faults().items():
                 rows.append(
