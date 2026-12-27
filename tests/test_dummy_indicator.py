@@ -11,6 +11,8 @@ import hardware_control as hc
 from hardware_control.base.HCMainWindow import HCMainWindow
 from hardware_control.base.remote_access import RemoteAccess
 from hardware_control.base.remote_access_gui import RemoteAccessIndicator
+from hardware_control.base.status_button import StatusButton
+from hardware_control.gui.widgets.simulation import SimulationWidget
 from hardware_control.simulation import ManualClock
 from hardware_control.simulation.app_simulation import AppSimulation
 from hardware_control.simulation.dummy_indicator import DummyIndicator
@@ -93,7 +95,8 @@ def test_in_an_own_status_bar(qapp, tmp_path):
 
 
 def open_popup(indicator):
-    indicator.open_popup()
+    # the popup of a StatusButton, which a click no longer opens
+    StatusButton.open_popup(indicator)
     QApplication.processEvents()
     assert indicator.popup.isVisible()
 
@@ -139,3 +142,33 @@ def test_a_failing_simulation_does_not_stop_the_window(qapp, tmp_path):
     app.simulation.active.side_effect = RuntimeError("broken simulator")
     window = HCMainWindow(app=app)
     assert window.dummy_indicator is not None
+
+
+def test_click_opens_the_simulation_window(qapp, tmp_path):
+    indicator = DummyIndicator(fake_app(tmp_path))
+    indicator.click()
+    window = indicator.simulation_window
+    assert isinstance(window, SimulationWidget)
+    assert window.isWindow()
+    assert window.isVisible()
+    assert not indicator.popup.isVisible()
+    window.close()
+
+
+def test_second_click_raises_the_same_window(qapp, tmp_path):
+    indicator = DummyIndicator(fake_app(tmp_path))
+    indicator.click()
+    window = indicator.simulation_window
+    indicator.click()
+    assert indicator.simulation_window is window
+    assert len(indicator.findChildren(SimulationWidget)) == 1
+    window.close()
+
+
+def test_closed_window_opens_again(qapp, tmp_path):
+    indicator = DummyIndicator(fake_app(tmp_path))
+    indicator.click()
+    indicator.simulation_window.close()
+    indicator.click()
+    assert indicator.simulation_window.isVisible()
+    indicator.simulation_window.close()
