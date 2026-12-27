@@ -91,7 +91,7 @@ class SRS_DG535(Instrument):
             "TRIGGER_MODE",
             read_command="TM",
             set_command="TM {}",
-            dummy_return="Burst",
+            dummy_return="3",
             type=str,
         )
         self.add_lookup(
@@ -103,7 +103,7 @@ class SRS_DG535(Instrument):
             "TRIGGER_EDGE",
             read_command="TS",
             set_command="TS {}",
-            dummy_return="POS",
+            dummy_return="1",
             type=str,
             restore=True,
         )
@@ -164,7 +164,7 @@ class SRS_DG535(Instrument):
                 f"CH{inst_ch_name}_OUTPUT_MODE",
                 read_command=f"OM {channel}",
                 set_command=f"OM {channel},{{}}",
-                dummy_return="VAR",
+                dummy_return="3",
                 type=str,
                 restore=True,
             )
@@ -201,7 +201,7 @@ class SRS_DG535(Instrument):
                 f"CH{inst_ch_name}_TRIGGER_IMPEDANCE",
                 read_command=f"TZ {channel}",
                 set_command=f"TZ {channel},{{}}",
-                dummy_return="50-OHMS",
+                dummy_return="0",
                 type=str,
                 restore=True,
             )
@@ -217,7 +217,7 @@ class SRS_DG535(Instrument):
                 read_command=f"DT {channel}",
                 set_command=partial(self._set_delay, channel),
                 post_hooks=[substring_hook(2, None)],
-                dummy_return="0.5",
+                dummy_return="1,0.5",
                 type=float,
                 unit="s",
                 restore=True,
@@ -231,7 +231,7 @@ class SRS_DG535(Instrument):
                     substring_hook(None, 1),
                     self.numeric_to_alpha,
                 ],
-                dummy_return="T0",
+                dummy_return="1,0.5",
                 type=str,
                 choices=self._REFERENCES,
                 restore=True,
