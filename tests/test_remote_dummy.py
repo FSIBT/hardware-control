@@ -294,6 +294,28 @@ def test_a_busy_remote_program_does_not_hide_the_others(setup, monkeypatch, capl
     assert caplog.text.count("far did not answer") == 1
 
 
+def test_dropped_world_values_are_a_warning_once(setup, monkeypatch, caplog):
+    _sim, _gauge, remote = setup
+    send = remote.send
+
+    def full(message):
+        raise zmq.Again()
+
+    monkeypatch.setattr(remote, "send", full)
+    for _ in range(3):
+        remote.push_world({"PRESSURE": 5e-5})
+    warnings = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warnings) == 1
+    assert "values of the world were dropped" in warnings[0].getMessage()
+    # once a message gets through, the next drop is a warning again
+    monkeypatch.setattr(remote, "send", send)
+    remote.push_world({"PRESSURE": 5e-5})
+    monkeypatch.setattr(remote, "send", full)
+    remote.push_world({"PRESSURE": 5e-5})
+    assert len([r for r in caplog.records if r.levelname == "WARNING"]) == 2
+    monkeypatch.setattr(remote, "send", send)
+
+
 def test_lists_wait_only_a_short_time(setup, monkeypatch):
     """The fault tab and the status bar ask every second."""
     sim, gauge, remote = setup

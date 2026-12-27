@@ -673,6 +673,7 @@ class ZMQRemoteAdapter:
         self._next_hello = 0.0
         self._ask_version = 0.0
         self._last_error = ""
+        self._world_dropped = False
         self._start()
 
     def _start(self) -> None:
@@ -771,7 +772,12 @@ class ZMQRemoteAdapter:
         try:
             self.send(Simulation(0, "world", arguments))
         except (zmq.ZMQError, MessageError) as e:
-            logger.debug(f"'{self.name}': the values of the world were dropped: {e}")
+            # a warning once, the world tries again every step
+            log = logger.debug if self._world_dropped else logger.warning
+            log(f"'{self.name}': the values of the world were dropped: {e}")
+            self._world_dropped = True
+        else:
+            self._world_dropped = False
 
     def forget_simulation(self, number: int) -> None:
         """Drop the reply to a request, also one that arrives later."""
