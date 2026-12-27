@@ -28,6 +28,7 @@ STATE_COLORS = {
     "offline": "red",
     "not responding": "darkorange",
     "stopped": "red",
+    "dummy mode differs": "red",
 }
 STATE_HELP = {
     "online": "The instrument answers.",
@@ -37,6 +38,10 @@ STATE_HELP = {
         "waiting for an answer of the instrument."
     ),
     "stopped": "The thread of this instrument ended, see the log for the reason.",
+    "dummy mode differs": (
+        "The instrument runs in another program, which runs in dummy mode while this "
+        "App does not, or the other way round. The App does not use it."
+    ),
 }
 UNKNOWN = "–"
 

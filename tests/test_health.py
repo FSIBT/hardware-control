@@ -203,6 +203,20 @@ def test_remote_instrument_that_is_not_running(app):
 
 
 @needs_app
+def test_remote_instrument_of_the_other_mode(app, monkeypatch):
+    from hardware_control.gui.widgets.health import STATE_COLORS, STATE_HELP
+
+    monkeypatch.setattr(app, "dummy", True)
+    app.add_remote_instrument("far", "127.0.0.1:1", timeout=0)
+    remote = app._remote_instruments["far"]
+    assert remote.dummy is True
+    remote.dummy_differs = True
+    (far,) = HealthMonitor(app).collect()[1]
+    assert far.state == "dummy mode differs"
+    assert "dummy mode" in STATE_HELP[far.state] and far.state in STATE_COLORS
+
+
+@needs_app
 def test_widget_collects_only_while_visible(app):
     app.add_instrument(Driver("good"))
     app.add_instrument(Driver("bad", reachable=False))

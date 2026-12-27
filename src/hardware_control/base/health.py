@@ -26,7 +26,8 @@ class InstrumentHealth:
     remote: bool
     """The instrument runs in another program"""
     state: str
-    """"online", "offline", "not responding" or "stopped" (the thread ended)"""
+    """"online", "offline", "not responding", "stopped" (the thread ended) or "dummy
+    mode differs" (the instrument runs in another program, in the other mode)"""
     last_message: float | None
     """Seconds since the last message from the instrument"""
     queue: int | None
@@ -123,6 +124,8 @@ class HealthMonitor:
         state = "online" if self.app.is_online(name) else "offline"
         remote = name in self.app._remote_instruments
         dropped = self.app.get_dropped_data(name)
+        if remote and self.app._remote_instruments[name].dummy_differs:
+            state = "dummy mode differs"
         if remote or adapter is None:
             return InstrumentHealth(name, remote, state, age, None, None, dropped)
 
