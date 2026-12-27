@@ -11,6 +11,7 @@ from hardware_control.base import messages, zmq_helper
 from hardware_control.base.Instrument import Instrument
 from hardware_control.base.messages import Command, Get, Set, Value
 from hardware_control.base.parameter import Parameter
+from hardware_control.base.result import Status
 from hardware_control.base.ZMQRemoteAdapter import ZMQRemoteAdapter, ZMQSingleInstrument
 from hardware_control.remote import HardwareControlClient
 
@@ -79,8 +80,8 @@ class Remote:
         return not self.thread.is_alive() and self.driver.closed
 
 
-def adapter(context, remote, name="PSU", token=None):
-    return ZMQRemoteAdapter(name, remote.address, context, token)
+def adapter(context, remote, name="PSU", token=None, dummy=False):
+    return ZMQRemoteAdapter(name, remote.address, context, token, dummy=dummy)
 
 
 def connect(context, remote, **kwargs):
@@ -354,3 +355,111 @@ def test_an_app_gets_the_instrument_back_after_the_other_one_crashed(context):
     assert first.check() and not first.connected
     second.subscriber.close(linger=0)  # without a message that it is gone
     assert wait_for(first.check, timeout=15) and first.connected
+
+
+def test_a_dummy_app_uses_a_dummy_remote_program(context):
+    remote = Remote(dummy=True)
+    app = connect(context, remote, dummy=True)
+    assert not app.dummy_differs
+    assert remote.driver._dummy
+    app.send(Set("V", 5, number=1))
+    answers = [m for m in received(app) if isinstance(m, messages.Answer)]
+    assert [(a.number, a.status) for a in answers] == [(1, Status.DONE)]
+    app.join()
+    assert remote.ended()
+
+
+@pytest.mark.parametrize(("app_dummy", "remote_dummy"), [(True, False), (False, True)])
+def test_other_mode_stays_offline(context, caplog, app_dummy, remote_dummy):
+    remote = Remote(dummy=remote_dummy, keep_running=True)
+    app = adapter(context, remote, dummy=app_dummy)
+    assert not wait_for(app.check, timeout=0.5)
+    assert not app.connected and app.dummy_differs
+    assert caplog.text.count("dummy mode") >= 2  # in the App and the remote program
+    lines = [r.message for r in caplog.records if "dummy mode" in r.message]
+    assert len(lines) == 2, lines  # each logged once
+    # the remote program still takes an App of its mode
+    same = connect(context, remote, dummy=remote_dummy)
+    same.join()
+    app.join()
+
+
+def test_a_remote_program_without_the_flag_is_not_dummy(context, caplog):
+    """Version 5.0 does not know dummy mode; it may run real hardware."""
+    import msgspec
+
+    with context.socket(zmq.ROUTER) as old:
+        port = old.bind_to_random_port("tcp://127.0.0.1")
+        app = ZMQRemoteAdapter("PSU", f"127.0.0.1:{port}", context, dummy=True)
+        hello = []
+
+        def asked():
+            app.check()
+            try:
+                client, _, *parts = old.recv_multipart(zmq.NOBLOCK)
+            except zmq.Again:
+                return False
+            if parts == [b"VERSION"]:
+                return False
+            hello.append((client, messages.decode(parts)))
+            return True
+
+        assert wait_for(asked)
+        client, message = hello[0]
+        assert message.dummy is True
+        # it must not take the instrument from another App
+        assert message.replace is False
+        welcome = {"type": "welcome", "reads": ["V"], "sets": [], "commands": []}
+        old.send_multipart(
+            [client, messages.topic("PSU"), bytes([5]), msgspec.msgpack.encode(welcome)]
+        )
+        wait_for(app.check, timeout=0.5)
+        assert not app.connected and app.dummy_differs
+        assert "dummy mode" in caplog.text
+        app.join()
+
+
+def test_a_dummy_app_does_not_take_a_real_instrument(context):
+    remote = Remote(keep_running=True)
+    real = connect(context, remote)
+    dummy = adapter(context, remote, dummy=True)
+    assert not wait_for(dummy.check, timeout=0.5)
+    real.send(Set("V", 1))
+    assert wait_for(lambda: remote.driver.calls == [1])
+    assert not any(isinstance(m, messages.Refused) for m in received(real))
+    dummy.join()
+    real.join()
+
+
+def test_a_dummy_app_takes_a_dummy_instrument_from_another_dummy_app(context):
+    remote = Remote(dummy=True, keep_running=True)
+    first = connect(context, remote, dummy=True)
+    connect(context, remote, dummy=True)
+    for message in received(first):  # done by the App
+        if not isinstance(message, Value):
+            first.handle(message)
+    assert first.check() and not first.connected and not first.dummy_differs
+
+
+def test_restarted_in_the_right_mode_it_connects(context):
+    remote = Remote()
+    app = adapter(context, remote, dummy=True)
+    assert not wait_for(app.check, timeout=0.5)
+    assert app.dummy_differs
+    stop = adapter(context, remote)  # ends the remote program
+    assert wait_for(lambda: stop.check() and stop.connected)
+    stop.join()
+    assert remote.ended()
+    Remote(remote.address, dummy=True)
+    assert wait_for(app.check) and app.connected and not app.dummy_differs
+
+
+def test_a_new_app_clears_the_faults(context):
+    remote = Remote(dummy=True, keep_running=True)
+    driver = remote.driver
+    first = connect(context, remote, dummy=True)
+    driver.trigger_fault(7, "offline", {}, 0.0)
+    first.join()
+    assert wait_for(lambda: remote.thread.is_alive() and driver.active_faults())
+    connect(context, remote, dummy=True)
+    assert wait_for(lambda: driver.active_faults() == {})

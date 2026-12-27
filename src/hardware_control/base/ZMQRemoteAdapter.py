@@ -48,6 +48,7 @@ from .messages import (
 )
 from .parameter import Parameter
 from .stream import AppReceiver
+from ..simulation.clock import Clock
 from .zmq_helper import (
     add_ZMQ_message_to_queue,
     adapter_step,
@@ -181,6 +182,9 @@ class ZMQSingleInstrument:
         ``python -c "import secrets; print(secrets.token_urlsafe())"``
     keep_running
         Wait for the next App when the App is closed, instead of returning
+    dummy
+        Run the instrument in dummy mode, with its simulator. Only an App in dummy mode
+        can use it then, and only an App that is not in dummy mode can use it without.
     """
 
     def __init__(
@@ -189,11 +193,18 @@ class ZMQSingleInstrument:
         address: str,
         token: str | None = None,
         keep_running: bool = False,
+        dummy: bool = False,
     ) -> None:
         check_token(token, instrument.name)
         self.instrument = instrument
         self.name = instrument.name
         self.keep_running = keep_running
+        self.dummy = dummy
+        self.clock = Clock()
+        # Apps of the other mode that were refused, to log this once for each
+        self._refused_apps: set[str] = set()
+        if dummy:
+            self._start_simulation()
         self.online = False
         self.next_connection_check = 0.0
         self.app_closed = False
@@ -240,6 +251,23 @@ class ZMQSingleInstrument:
         finally:
             safe_cleanup("Closing the instrument", self.instrument.close, self.name)
             self._cleanup_zmq_resources()
+
+    def _start_simulation(self) -> None:
+        self.instrument._dummy = True
+        try:
+            self.instrument.start_simulation(self.clock)
+        except Exception as e:
+            # it runs on, as in an App in dummy mode
+            logger.error(f"{self.name}: runs without its simulator: {e}")
+            self.instrument._clock = self.clock
+            self.instrument._simulator = None
+
+    def _clear_faults(self) -> None:
+        """The faults belong to the App that started them."""
+        now = self.clock.now()
+        for fault_id in list(self.instrument.active_faults()):
+            self.instrument.clear_fault(fault_id, now)
+            logger.info(f"'{self.name}': fault {fault_id} of the last app was cleared")
 
     @property
     def max_poll_timeout(self) -> int:
@@ -369,7 +397,13 @@ class ZMQSingleInstrument:
     def _connect_app(self, client: bytes, topic: bytes, hello: Hello) -> None:
         """Use a new App. This replaces an earlier one, e.g. one that crashed."""
         if topic != messages.topic(self.name):
-            self._reply(client, Refused(f"the instrument there is '{self.name}'"))
+            self._reply(
+                client,
+                Refused(f"the instrument there is '{self.name}'", dummy=self.dummy),
+            )
+            return
+        if hello.dummy != self.dummy:
+            self._refuse_other_mode(client, hello)
             return
         old = self.zmq_publisher.client
         if old is not None and hello.app != self.app:
@@ -378,17 +412,23 @@ class ZMQSingleInstrument:
             if self.zmq_publisher.lost:
                 logger.warning(f"'{self.name}': the app that used it is gone")
             elif not hello.replace:
-                self._reply(client, Refused("another app uses it", busy=True))
+                self._reply(
+                    client, Refused("another app uses it", busy=True, dummy=self.dummy)
+                )
                 return
             else:
                 logger.warning(
                     f"'{self.name}': another app connected, no longer listening to the first one"
                 )
-                self._reply(old, Refused("another app uses it now", busy=True))
+                self._reply(
+                    old, Refused("another app uses it now", busy=True, dummy=self.dummy)
+                )
         if client != old:
             # The App already reported these as failed when it lost the connection
             self.priority_queue = {0: [], 1: [], 2: []}
         self._stop_streams()
+        if hello.app != self.app:
+            self._clear_faults()
         self.zmq_publisher.client = client
         self.zmq_publisher.lost = False
         self.app = hello.app
@@ -408,9 +448,21 @@ class ZMQSingleInstrument:
                     for command, arguments in self.instrument.command_arguments.items()
                 },
                 list(self.instrument.streams),
+                dummy=self.dummy,
             ),
         )
         check_adapter_online(self, repeat=True)
+
+    def _refuse_other_mode(self, client: bytes, hello: Hello) -> None:
+        """An App of the other mode must not use the instrument; its App stays."""
+        if self.dummy:
+            reason = "it runs in dummy mode and the app does not"
+        else:
+            reason = "the app runs in dummy mode and it does not"
+        if hello.app not in self._refused_apps:
+            self._refused_apps.add(hello.app)
+            logger.error(f"'{self.name}': refused an app, {reason}")
+        self._reply(client, Refused(reason, dummy=self.dummy, dummy_differs=True))
 
     def _disconnect_app(self) -> None:
         logger.info(f"'{self.name}': the app was closed")
@@ -463,6 +515,9 @@ class ZMQRemoteAdapter:
         The ZMQ context of the app
     token
         The token of the remote program, None if it has none
+    dummy
+        True if the App runs in dummy mode. The instrument is only used if the remote
+        program runs in the same mode; otherwise :attr:`dummy_differs` is True.
 
     Raises
     ------
@@ -473,13 +528,24 @@ class ZMQRemoteAdapter:
     """
 
     def __init__(
-        self, name: str, address: str, context: Any, token: str | None = None
+        self,
+        name: str,
+        address: str,
+        context: Any,
+        token: str | None = None,
+        dummy: bool = False,
     ) -> None:
         check_token(token, name)
         self.name = name
         self.address = address
         self.context = context
         self.token = token
+        self.dummy = dummy
+        # the remote program runs in the other mode, so the App does not use it
+        self.dummy_differs = False
+        # a dummy App only takes the instrument from another App once it knows that
+        # the remote program runs in dummy mode; version 5.0 may run real hardware
+        self._remote_dummy = False
         # the remote program can tell a lost connection from another App
         self.app = uuid.uuid4().hex
 
@@ -533,13 +599,15 @@ class ZMQRemoteAdapter:
             self.subscriber.close(linger)
             self.subscriber = None
 
-    def _retry_later(self, error: str = "") -> None:
+    def _retry_later(self, error: str = "", interval: float | None = None) -> None:
         """Log an error (only once) and connect again after some time."""
         if error and error != self._last_error:
             logger.error(f"Remote instrument '{self.name}' at {self.address}: {error}")
             self._last_error = error
         self._close()
-        self._next_try = time.monotonic() + RETRY_INTERVAL
+        self._next_try = time.monotonic() + (
+            RETRY_INTERVAL if interval is None else interval
+        )
 
     def send(self, message: Message) -> None:
         """Send a message to the instrument. This does not wait.
@@ -575,7 +643,8 @@ class ZMQRemoteAdapter:
 
         if self._handshake and now >= self._next_hello:
             # don't take the instrument back from the other app
-            self.send(Hello(self.app, replace=not self.replaced))
+            replace = not self.replaced and (self._remote_dummy or not self.dummy)
+            self.send(Hello(self.app, replace=replace, dummy=self.dummy))
             self._next_hello = now + BUSY_INTERVAL if self.replaced else float("inf")
         if self._handshake and now >= self._ask_version:
             self.subscriber.send_multipart(OLD_VERSION_QUESTION)
@@ -619,7 +688,13 @@ class ZMQRemoteAdapter:
 
     def handle(self, message: Message) -> None:
         """Handle a message about the connection."""
+        if isinstance(message, Welcome | Refused) and message.dummy != self.dummy:
+            if isinstance(message, Welcome) or message.dummy_differs:
+                self._other_mode(message.dummy)
+                return
         if isinstance(message, Welcome):
+            self._remote_dummy = message.dummy
+            self.dummy_differs = False
             self.parameters = (message.reads, message.sets, message.commands)
             self._describe(self.descriptions, message.descriptions)
             self.arguments = {
@@ -632,6 +707,16 @@ class ZMQRemoteAdapter:
             self._last_error = ""
         elif isinstance(message, Descriptions):
             self._describe(self.descriptions, message.descriptions)
+        elif (
+            isinstance(message, Refused)
+            and message.busy
+            and message.dummy
+            and self.dummy
+            and not self._remote_dummy
+        ):
+            # the first Hello did not replace the other App, the next one does
+            self._remote_dummy = True
+            self._next_hello = 0.0
         elif isinstance(message, Refused) and message.busy:
             if not self.replaced:
                 logger.error(
@@ -643,6 +728,15 @@ class ZMQRemoteAdapter:
             self._next_hello = time.monotonic() + BUSY_INTERVAL
         elif isinstance(message, Refused):
             self._retry_later(message.reason)
+
+    def _other_mode(self, remote_dummy: bool) -> None:
+        """The remote program runs in the other mode: keep it offline."""
+        self.dummy_differs = True
+        if remote_dummy:
+            error = "it runs in dummy mode and this App does not"
+        else:
+            error = "this App runs in dummy mode and it does not"
+        self._retry_later(f"{error}, so it stays offline", BUSY_INTERVAL)
 
     @staticmethod
     def _describe(old: dict[str, Parameter], new: dict[str, dict]) -> dict:
