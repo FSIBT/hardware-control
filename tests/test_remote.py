@@ -212,19 +212,16 @@ def test_set_in_dummy_mode():
     assert app.zmq_publisher.messages == [("PSU", Set("V_SET", "1", 1, 1, True))]
 
 
-def test_a_dummy_app_sends_nothing_to_a_remote_instrument():
-    """The other program may run real hardware; until it tells the App whether it
-    runs in dummy mode, a dummy App sends it neither values nor commands."""
+def test_a_dummy_app_sends_to_a_connected_remote_instrument():
+    """It is only connected if the other program runs in dummy mode too."""
     app = FakeApp(dummy=True)
     remote = Mock(connected=True)
     app._remote_instruments["PSU"] = remote
     results = []
     app._send_set_request("PSU", "V_SET", "1", on_result=results.append)
     app._send_command_request("PSU", "ON", on_result=results.append)
-    assert [r.status for r in results] == [Status.SKIPPED, Status.SKIPPED]
-    assert "another program" in results[0].message
-    remote.send.assert_not_called()
-    assert app.zmq_publisher.messages == []
+    assert results == []
+    assert [type(c.args[0]) for c in remote.send.call_args_list] == [Set, Command]
 
 
 def test_set_continues_after_error():
