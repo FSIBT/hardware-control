@@ -234,12 +234,13 @@ class Picoscope(Instrument):
                     status=Status.REJECTED,
                 )
                 return
-            self.ps.setSimpleTrigger(
-                trigSrc=channel,
-                threshold_V=level,
-                direction=params["edge"],
-                timeout_ms=self.timeout_ms,
-            )
+            if not self._dummy:  # in dummy mode there is no scope
+                self.ps.setSimpleTrigger(
+                    trigSrc=channel,
+                    threshold_V=level,
+                    direction=params["edge"],
+                    timeout_ms=self.timeout_ms,
+                )
             self.trigger_params = params
 
         return func
@@ -280,13 +281,14 @@ class Picoscope(Instrument):
 
         def func(value):
             params = {**self.channel_params[channel], param: value}
-            self.ps.setChannel(
-                channel=channel,
-                VRange=float(params["volts_div"]),
-                VOffset=float(params["offset"]),
-                coupling=params["coupling"],
-                probeAttenuation=float(params["probe_atten"]),
-            )
+            if not self._dummy:  # in dummy mode there is no scope
+                self.ps.setChannel(
+                    channel=channel,
+                    VRange=float(params["volts_div"]),
+                    VOffset=float(params["offset"]),
+                    coupling=params["coupling"],
+                    probeAttenuation=float(params["probe_atten"]),
+                )
             self.channel_params[channel] = params
 
         return func
@@ -297,9 +299,11 @@ class Picoscope(Instrument):
 
     def _set_timebase(self, value):
         timebase = max(float(value), 5e-6)
+        self.timebase = timebase
+        if self._dummy:  # there is no scope
+            return
         sampling_interval = timebase / self.record_length
         self.ps.setSamplingInterval(sampling_interval, timebase)
-        self.timebase = timebase
         # could not get normal readout mode to work, so using memory Segments and bulk readout
         self.ps.memorySegments(1)
         self.ps.setNoOfCaptures(1)
