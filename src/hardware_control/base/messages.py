@@ -90,17 +90,21 @@ class Hello(msgspec.Struct, tag="hello"):
     """An App wants to use an instrument that runs in another program.
 
     ``app`` is different for every App. Without ``replace``, an App that already uses
-    the instrument keeps it.
+    the instrument keeps it. ``dummy`` is True for an App in dummy mode; the remote
+    program refuses an App whose mode is not its own.
     """
 
     app: str
     replace: bool = True
+    dummy: bool = False
 
 
 class Welcome(msgspec.Struct, tag="welcome"):
     """The answer to :class:`Hello`: the parameters and commands of the instrument.
 
-    The descriptions are from :meth:`.parameter.Parameter.as_dict`.
+    The descriptions are from :meth:`.parameter.Parameter.as_dict`. ``dummy`` is True
+    if the remote program runs in dummy mode; version 5.0 does not send it, and counts
+    as not in dummy mode.
     """
 
     reads: list[str]
@@ -109,6 +113,7 @@ class Welcome(msgspec.Struct, tag="welcome"):
     descriptions: dict[str, dict] = {}
     arguments: dict[str, dict[str, dict]] = {}
     streams: list[str] = []
+    dummy: bool = False
 
 
 class Descriptions(msgspec.Struct, tag="descriptions"):
@@ -118,10 +123,16 @@ class Descriptions(msgspec.Struct, tag="descriptions"):
 
 
 class Refused(msgspec.Struct, tag="refused"):
-    """The App cannot use the instrument, for ``busy`` since another App does."""
+    """The App cannot use the instrument, for ``busy`` since another App does.
+
+    ``dummy`` is the mode of the remote program, and ``dummy_differs`` says that it is
+    not the mode of the App.
+    """
 
     reason: str
     busy: bool = False
+    dummy: bool = False
+    dummy_differs: bool = False
 
 
 class Stop(msgspec.Struct, tag="stop"):
