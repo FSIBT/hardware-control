@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- In dummy mode the post hooks of a driver run on `dummy_return`, which is now what the
+  instrument replies, e.g. `"#BD:00,CMD:OK,VAL:10.0"` for the CAEN R series. So dummy mode
+  also tests the parsing of a driver. All drivers in hardware-control are changed. A driver
+  of your own whose `dummy_return` is an already parsed value logs an error in dummy mode
+  that names the parameter, and needs the reply instead. Only dummy mode is affected
+- A value that is set in dummy mode is read back as it was set, without the post hooks
+
+### Fixed
+- The CAEN R series showed its currents in dummy mode as 15 A instead of 15 uA
+- Setting a value in dummy mode raised an error or logged one for the camera, the
+  Picoscope, the SRS DG535, and the Vortran Stradus
+
 ## [5.0.1] 2026-12-26
 
 ### Changed
