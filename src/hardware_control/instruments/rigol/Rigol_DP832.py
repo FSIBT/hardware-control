@@ -65,7 +65,7 @@ class Rigol_DP832(Instrument):
                 f"CH{channel}_ENABLE",
                 read_command=f"OUTPUT:STATE? CH{channel}",
                 set_command=f"OUTPUT:STATE CH{channel},{{}}",
-                dummy_return="False",
+                dummy_return="OFF",
                 type=bool,
             )
             self.add_lookup(f"CH{channel}_ENABLE", {"True": "ON", "False": "OFF"})
