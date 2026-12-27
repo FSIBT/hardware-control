@@ -6,6 +6,7 @@ from functools import wraps
 import json
 import logging
 import socket
+import threading
 import time
 from typing import Any
 import warnings
@@ -18,7 +19,8 @@ from pymodbus.client import ModbusTcpClient as ModbusClient
 from .hooks import create_converter, call_hooks, call_hooks_traced
 from ..simulation.blocks import Block
 from ..simulation.clock import Clock
-from ..simulation.simulator import NOT_SIMULATED, Simulator
+from ..simulation.faults import GENERIC_FAULTS, apply_value_faults
+from ..simulation.simulator import NOT_SIMULATED, Fault, Simulator
 from .parameter import check_arguments, Parameter
 from .result import Status
 from .stream import Stream, UserFunction
@@ -188,6 +190,11 @@ class Instrument:
         self._simulator: Simulator | None = None
         # parameters on which the simulator failed, to log this once
         self._bad_simulator: set[str] = set()
+        # generic faults in dummy mode: id -> (name, parameters, start time)
+        self._generic_faults: dict[int, tuple[str, dict, float]] = {}
+        # the values that frozen faults keep, by fault id
+        self._frozen_values: dict[int, Any] = {}
+        self._simulation_lock = threading.RLock()
 
         # type, unit, limits, and choices of all parameters
         self.descriptions: dict[str, Parameter] = {}
@@ -590,55 +597,82 @@ class Instrument:
         if parameter == "ONLINE":
             return self._online
 
-        value = None
         if self._dummy:
-            if self._simulator is not None:
-                try:
-                    value = self._simulator.get(parameter, self._clock.now())
-                except Exception as e:
-                    if parameter not in self._bad_simulator:
-                        self._bad_simulator.add(parameter)
-                        logger.exception(
-                            f"{self.name}: the simulator failed on '{parameter}': {e}"
-                        )
-                    return None
-                if value is not NOT_SIMULATED:
-                    value = self._dummy_reply(parameter, value)
-                    if value is not None and parameter in self.post_hooks:
-                        value = self._dummy_post_hooks(parameter, value)
-                    return self._convert(parameter, value)
-                value = None
-            if parameter in self._dummy_set_values:
-                return self._convert(parameter, self._dummy_set_values[parameter])
-            if parameter in self.dummy_returns:
-                value = self.dummy_returns[parameter]
-                if isinstance(value, Block):
-                    value = self._dummy_reply(
-                        parameter, value.value(self, self._clock.now())
-                    )
-                elif callable(value):
-                    value = value()
-                    if value is None:
-                        logger.error(
-                            "User-defined function for dummy mode returned None."
-                        )
+            return self._dummy_value(parameter)
+        # talk to the instrument
+        value = None
+        if parameter in self.read_commands:
+            if callable(self.read_commands[parameter]):
+                value = self.read_commands[parameter]()
             else:
-                logger.error(
-                    f"When calling 'Instrument.get_value': User requested parameter '{parameter}' in instrument '{self.name}' in dummy mode, but no dummy return was defined."
-                )
-            if value is not None and parameter in self.post_hooks:
-                value = self._dummy_post_hooks(parameter, value)
-        else:
-            # talk to the instrument
-            if parameter in self.read_commands:
-                if callable(self.read_commands[parameter]):
-                    value = self.read_commands[parameter]()
-                else:
-                    value = self.query(self.read_commands[parameter])
-            if parameter in self.post_hooks:
-                hooks = self.post_hooks[parameter]
-                value = call_hooks(hooks, value)
+                value = self.query(self.read_commands[parameter])
+        if parameter in self.post_hooks:
+            hooks = self.post_hooks[parameter]
+            value = call_hooks(hooks, value)
 
+        return self._convert(parameter, value)
+
+    def _dummy_value(self, parameter: str) -> Any:
+        """The value of a parameter in dummy mode, with the active faults."""
+        with self._simulation_lock:
+            faults = list(self._generic_faults.items())
+        if any(name == "not_responding" for _, (name, _, _) in faults):
+            return None
+        mine = [
+            (fault_id, fault)
+            for fault_id, fault in faults
+            if fault[1].get("parameter") == parameter
+        ]
+        for fault_id, (name, _params, _start) in mine:
+            if name == "frozen" and fault_id in self._frozen_values:
+                return self._frozen_values[fault_id]
+        value = apply_value_faults(
+            self._dummy_get(parameter),
+            [fault for _, fault in mine],
+            self._clock.now(),
+        )
+        for fault_id, (name, _params, _start) in mine:
+            if name == "frozen":
+                self._frozen_values[fault_id] = value
+        return value
+
+    def _dummy_get(self, parameter: str) -> Any:
+        """The value of a parameter in dummy mode, without faults."""
+        value = None
+        if self._simulator is not None:
+            try:
+                value = self._simulator.get(parameter, self._clock.now())
+            except Exception as e:
+                if parameter not in self._bad_simulator:
+                    self._bad_simulator.add(parameter)
+                    logger.exception(
+                        f"{self.name}: the simulator failed on '{parameter}': {e}"
+                    )
+                return None
+            if value is not NOT_SIMULATED:
+                value = self._dummy_reply(parameter, value)
+                if value is not None and parameter in self.post_hooks:
+                    value = self._dummy_post_hooks(parameter, value)
+                return self._convert(parameter, value)
+            value = None
+        if parameter in self._dummy_set_values:
+            return self._convert(parameter, self._dummy_set_values[parameter])
+        if parameter in self.dummy_returns:
+            value = self.dummy_returns[parameter]
+            if isinstance(value, Block):
+                value = self._dummy_reply(
+                    parameter, value.value(self, self._clock.now())
+                )
+            elif callable(value):
+                value = value()
+                if value is None:
+                    logger.error("User-defined function for dummy mode returned None.")
+        else:
+            logger.error(
+                f"When calling 'Instrument.get_value': User requested parameter '{parameter}' in instrument '{self.name}' in dummy mode, but no dummy return was defined."
+            )
+        if value is not None and parameter in self.post_hooks:
+            value = self._dummy_post_hooks(parameter, value)
         return self._convert(parameter, value)
 
     def start_simulation(
@@ -656,8 +690,78 @@ class Instrument:
             raise RuntimeError(f"{self.name}: a simulation runs only in dummy mode")
         self._clock = clock
         simulator = simulator or self.simulator
+        if simulator is not None:
+            clash = set(simulator.faults) & set(GENERIC_FAULTS)
+            if clash:
+                raise ValueError(
+                    f"{simulator.__name__}: the fault {sorted(clash)[0]!r} is one "
+                    "that every instrument has"
+                )
         self._simulator = simulator(self, **settings) if simulator else None
         self._bad_simulator.clear()
+
+    def simulation_faults(self) -> dict[str, Fault]:
+        """The faults this instrument offers in dummy mode, generic ones first."""
+        read = sorted(set(self.read_commands) | set(self.dummy_returns))
+        settable = sorted(self.set_commands)
+        faults = {}
+        for name, fault in GENERIC_FAULTS.items():
+            if "parameter" in fault.parameters:
+                choices = settable if name == "refuse_set" else read
+                fault = Fault(
+                    fault.description, **{**fault.parameters, "parameter": choices}
+                )
+            faults[name] = fault
+        if self._simulator is not None:
+            faults.update(self._simulator.faults)
+        return faults
+
+    def trigger_fault(
+        self, fault_id: int, name: str, params: dict[str, Any], now: float
+    ) -> None:
+        """Start a fault in dummy mode; ValueError if it or its parameters are wrong."""
+        if not self._dummy:
+            raise RuntimeError(f"{self.name}: faults exist only in dummy mode")
+        if name in GENERIC_FAULTS:
+            params = self.simulation_faults()[name].check(params)
+            with self._simulation_lock:
+                self._generic_faults[fault_id] = (name, params, now)
+            return
+        if self._simulator is None:
+            raise ValueError(
+                f"{self.name} has no fault {name!r}; it has {sorted(GENERIC_FAULTS)}"
+            )
+        self._simulator.trigger(fault_id, name, params, now)
+
+    def clear_fault(self, fault_id: int, now: float) -> None:
+        """Stop a fault that :meth:`trigger_fault` started."""
+        with self._simulation_lock:
+            self._frozen_values.pop(fault_id, None)
+            if self._generic_faults.pop(fault_id, None) is not None:
+                return
+        if self._simulator is not None:
+            self._simulator.clear(fault_id, now)
+
+    def active_faults(self) -> dict[int, tuple[str, dict]]:
+        """The faults that are active now, by id: (name, parameters)."""
+        with self._simulation_lock:
+            active = {
+                fault_id: (name, params)
+                for fault_id, (name, params, _start) in self._generic_faults.items()
+            }
+        if self._simulator is not None:
+            with self._simulator.lock:
+                active.update(self._simulator.active)
+        return active
+
+    def _has_fault(self, name: str, parameter: str | None = None) -> bool:
+        """Whether a generic fault is active, for ``parameter`` if given."""
+        with self._simulation_lock:
+            return any(
+                fault == name
+                and (parameter is None or params.get("parameter") == parameter)
+                for fault, params, _start in self._generic_faults.values()
+            )
 
     def _dummy_reply(self, parameter: str, value: float) -> Any:
         """Turn the number of a block into the reply of the instrument."""
@@ -773,6 +877,15 @@ class Instrument:
         its limits and choices. Then all pre-hooks of the parameter are called.
         """
         if parameter in self.set_commands:
+            if self._dummy and self._generic_faults:
+                if self._has_fault("not_responding"):
+                    return
+                if self._has_fault("refuse_set", parameter):
+                    self.report_problem(
+                        f"{parameter} was not set: refused (simulated fault)",
+                        status=Status.REJECTED,
+                    )
+                    return
             try:
                 value = self.descriptions[parameter].check(value)
             except ValueError as e:
@@ -1077,6 +1190,10 @@ class Instrument:
         bool
             True if instrument is online, False otherwise
         """
+        if self._dummy and self._generic_faults and self._has_fault("offline"):
+            self._online = False
+            return False
+
         # Check if this method has been overridden in a subclass
         # If so, call the overridden version for backward compatibility
         if type(self).try_connect is not Instrument.try_connect:
