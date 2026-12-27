@@ -16,6 +16,10 @@ from ...base.hooks import splitter, format_float
 logger = logging.getLogger(__name__)
 
 
+# the waveform of a channel in dummy mode, as in the reply to C1:BSWV?
+_DUMMY_WAVE = "WVTP,SQUARE,FRQ,100HZ,AMP,2V,OFST,0V"
+
+
 def _number(name: str, unit: str):
     """Create a hook that finds a number in a reply, e.g. 'FRQ,1000HZ'.
 
@@ -63,7 +67,7 @@ class Siglent_SDG(Instrument):
                 read_command=f"C{ch}:OUTP?",
                 set_command=f"C{ch}:OUTP {{}}",
                 post_hooks=[splitter([0]), splitter([-1], delimiter=" ")],
-                dummy_return="True",
+                dummy_return=f"C{ch}:OUTP ON,LOAD,HZ",
                 type=bool,
             )
             self.add_lookup(f"CH{ch}_ENABLE", {"True": "ON", "False": "OFF"})
@@ -73,7 +77,7 @@ class Siglent_SDG(Instrument):
                 read_command=f"C{ch}:BSWV?",
                 set_command=f"C{ch}:BSWV WVTP,{{}}",
                 post_hooks=[splitter([1])],
-                dummy_return="Square",
+                dummy_return=f"C{ch}:BSWV {_DUMMY_WAVE}",
                 type=str,
                 restore=True,
             )
@@ -97,7 +101,7 @@ class Siglent_SDG(Instrument):
                 set_command=f"C{ch}:BSWV FRQ,{{}}",
                 pre_hooks=[format_float(".6E")],
                 post_hooks=[_number("FRQ", "HZ")],
-                dummy_return="100",
+                dummy_return=f"C{ch}:BSWV {_DUMMY_WAVE}",
                 type=float,
                 unit="Hz",
                 restore=True,
@@ -109,7 +113,7 @@ class Siglent_SDG(Instrument):
                 set_command=f"C{ch}:BSWV AMP,{{}}",
                 pre_hooks=[format_float(".6E")],
                 post_hooks=[_number("AMP", "V")],
-                dummy_return="2",
+                dummy_return=f"C{ch}:BSWV {_DUMMY_WAVE}",
                 type=float,
                 unit="V",
                 restore=True,
@@ -121,7 +125,7 @@ class Siglent_SDG(Instrument):
                 set_command=f"C{ch}:BSWV OFST,{{}}",
                 pre_hooks=[format_float(".6E")],
                 post_hooks=[_number("OFST", "V")],
-                dummy_return="0",
+                dummy_return=f"C{ch}:BSWV {_DUMMY_WAVE}",
                 type=float,
                 unit="V",
                 restore=True,
@@ -132,7 +136,7 @@ class Siglent_SDG(Instrument):
                 read_command=f"C{ch}:OUTP?",
                 set_command=f"C{ch}:OUTP LOAD,{{}}",
                 post_hooks=[splitter([2])],
-                dummy_return="Hi-Z",
+                dummy_return=f"C{ch}:OUTP ON,LOAD,HZ",
                 type=str,
                 restore=True,
             )
