@@ -50,12 +50,19 @@ When defining these parameters and commands, you can also add custom
 hooks that act before calling a command, before setting a value,
 and/or after reading a value.
 
-We also implemented a 'dummy' mode for instruments, in which they will
-return pre-defined data (that can be random), which can be good for
-debugging while not connected to any instruments. The return values
-for 'dummy' mode can be set in the driver to either a constant value
-or a python function (to, for example, return a random value). The
-value can also later be overwritten by the user.
+In dummy mode (`--dummy`) a program runs without its instruments. A
+parameter then returns its `dummy_return`: what the instrument would reply
+to the read command, e.g. `"#BD:00,CMD:OK,VAL:10.0"` for the CAEN R series.
+The post hooks of the driver run on it as on a real reply, so dummy mode
+also tests the parsing of the driver. `dummy_return` can also be a function,
+e.g. for random values, which returns such a reply. A value that is set in
+dummy mode is read back as it was set. Set functions of a driver (a
+`set_command` that is a function) are called in dummy mode too, and must not
+use the connection then (check `self._dummy`).
+
+`tests/test_driver_descriptions.py` checks every driver in dummy mode: it
+reads every parameter, and sets every parameter that can be set and reads it
+back. Add a new driver to its `DRIVERS` list.
 
 The reason we remap the instrument's command syntax to new command
 names in the `add_parameter` and `add_command` functions is to ensure
