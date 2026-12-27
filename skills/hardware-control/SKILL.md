@@ -228,8 +228,9 @@ table = hc.Dataset.load(filename).to_pandas()  # also for .csv, .h5, and .parque
 3. A program that runs and has remote access switched on (menu "Remote Access") can be read with
    `uv run hc-query list` and `uv run hc-query get supply.CH1_V_OUT`.
 4. Check how the program reacts when something goes wrong: in dummy mode, trigger faults with
-   `app.simulation.trigger("supply", "offline")`, or `drift`, `frozen`, `offset`, `refuse_set`
-   with `parameter=`; `app.simulation.faults()` lists them all. A
+   `app.simulation.trigger("supply", "offline")`, or e.g.
+   `app.simulation.trigger("supply", "drift", parameter="CH1_V_OUT", rate=0.1)`;
+   `app.simulation.faults()` lists all faults with their parameters. A
    `hardware_control.simulation.World` couples simulated instruments, e.g. a pressure that
    follows a heater current. Use it only in dummy mode (`if app.dummy:`). See
    https://hardware-control.readthedocs.io/en/latest/simulation.html.
