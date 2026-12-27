@@ -172,6 +172,8 @@ parameters, shows the active faults with a button to clear each, and changes the
 of the simulators. A click on "Dummy" in the status bar opens it as a window. See
 {doc}`gui/widgets/simulation`.
 
+![SimulationWidget](images/widgets/simulation.png){.hc-shot width=700px}
+
 ```python
 SimulationWidget(app)
 ```

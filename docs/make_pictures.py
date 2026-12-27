@@ -158,6 +158,8 @@ def widget_window():
     app.add_instrument(inst.Keysight_4000X("scope", "192.168.0.5:5025"))
     app.add_instrument(inst.Adam_6015("adam", "192.168.0.6:1025"))
     app.set_name("sensor", "CHA_READ_TEMP", "Sample")
+    # an active fault for the picture of SimulationWidget
+    app.simulation.trigger("sensor", "drift", parameter="CHA_READ_TEMP", rate=0.5)
     app.set_name("sensor", "CHB_READ_TEMP", "Shield")
     app.set_name("supply", "CH1_V_OUT", "Heater voltage")
     data = hc.Dataset("temperatures", app)
@@ -210,6 +212,7 @@ def widget_window():
         ),
         "hc_widgets": (everything, (520, 295)),
         "health": (w.HealthWidget(app), (820, 260)),
+        "simulation": (w.SimulationWidget(app), (820, 420)),
         "plot": (w.PlotTool(app, "temperatures"), (820, 480)),
         "scan_widget": (
             w.ScanWidget(
