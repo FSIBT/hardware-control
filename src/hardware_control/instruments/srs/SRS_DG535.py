@@ -243,6 +243,8 @@ class SRS_DG535(Instrument):
 
     def _change_delay(self, channel: str, relative_to=None, delay=None) -> None:
         """Set the channel the delay refers to, or the delay, and keep the other."""
+        if self._dummy:  # nothing to ask, and the value set is read back
+            return
         reply = self.query(f"DT {channel}")
         if reply is None:
             self.report_problem("delay not set, the present one is not known")
