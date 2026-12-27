@@ -79,10 +79,12 @@ Trigger and clear them where it suits you:
 
   ```python
   fault = sim.trigger("sensor", "drift", parameter="CHA_READ_TEMP", rate=0.5)
+  sim["caen"].kill(channel=0)  # the same, with completion of the faults
   sim.active()  # the active faults
   sim.clear(fault)  # or sim.clear() for all of them
   sim.state("caen")  # the inner state of a simulator
   sim.settings("caen", trip_time=2)  # change a setting of a simulator
+  sim.use("caen", CaenSimulator, trip_time=5)  # a new simulator for an instrument
   ```
 
 - From the command line with `hc-query faults`, `hc-query trigger ...`, and
