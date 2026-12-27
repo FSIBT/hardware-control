@@ -82,7 +82,7 @@ class LakeshoreBase(Instrument):
                 read_command=f"INCRV? {channel}",
                 set_command=partial(self.set_on_off, channel),
                 post_hooks=[lambda value: int(value) != 0],
-                dummy_return="True",
+                dummy_return="1",
                 type=bool,
                 restore=True,
             )
