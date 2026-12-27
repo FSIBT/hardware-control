@@ -13,7 +13,8 @@ Example::
 
 Every 0.1 s the App asks the world what its targets read, and sends these values
 to the instruments, also to those in other programs. The inputs are the values the
-App has: the value read, or, for a parameter that is only set, the value set. The
+App has: the value read, or, for a parameter that is only set, the value set. So
+the App must read the inputs, e.g. for a widget, a dataset, or ``on_change``. The
 values of the targets are in the units of the instrument, like those of a
 simulator: they go through ``dummy_reply``, the post hooks, and the faults of the
 instrument.
