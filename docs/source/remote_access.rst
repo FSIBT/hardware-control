@@ -506,8 +506,10 @@ Only in dummy mode and with full access, the requests for the simulation:
 * **trigger_fault**: ``{"command": "trigger_fault", "instrument": "caen", "fault": "over_current", "parameters": {"channel": 0}}`` gives ``{"id": 1}``
 * **clear_faults**: ``{"command": "clear_faults", "id": 1}``, or without ``id`` for all
 * **get_simulation**: ``{"command": "get_simulation", "instrument": "caen"}`` gives
-  ``{"settings": {...}, "state": {...}, "active": [...]}``; ``settings`` is null
-  for an instrument without a simulator
+  ``{"settings": {...}, "settings_text": {...}, "state": {...}, "active": [...]}``;
+  ``settings`` is null for an instrument without a simulator, and ``settings_text``
+  has each setting as Python text, e.g. ``"{0: 5000000.0}"``, since JSON turns number
+  keys into text
 * **set_simulation**: ``{"command": "set_simulation", "instrument": "caen", "settings": {"load": "{0: 5e6}"}}``;
   a text value for a setting that is no text is read as a Python value, since JSON
   has no objects with number keys
