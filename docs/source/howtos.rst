@@ -10,6 +10,7 @@ How To
    widget_gallery.md
    virtual_instruments.md
    plots_and_alarms.md
+   simulation.md
    pictures_and_traces.md
    after_a_crash.md
    troubleshooting.md
