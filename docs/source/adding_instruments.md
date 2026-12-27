@@ -105,6 +105,8 @@ The class attribute `settings` holds the defaults of the settings, which the fau
 and `app.simulation.settings(...)` change, e.g. `settings = {"trip_time": 1.0}`. A new
 value must be of the kind of its default (a number for a number, a dict for a dict);
 extend `check_settings(values)` for more checks, as the CAEN simulator does for `load`.
+How a program uses the faults, and how a world couples simulated instruments, is in
+[Simulation and dummy mode](simulation.md).
 
 `tests/test_driver_descriptions.py` checks every driver in dummy mode: it
 reads every parameter, and sets every parameter that can be set and reads it
