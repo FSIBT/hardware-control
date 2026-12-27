@@ -34,6 +34,7 @@ if sys.version_info >= (3, 15):
         PlotTool,
         Qtconsole,
         ScanWidget,
+        SimulationWidget,
         StatusTool,
         TracePlotter,
         alarm_widgets,
@@ -49,6 +50,7 @@ if sys.version_info >= (3, 15):
         plot,
         qtconsole,
         scan_widget,
+        simulation,
         trace_plotter,
     )
     import hardware_control.gui.controls as controls
