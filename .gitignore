@@ -27,3 +27,6 @@ autosave_*
 .env
 .envx
 .envrc
+
+# design documents and plans of AI coding assistants stay local
+docs/superpowers/
