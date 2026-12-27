@@ -101,6 +101,11 @@ class SupplySimulator(Simulator):
 `instruments/caen/caen_simulator.py` is a complete example, with ramps, a
 current limit, trips, and faults that `app.simulation` triggers.
 
+The class attribute `settings` holds the defaults of the settings, which the fault tab
+and `app.simulation.settings(...)` change, e.g. `settings = {"trip_time": 1.0}`. A new
+value must be of the kind of its default (a number for a number, a dict for a dict);
+extend `check_settings(values)` for more checks, as the CAEN simulator does for `load`.
+
 `tests/test_driver_descriptions.py` checks every driver in dummy mode: it
 reads every parameter, and sets every parameter that can be set and reads it
 back. Add a new driver to its `DRIVERS` list.
