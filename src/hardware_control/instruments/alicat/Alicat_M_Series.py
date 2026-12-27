@@ -5,6 +5,7 @@
 """
 
 import random
+import types
 
 from ...base import Instrument
 from ..utility import (
@@ -27,6 +28,12 @@ def _modbus_registers_to_float(r):
     value = (a << 16) + b
     value = converter_ulong_to_IEEE754(value)
     return value
+
+
+def _dummy_registers():
+    """Return a modbus reply with a random value, for dummy mode."""
+    value = random.randint(0, 10)
+    return types.SimpleNamespace(registers=_IEEE754_converter_to_ulong_pair(value))
 
 
 class Alicat_M_Series(Instrument):
@@ -60,7 +67,7 @@ class Alicat_M_Series(Instrument):
             set_command=f"write_registers:1009:{{}}:{self.unit}",
             pre_hooks=[_IEEE754_converter_to_ulong_pair],
             post_hooks=[_modbus_registers_to_float],
-            dummy_return=lambda: random.randint(0, 10),
+            dummy_return=_dummy_registers,
             type=float,
             unit="sccm",
         )
@@ -68,7 +75,7 @@ class Alicat_M_Series(Instrument):
             "PRESSURE",
             read_command=f"read_input_registers:1202:2:{self.unit}",
             post_hooks=[_modbus_registers_to_float],
-            dummy_return=lambda: random.randint(0, 10),
+            dummy_return=_dummy_registers,
             type=float,
             unit="Torr",
         )
