@@ -114,10 +114,24 @@ class CaenSimulator(Simulator):
 
     def update_settings(self, now: float, **values: Any) -> None:
         """Bring every channel up to ``now`` with the old load, then change it."""
+        # before the channels advance, so that a wrong value changes nothing
+        self.check_settings(values)
         with self.lock:
             for channel in range(len(self.channels)):
                 self.channel(channel, now)
             super().update_settings(now, **values)
+
+    def check_settings(self, values: dict[str, Any]) -> None:
+        """Also check that ``load`` maps channels to ohm, e.g. ``{0: 5e6}``."""
+        super().check_settings(values)
+        load = values.get("load", {})
+        for channel, ohm in load.items():
+            if not isinstance(channel, int) or isinstance(channel, bool):
+                raise ValueError(f"load: the channel {channel!r} is not a number")
+            if not isinstance(ohm, int | float) or isinstance(ohm, bool) or ohm <= 0:
+                raise ValueError(
+                    f"load: {ohm!r} for channel {channel} is not a resistance in ohm"
+                )
 
     def load(self, channel: int) -> float:
         return float(self.settings["load"].get(channel, DEFAULT_LOAD))

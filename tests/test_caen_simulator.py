@@ -236,3 +236,23 @@ def test_a_set_current_reads_back_as_it_was_set(clock):
     hv = caen(clock)
     hv["CH0_I_SET"] = 5e-6
     assert hv["CH0_I_SET"] == 5e-6
+
+
+@pytest.mark.parametrize(
+    "load", [5e6, {0: "much"}, {"0": 5e6}, {0: -1.0}, {0: True}, [5e6]]
+)
+def test_a_wrong_load_is_refused_and_changes_nothing(clock, load):
+    hv = caen(clock)
+    hv["CH0_V_SET"] = 100
+    hv["CH0_ENABLE"] = True
+    with pytest.raises(ValueError, match="load"):
+        hv._simulator.update_settings(clock.now(), load=load)
+    assert hv._simulator.settings["load"] == {}
+    clock.advance(1000)
+    assert hv["CH0_V_OUT"] == pytest.approx(100)
+
+
+def test_a_load_with_numbers_is_taken(clock):
+    hv = caen(clock)
+    hv._simulator.update_settings(clock.now(), load={1: 5e6, 0: 10_000_000})
+    assert hv._simulator.settings["load"] == {1: 5e6, 0: 10_000_000}
