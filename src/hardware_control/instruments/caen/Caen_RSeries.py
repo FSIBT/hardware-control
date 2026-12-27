@@ -29,6 +29,15 @@ logger = logging.getLogger(__name__)
 _ERROR_REPLY = re.compile(r"\b(CMD|CH|PAR|VAL|LOC):ERR")
 
 
+# replies of a channel that is off, and of a value, for dummy mode
+_DUMMY_STATUS_OFF = "#BD:00,CMD:OK,VAL:00000"
+
+
+def _dummy_reply(value: str) -> str:
+    """Return the reply of the CAEN with a value."""
+    return f"#BD:00,CMD:OK,VAL:{value}"
+
+
 def _parse_instrument_response(value: str) -> str | None:
     """Return the value in a reply, or None if there is none."""
     # sockets return the control character as the two characters '\\r'
@@ -123,7 +132,7 @@ class Caen_RSeries(Instrument):
                 set_command=f"$BD:00,CMD:SET,CH:{channel},PAR:{{}}",
                 pre_hooks=[lambda value: "ON" if value else "OFF"],
                 post_hooks=[_create_parse_status(1)],
-                dummy_return="False",
+                dummy_return=_DUMMY_STATUS_OFF,
                 type=bool,
             )
 
@@ -134,7 +143,7 @@ class Caen_RSeries(Instrument):
                 post_hooks=[
                     _parse_instrument_response,
                 ],
-                dummy_return="20.0",
+                dummy_return=_dummy_reply("20.0"),
                 type=float,
                 unit="V",
                 restore=True,
@@ -155,7 +164,7 @@ class Caen_RSeries(Instrument):
                 read_command=f"$BD:00,CMD:MON,CH:{channel},PAR:RUP",
                 set_command=f"$BD:00,CMD:SET,CH:{channel},PAR:RUP,VAL:{{}}",
                 post_hooks=[_parse_instrument_response],
-                dummy_return="13.0",
+                dummy_return=_dummy_reply("13.0"),
                 type=float,
                 unit="V/s",
                 restore=True,
@@ -166,7 +175,7 @@ class Caen_RSeries(Instrument):
                 read_command=f"$BD:00,CMD:MON,CH:{channel},PAR:RDW",
                 set_command=f"$BD:00,CMD:SET,CH:{channel},PAR:RDW,VAL:{{}}",
                 post_hooks=[_parse_instrument_response],
-                dummy_return="13.0",
+                dummy_return=_dummy_reply("13.0"),
                 type=float,
                 unit="V/s",
                 restore=True,
@@ -177,7 +186,7 @@ class Caen_RSeries(Instrument):
                 read_command=f"$BD:00,CMD:MON,CH:{channel},PAR:RUP",  # not sure what the best to do here is
                 set_command=self._set_ramp_up_down(channel),
                 post_hooks=[_parse_instrument_response],
-                dummy_return="13.0",
+                dummy_return=_dummy_reply("13.0"),
                 type=float,
                 unit="V/s",
                 restore=True,
@@ -189,7 +198,7 @@ class Caen_RSeries(Instrument):
                 post_hooks=[
                     _parse_instrument_response,
                 ],
-                dummy_return="10.0",
+                dummy_return=_dummy_reply("10.0"),
                 type=float,
                 unit="V",
             )
@@ -201,7 +210,7 @@ class Caen_RSeries(Instrument):
                     _parse_instrument_response,
                     scaling_converter(1e-6),
                 ],
-                dummy_return="15.0",
+                dummy_return=_dummy_reply("15.0"),
                 type=float,
                 unit="A",
             )
@@ -211,7 +220,7 @@ class Caen_RSeries(Instrument):
                 read_command=f"$BD:00,CMD:MON,CH:{channel},PAR:VSET",
                 set_command=f"$BD:00,CMD:SET,CH:{channel},PAR:VSET,VAL:{{}}",
                 post_hooks=[_parse_instrument_response],
-                dummy_return="10.0",
+                dummy_return=_dummy_reply("10.0"),
                 type=float,
                 unit="V",
                 restore=True,
@@ -232,7 +241,7 @@ class Caen_RSeries(Instrument):
                     _parse_instrument_response,
                     scaling_converter(1e-6),
                 ],
-                dummy_return="15.0",
+                dummy_return=_dummy_reply("15.0"),
                 type=float,
                 unit="A",
                 restore=True,
@@ -245,7 +254,7 @@ class Caen_RSeries(Instrument):
                 post_hooks=[
                     _parse_instrument_response,
                 ],
-                dummy_return="KILL",
+                dummy_return=_dummy_reply("KILL"),
                 type=str,
                 choices=("KILL", "RAMP"),
                 restore=True,
@@ -259,7 +268,7 @@ class Caen_RSeries(Instrument):
                     format_int,
                     self._return_status,
                 ],
-                dummy_return=dict.fromkeys(self.status, False),
+                dummy_return=_DUMMY_STATUS_OFF,
                 type=dict,
             )
 
@@ -272,8 +281,10 @@ class Caen_RSeries(Instrument):
                     type=bool,
                 )
 
-    def dummy_status_return(self):
-        return bool(np.random.randint(10) == 0)
+    def dummy_status_return(self) -> str:
+        """Return a status where each bit is set with a probability of 1/10."""
+        status = sum(bit for bit in self.status.values() if np.random.randint(10) == 0)
+        return _dummy_reply(str(status))
 
     def _set_I_max(self, channel, value):
         self.max_I[channel] = float(value)
