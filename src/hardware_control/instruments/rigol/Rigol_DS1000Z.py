@@ -141,7 +141,7 @@ class Rigol_DS1000Z(Instrument):
             read_command="TRIG:EDG:SOUR?",
             set_command="TRIG:EDG:SOUR CHAN{}",
             post_hooks=[substring_hook(4, None)],
-            dummy_return="1",
+            dummy_return="CHAN1",
             type=int,
             choices=(1, 2, 3, 4),
             restore=True,
@@ -174,7 +174,7 @@ class Rigol_DS1000Z(Instrument):
                 f"CH{ch}_ON-OFF",
                 read_command=f"CHAN{ch}:DISP?",
                 set_command=f"CHAN{ch}:DISP {{}}",
-                dummy_return="True",
+                dummy_return="1",
                 type=bool,
                 restore=True,
             )
@@ -193,7 +193,7 @@ class Rigol_DS1000Z(Instrument):
                 f"CH{ch}_BW_LIM",
                 read_command=f"CHAN{ch}:BWL?",
                 set_command=f"CHAN{ch}:BWL {{}}",
-                dummy_return="True",
+                dummy_return="20M",
                 type=bool,
                 restore=True,
             )
