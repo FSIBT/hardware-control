@@ -88,7 +88,7 @@ class SRS_DG645(Instrument):
             "TRIGGER_SOURCE",
             read_command="TSRC?",
             set_command="TSRC {}",
-            dummy_return="INTERNAL",
+            dummy_return="0",
             type=str,
         )
         trigger_source = {
@@ -195,7 +195,7 @@ class SRS_DG645(Instrument):
                     substring_hook(None, 1),
                     self.numeric_to_alpha,
                 ],
-                dummy_return="T0",
+                dummy_return="0,+0.000000000000",
                 type=str,
                 restore=True,
             )
