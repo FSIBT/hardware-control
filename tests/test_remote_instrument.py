@@ -463,3 +463,29 @@ def test_a_new_app_clears_the_faults(context):
     assert wait_for(lambda: remote.thread.is_alive() and driver.active_faults())
     connect(context, remote, dummy=True)
     assert wait_for(lambda: driver.active_faults() == {})
+
+
+def test_a_new_program_at_the_address_is_not_known_to_be_dummy(context):
+    """A dummy program can be replaced by a 5.0 one with real hardware."""
+    remote = Remote(dummy=True)
+    app = connect(context, remote, dummy=True)
+    app.send(messages.Stop())
+    assert remote.ended()
+    assert wait_for(app.check) and not app.connected
+    with context.socket(zmq.ROUTER) as old:
+        old.bind(f"tcp://{remote.address}")
+        hello = []
+
+        def asked():
+            app.check()
+            try:
+                _, _, *parts = old.recv_multipart(zmq.NOBLOCK)
+            except zmq.Again:
+                return False
+            if parts != [b"VERSION"]:
+                hello.append(messages.decode(parts))
+            return bool(hello)
+
+        assert wait_for(asked)
+        assert hello[0].replace is False
+    app.join()

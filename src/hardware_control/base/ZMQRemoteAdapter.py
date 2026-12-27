@@ -649,6 +649,8 @@ class ZMQRemoteAdapter:
         self._close()
         self._handshake = False
         self._next_hello = 0.0
+        # another program can run at the address now, e.g. version 5.0
+        self._remote_dummy = False
         self.subscriber = self.context.socket(zmq.DEALER)
         self.subscriber.linger = 0
         # the GUI must never wait for the remote program
