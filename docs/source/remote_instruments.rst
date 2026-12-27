@@ -100,6 +100,7 @@ in the right mode, and the App connects within a few seconds. A remote program o
 instruments: its faults, settings and state are sent to the remote program. The App
 waits up to 2 s for the answer. If the remote program is busy for longer, for example in
 a slow command, the request fails, and requests to it fail at once for the next 10 s.
+Lists of faults, e.g. in the fault tab, leave such a program out meanwhile.
 Only ``app.simulation.use()``, which needs a class of your program, does not work for a
 remote instrument. The faults belong to the App: when another App connects, the remote
 program clears them.
