@@ -25,6 +25,8 @@ class AdamBase(Instrument):
         self._encoding = "ascii"
         self.buffer_length = 200
         self.connection_tries = 0
+        # UDP has no connection: only an answer shows that the module is there
+        self.check_connection_commands = "#01"
 
         self.addr = (self.ip_addr, self.port_no)
         if self.connection_type != Instrument.SOCKET:
@@ -53,7 +55,7 @@ class AdamBase(Instrument):
                 return
             if output == ">\r":
                 return
-        except TimeoutError:
+        except OSError:  # no answer, or e.g. the host cannot be reached
             self._online = False
 
     def query(self, command: str) -> None:
@@ -77,7 +79,7 @@ class AdamBase(Instrument):
                 return
             output = output[1:-1]
             return output
-        except TimeoutError:
+        except OSError:  # no answer, or e.g. the host cannot be reached
             self._online = False
 
     def establish_connection(self) -> bool:

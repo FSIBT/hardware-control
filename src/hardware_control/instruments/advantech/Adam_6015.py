@@ -64,9 +64,11 @@ class Adam_6015(AdamBase):
 
     def query(self, cmd: str):
         """Unique 'query' function for querying an Adam 6015."""
+        if self.device is None:
+            return None
         try:
             self.device.sendall(b"#01\r")
             value = self.device.recv(self.buffer_length)
             return value
-        except TimeoutError:
+        except OSError:  # no answer, or e.g. the host cannot be reached
             self._online = False
