@@ -349,3 +349,13 @@ def test_an_error_in_clear_is_shown(qapp):
     app.simulation.clear = MagicMock(side_effect=RuntimeError("stuck"))
     widget.clear(None)
     assert "RuntimeError: stuck" in widget.message.text()
+
+
+def test_trigger_with_a_failing_refresh_returns_the_id(qapp, caplog):
+    app = fake_app()
+    widget = SimulationWidget(app)
+    app.simulation.active = MagicMock(side_effect=RuntimeError("broken"))
+    widget.select("supply", "offline")
+    assert widget.trigger() == 1
+    widget.clear(1)
+    assert len([r for r in caplog.records if r.exc_info]) == 1

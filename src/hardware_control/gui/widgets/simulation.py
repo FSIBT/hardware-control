@@ -290,7 +290,7 @@ class SimulationWidget(QWidget):
             self._show_message(self._unexpected(e), error=True)
             return None
         self._show_message(f"Fault {fault_id} started: {instrument} {fault}")
-        self.refresh()
+        self._refresh()
         return fault_id
 
     def clear(self, fault_id: int | None) -> None:
@@ -307,7 +307,7 @@ class SimulationWidget(QWidget):
                 if fault_id is None
                 else f"Fault {fault_id} cleared"
             )
-        self.refresh()
+        self._refresh()
 
     def refresh(self) -> None:
         """Show the active faults; the table is only rebuilt when they changed."""
