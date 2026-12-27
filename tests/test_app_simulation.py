@@ -201,3 +201,11 @@ def test_a_simulator_that_cannot_start_is_logged_and_left_out(caplog):
     assert any(
         "renamed" in r.message and "PRESSURE" in r.message for r in caplog.records
     )
+
+
+def test_a_failed_trigger_uses_no_id():
+    sim, _gauge = simulation()
+    with pytest.raises(SimulationError):
+        sim.trigger("gauge", "melt")
+    assert sim.trigger("gauge", "offline") == 1
+    assert sim.trigger("gauge", "offline") == 2

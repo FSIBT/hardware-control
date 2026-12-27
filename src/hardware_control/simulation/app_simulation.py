@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import itertools
 import logging
+import threading
 from typing import TYPE_CHECKING, Any
 
 from .clock import Clock
@@ -41,7 +41,8 @@ class AppSimulation:
         self._app = app
         self.clock: Clock = Clock()
         self._instruments: dict[str, Instrument] = {}
-        self._ids = itertools.count(1)
+        self._last_id = 0
+        self._id_lock = threading.Lock()
         # which instrument has a fault, by id
         self._owners: dict[int, str] = {}
 
@@ -96,11 +97,13 @@ class AppSimulation:
     def trigger(self, instrument: str, fault: str, **params: Any) -> int:
         """Start a fault of an instrument and return its id."""
         target = self._instrument(instrument)
-        fault_id = next(self._ids)
-        try:
-            target.trigger_fault(fault_id, fault, params, self.clock.now())
-        except ValueError as e:
-            raise SimulationError(f"{instrument}: {e}") from None
+        with self._id_lock:
+            fault_id = self._last_id + 1
+            try:
+                target.trigger_fault(fault_id, fault, params, self.clock.now())
+            except ValueError as e:
+                raise SimulationError(f"{instrument}: {e}") from None
+            self._last_id = fault_id
         self._owners[fault_id] = instrument
         return fault_id
 
