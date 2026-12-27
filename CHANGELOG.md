@@ -16,7 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A `Simulator` makes a driver behave like the instrument in dummy mode. Its methods answer
   parameters with `@simulates("CH{channel}_V_OUT")`, take values that were set with
   `@simulates_set`, and see commands with `@simulates_call`. `Instrument.simulator` names
-  it, and it can offer faults
+  it, and it can offer faults and settings; a setting must be of the kind of its default,
+  and `check_settings` can check more
 - Every instrument offers faults in dummy mode: offline, not responding, a frozen reading,
   an offset, a drift, and a refused value
 - `app.simulation` triggers, lists and clears faults, shows the state of a simulator,
