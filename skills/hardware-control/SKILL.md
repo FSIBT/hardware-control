@@ -94,6 +94,10 @@ class MySupply(hc.Instrument):
 ```
 
 - `read_command` and `set_command` can be functions instead of text.
+- `dummy_return` is what the instrument replies (or a function returning it): in dummy mode the
+  post hooks run on it as on a real reply, e.g. `"VAL:10.0"` for a parser that strips `VAL:`. A
+  set function must not use the connection when `self._dummy` is True. In hardware-control itself,
+  add the driver to `DRIVERS` in `tests/test_driver_descriptions.py`, which checks it in dummy mode.
 - Use the parameter names of similar drivers, so that the same controls work.
 - For another connection than a socket or VISA, override `establish_connection` (create
   `self.device`, return `True` or `False`), never `try_connect`. Send what is always needed after
