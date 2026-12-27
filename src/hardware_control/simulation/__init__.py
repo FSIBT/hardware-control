@@ -10,6 +10,7 @@ from .simulator import (
     simulates_call,
     simulates_set,
 )
+from .world import World
 
 __all__ = [
     "NOT_SIMULATED",
@@ -24,4 +25,5 @@ __all__ = [
     "simulates",
     "simulates_call",
     "simulates_set",
+    "World",
 ]

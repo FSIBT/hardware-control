@@ -14,6 +14,10 @@ from .clock import Clock
 if TYPE_CHECKING:
     from ..base.Instrument import Instrument
     from .simulator import Fault, Simulator
+    from .world import World
+
+# the name of the world in the lists of faults
+WORLD = "world"
 
 
 logger = logging.getLogger(__name__)
@@ -128,6 +132,10 @@ class AppSimulation:
         self._owners: dict[int, str] = {}
         # programs whose missing answer was logged, to log it once
         self._unanswered: set[str] = set()
+        self._world: World | None = None
+        # instruments that have values of the world
+        self._world_targets: set[str] = set()
+        self._world_failed = False
 
     @property
     def clock(self) -> Clock:
@@ -140,6 +148,65 @@ class AppSimulation:
         if self._instruments:
             raise SimulationError("replace the clock before instruments are added")
         self._clock = clock
+
+    @property
+    def world(self) -> World | None:
+        """The :class:`~.world.World` that couples the instruments, or None.
+
+        Replacing it gives the instruments back their own values, and ends the
+        faults of the last world.
+        """
+        return self._world
+
+    @world.setter
+    def world(self, world: World | None) -> None:
+        self._check()
+        if world is not None and WORLD in self._instruments:
+            raise SimulationError(
+                f"an instrument is called {WORLD!r}, which is the name of the world"
+            )
+        if self._world is not None:
+            now = self.clock.now()
+            for fault_id in list(self._world.active):
+                self._world.clear(fault_id, now)
+                self._owners.pop(fault_id, None)
+        self._push({}, set(self._world_targets))
+        self._world = world
+        self._world_failed = False
+
+    def step(self) -> None:
+        """Send what the world computes to the instruments; the App calls it."""
+        if self._world is None or not self._app.dummy:
+            return
+        try:
+            values = self._world.step(self.clock.now())
+        except Exception as e:
+            if not self._world_failed:
+                self._world_failed = True
+                logger.error(f"the world failed: {type(e).__name__}: {e}")
+            return
+        self._world_failed = False
+        by_instrument: dict[str, dict[str, Any]] = {}
+        for (instrument, parameter), value in values.items():
+            by_instrument.setdefault(instrument, {})
+            if value is not None:
+                by_instrument[instrument][parameter] = value
+        self._push(by_instrument, set(self._world_targets) | set(by_instrument))
+
+    def _push(self, values: dict[str, dict[str, Any]], instruments: set[str]) -> None:
+        """Replace the world values of ``instruments``; the others are forgotten."""
+        remotes = self._remotes()
+        self._world_targets = set()
+        for name in instruments:
+            mine = values.get(name, {})
+            if name in self._instruments:
+                self._instruments[name].set_world_values(mine, replace=True)
+            elif name in remotes:
+                remotes[name].push_world(mine, clear=True)
+            else:
+                continue
+            if mine:
+                self._world_targets.add(name)
 
     def add(self, instrument: Instrument) -> None:
         """Simulate an instrument of the App with the clock; dummy mode only."""
@@ -169,6 +236,10 @@ class AppSimulation:
     def _remotes(self) -> dict[str, Any]:
         """The connections to instruments in other programs, by name."""
         return getattr(self._app, "_remote_instruments", {})
+
+    def _is_world(self, name: str) -> bool:
+        self._check()
+        return name == WORLD and self._world is not None
 
     def _remote(self, name: str) -> Any | None:
         """The connection to an instrument in another program, None for one of ours."""
@@ -239,6 +310,11 @@ class AppSimulation:
 
     def _fault_table(self, name: str) -> dict[str, tuple[dict[str, Any], str]]:
         """The faults of an instrument: (parameters, description) by name."""
+        if self._is_world(name):
+            return {
+                fault_name: (fault.parameters, fault.description)
+                for fault_name, fault in self._world.faults.items()  # type: ignore[union-attr]
+            }
         if self._remote(name) is not None:
             return {
                 fault: (row["parameters"], row["description"])
@@ -263,7 +339,8 @@ class AppSimulation:
     def _ipython_key_completions_(self) -> list[str]:
         if not self._app.dummy:
             return []
-        return [*self._instruments, *self._remotes()]
+        world = [WORLD] if self._world is not None else []
+        return [*self._instruments, *self._remotes(), *world]
 
     def __repr__(self) -> str:
         if not self._app.dummy:
@@ -289,6 +366,16 @@ class AppSimulation:
             for name, instrument in self._instruments.items()
             for fault_name, fault in instrument.simulation_faults().items()
         ]
+        if self._world is not None:
+            rows.extend(
+                {
+                    "instrument": WORLD,
+                    "fault": fault_name,
+                    "parameters": _describe(fault),
+                    "description": fault.description,
+                }
+                for fault_name, fault in self._world.faults.items()
+            )
         for name in self._connected_remotes():
             faults = self._ask_for_list(name, "faults")
             rows.extend(
@@ -304,8 +391,11 @@ class AppSimulation:
 
     def trigger(self, instrument: str, fault: str, **params: Any) -> int:
         """Start a fault of an instrument and return its id."""
-        remote = self._remote(instrument)
-        target = None if remote is not None else self._instrument(instrument)
+        if self._is_world(instrument):
+            remote, target = None, self._world
+        else:
+            remote = self._remote(instrument)
+            target = None if remote is not None else self._instrument(instrument)
         if target is None:
             # the App chooses the ids, also of instruments in other programs; it
             # does not wait with the lock held, since it handles other messages
@@ -319,7 +409,10 @@ class AppSimulation:
             with self._id_lock:
                 fault_id = self._last_id + 1
                 try:
-                    target.trigger_fault(fault_id, fault, params, self.clock.now())
+                    if target is self._world:
+                        target.trigger(fault_id, fault, params, self.clock.now())
+                    else:
+                        target.trigger_fault(fault_id, fault, params, self.clock.now())
                 except ValueError as e:
                     raise SimulationError(f"{instrument}: {e}") from None
                 self._last_id = fault_id
@@ -357,6 +450,18 @@ class AppSimulation:
                         "parameters": params,
                     }
                 )
+        if self._world is not None:
+            with self._world.lock:
+                active = dict(self._world.active)
+            rows.extend(
+                {
+                    "id": fault_id,
+                    "instrument": WORLD,
+                    "fault": fault,
+                    "parameters": params,
+                }
+                for fault_id, (fault, params) in active.items()
+            )
         return sorted(rows, key=lambda row: row["id"])
 
     def clear(self, fault_id: int | None = None) -> None:
@@ -368,6 +473,10 @@ class AppSimulation:
             for instrument in self._instruments.values():
                 for one in list(instrument.active_faults()):
                     instrument.clear_fault(one, now)
+            if self._world is not None:
+                cleared.add(WORLD)
+                for one in list(self._world.active):
+                    self._world.clear(one, now)
             errors = []
             for name in self._connected_remotes():
                 try:
@@ -386,12 +495,18 @@ class AppSimulation:
             raise SimulationError(f"no fault with the id {fault_id}")
         if name in self._instruments:
             self._instruments[name].clear_fault(fault_id, now)
+        elif name == WORLD:
+            if self._world is not None:
+                self._world.clear(fault_id, now)
         else:
             self._ask(name, "clear", fault_id=fault_id)
         del self._owners[fault_id]
 
     def state(self, instrument: str) -> dict[str, Any]:
         """The inner state of the simulator of an instrument, empty without one."""
+        if self._is_world(instrument):
+            with self._world.lock:  # type: ignore[union-attr]
+                return self._world.state()  # type: ignore[union-attr]
         if self._remote(instrument) is not None:
             return self._ask(instrument, "state")
         simulator = self._instrument(instrument)._simulator
