@@ -172,3 +172,15 @@ def test_a_fault_is_checked_started_and_stopped(clock):
     m._simulator.clear(1, 0)
     assert m._simulator.stuck is None
     assert m._simulator.active == {}
+
+
+def test_a_method_can_answer_several_patterns(clock):
+    class Both(Simulator):
+        @simulates("CH0_V")
+        @simulates("CH0_SET")
+        def both(self, now):
+            return 5
+
+    m = meter(clock, Both)
+    assert m["CH0_V"] == 5
+    assert m["CH0_SET"] == 5

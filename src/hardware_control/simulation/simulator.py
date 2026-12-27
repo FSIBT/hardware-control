@@ -42,7 +42,9 @@ _KINDS = ("get", "set", "call")
 
 def _mark(kind: str, pattern: str) -> Callable[[Callable], Callable]:
     def decorator(function: Callable) -> Callable:
-        function._hc_simulates = (kind, pattern)  # type: ignore[attr-defined]
+        # a method can answer several patterns
+        marks = getattr(function, "_hc_simulates", [])
+        function._hc_simulates = [(kind, pattern), *marks]  # type: ignore[attr-defined]
         return function
 
     return decorator
@@ -53,7 +55,9 @@ def simulates(pattern: str) -> Callable[[Callable], Callable]:
 
     ``{channel}`` in the pattern matches digits and is passed as an int; any
     other field such as ``{name}`` matches letters, digits and _ and is passed
-    as a str. Return :data:`NOT_SIMULATED` to use the ``dummy_return``.
+    as a str. Return :data:`NOT_SIMULATED` to use the ``dummy_return``. The
+    first pattern that matches a parameter wins, in the order of the class, so
+    put a general pattern such as ``"CH{channel}_{name}"`` last.
     """
     return _mark("get", pattern)
 
@@ -149,12 +153,9 @@ class Simulator:
                 if name in seen:
                     continue
                 seen.add(name)
-                mark = getattr(function, "_hc_simulates", None)
-                if mark is None:
-                    continue
-                kind, pattern = mark
-                regex, types = _compile(pattern)
-                handlers[kind].append((regex, types, name, pattern))
+                for kind, pattern in getattr(function, "_hc_simulates", []):
+                    regex, types = _compile(pattern)
+                    handlers[kind].append((regex, types, name, pattern))
         cls._handlers = handlers
 
     def __init__(self, instrument: Instrument, **settings: Any) -> None:
