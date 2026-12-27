@@ -24,8 +24,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The CAEN R series has a simulator: the outputs ramp, the set current into a load limits
   them, and a channel trips after a time at the limit. Faults: over current, a slow ramp,
   and kill
+- In dummy mode the Python tab has `sim`: `sim["caen"].over_current(channel=0)` triggers a
+  fault, with tab completion, `sim` lists the active faults, and `sim.clear()` clears them
+- In dummy mode the status bar shows "Dummy" with the number of active faults
 
 ### Changed
+- `HCMainWindow` always has a status bar, with the remote access mode at the left. Until
+  now it showed it at the right, and only in programs that used a status bar.
+  `HCMainWindow(remote_access_indicator=False)` and `remove_remote_access_indicator()`
+  hide it
 - In dummy mode the App sends values that are set to the instruments, so that set
   functions run and simulators see them. Until now it answered every set with `skipped`.
   Instruments in another program still get neither values nor commands from an App in
@@ -38,6 +45,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A value that is set in dummy mode is read back as it was set, without the post hooks
 
 ### Fixed
+- `hooks.scaling_converter` with a scale such as 1e-6 gave 4.9999999999999996e-06 for 5,
+  e.g. for a current of the CAEN R series; it now gives 5e-06
 - The CAEN R series showed its currents in dummy mode as 15 A instead of 15 uA
 - Setting a value in dummy mode raised an error or logged one for the camera, the
   Picoscope, the SRS DG535, and the Vortran Stradus
