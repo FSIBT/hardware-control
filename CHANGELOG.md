@@ -33,8 +33,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   "Simulation")`
 - In dummy mode the status bar shows "Dummy" with the number of active faults; a click
   opens `SimulationWidget` as a window
+- In dummy mode, with full remote access, hc-query has `faults`, `trigger`, `clear` and
+  `simulation`, and hc-mcp the tools `list_faults`, `trigger_fault`, `clear_faults`,
+  `get_simulation` and `set_simulation`; `HardwareControlClient` has a method for each.
+  `access_info` (the hc-mcp tool `get_access_status`) and `app_info` (`hc-query info`)
+  say whether the App runs in dummy mode
 
 ### Changed
+- hc-mcp says that `set_parameters` and `call_commands` act on real hardware only outside
+  of dummy mode
 - `HCMainWindow` always has a status bar, with the remote access mode at the left. Until
   now it showed it at the right, and only in programs that used a status bar.
   `HCMainWindow(remote_access_indicator=False)` and `remove_remote_access_indicator()`
