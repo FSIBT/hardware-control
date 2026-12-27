@@ -186,6 +186,19 @@ class FaultHolder:
     active: dict[int, tuple[str, dict]]
     lock: threading.RLock
 
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        missing = [
+            f"start_{name}"
+            for name in cls.faults
+            if not callable(getattr(cls, f"start_{name}", None))
+        ]
+        if missing:
+            raise TypeError(
+                f"{cls.__name__} lists the fault {missing[0][6:]!r}, "
+                f"but has no method {missing[0]}(fault_id, now, **params)"
+            )
+
     def trigger(self, fault_id: int, name: str, params: dict, now: float) -> None:
         """Start the fault ``name``; ValueError if it or its parameters are wrong."""
         if name not in self.faults:

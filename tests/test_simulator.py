@@ -14,6 +14,7 @@ from hardware_control.simulation import (
     simulates,
     simulates_call,
     simulates_set,
+    World,
 )
 
 
@@ -307,3 +308,15 @@ def test_a_world_value_of_the_wrong_kind_is_logged_once(clock, caplog):
     m.set_world_values({"CH0_V": "high"})
     assert m.get_value("CH0_V") is None and m.get_value("CH0_V") is None
     assert caplog.text.count("CH0_V") == 1
+
+
+def test_a_fault_without_start_method_is_refused_at_once():
+    with pytest.raises(TypeError, match="start_jam"):
+
+        class Jammed(Simulator):
+            faults = {"jam": Fault("the shutter jams")}
+
+    with pytest.raises(TypeError, match="start_leak"):
+
+        class Leaky(World):
+            faults = {"leak": Fault("air leaks in")}
