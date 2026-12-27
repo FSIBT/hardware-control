@@ -76,6 +76,40 @@ This is all of it. It sets a voltage, shows and plots a temperature, and saves t
       without it, and connects as soon as it is back.
 
 
+Develop without the hardware
+----------------------------
+
+.. grid:: 1 1 2 2
+   :gutter: 3
+
+   .. grid-item::
+      :columns: 12 12 5 5
+
+      Every instrument can be simulated. Write and test the whole program at your desk,
+      long before the hardware arrives: controls, plots, alarms, scans, and saved data work
+      as with the real instruments.
+
+      - **Faults**: an instrument goes offline, a reading drifts, a power supply trips.
+        Trigger them and see how your program reacts.
+      - **A world**: the simulated instruments depend on each other as in your lab. A
+        heater lowers the pressure, the voltage raises a count rate and causes breakdowns.
+      - **Safe**: it is for the whole program, and never mixes simulated and real
+        instruments.
+
+      See :doc:`simulation`, and run ``examples/dummy_lab.py --dummy``.
+
+   .. grid-item::
+      :columns: 12 12 7 7
+
+      .. figure:: /images/landing/simulation.webp
+         :figclass: hc-shot
+         :alt: A plot of a heater current, a vacuum gauge, and a detector over time, and an
+               oscilloscope trace with a breakdown. The status bar shows one fault.
+
+         A simulated lab: after a vacuum leak, the gauge goes up and the detector down.
+         Breakdowns show up in the oscilloscope trace.
+
+
 What you get
 ------------
 
