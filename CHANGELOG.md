@@ -87,6 +87,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The CAEN R series showed its currents in dummy mode as 15 A instead of 15 uA
 - Setting a value in dummy mode raised an error or logged one for the camera, the
   Picoscope, the SRS DG535, and the Vortran Stradus
+- A value or command that comes while the App stops, e.g. the next step of a scan while
+  the program closes, is logged as information instead of as an error
 
 ## [5.0.1] 2026-12-26
 
