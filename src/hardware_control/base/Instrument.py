@@ -18,6 +18,7 @@ from pymodbus.client import ModbusTcpClient as ModbusClient
 from .hooks import create_converter, call_hooks, call_hooks_traced
 from ..simulation.blocks import Block
 from ..simulation.clock import Clock
+from ..simulation.simulator import NOT_SIMULATED, Simulator
 from .parameter import check_arguments, Parameter
 from .result import Status
 from .stream import Stream, UserFunction
@@ -92,6 +93,9 @@ class Instrument:
          this parameter is set for all an app's instruments when an app is initialized
 
     """
+
+    simulator: type[Simulator] | None = None
+    """The :class:`~hardware_control.simulation.Simulator` used in dummy mode."""
 
     VISA = "visa"
     """Class variable that can be used to specify a pyvisa connection."""
@@ -180,6 +184,10 @@ class Instrument:
         self.dummy_replies: dict[str, str | Callable] = {}
         # the time of the simulation; the App replaces it in dummy mode
         self._clock: Clock = Clock()
+        # what makes the instrument behave in dummy mode, see start_simulation
+        self._simulator: Simulator | None = None
+        # parameters on which the simulator failed, to log this once
+        self._bad_simulator: set[str] = set()
 
         # type, unit, limits, and choices of all parameters
         self.descriptions: dict[str, Parameter] = {}
@@ -584,6 +592,22 @@ class Instrument:
 
         value = None
         if self._dummy:
+            if self._simulator is not None:
+                try:
+                    value = self._simulator.get(parameter, self._clock.now())
+                except Exception as e:
+                    if parameter not in self._bad_simulator:
+                        self._bad_simulator.add(parameter)
+                        logger.exception(
+                            f"{self.name}: the simulator failed on '{parameter}': {e}"
+                        )
+                    return None
+                if value is not NOT_SIMULATED:
+                    value = self._dummy_reply(parameter, value)
+                    if value is not None and parameter in self.post_hooks:
+                        value = self._dummy_post_hooks(parameter, value)
+                    return self._convert(parameter, value)
+                value = None
             if parameter in self._dummy_set_values:
                 return self._convert(parameter, self._dummy_set_values[parameter])
             if parameter in self.dummy_returns:
@@ -616,6 +640,24 @@ class Instrument:
                 value = call_hooks(hooks, value)
 
         return self._convert(parameter, value)
+
+    def start_simulation(
+        self,
+        clock: Clock,
+        simulator: type[Simulator] | None = None,
+        **settings: Any,
+    ) -> None:
+        """Use ``clock`` and start the simulator of the instrument; dummy mode only.
+
+        ``simulator`` replaces the class attribute :attr:`simulator`, and
+        ``settings`` change the settings of the simulator.
+        """
+        if not self._dummy:
+            raise RuntimeError(f"{self.name}: a simulation runs only in dummy mode")
+        self._clock = clock
+        simulator = simulator or self.simulator
+        self._simulator = simulator(self, **settings) if simulator else None
+        self._bad_simulator.clear()
 
     def _dummy_reply(self, parameter: str, value: float) -> Any:
         """Turn the number of a block into the reply of the instrument."""
@@ -770,6 +812,14 @@ class Instrument:
                 # blocks catch up with the old value before they follow the new one
                 block.advance(self, now)
         self._dummy_sent[parameter] = sent
+        if self._simulator is not None:
+            try:
+                if self._simulator.set(parameter, sent, now):
+                    return
+            except Exception as e:
+                logger.exception(
+                    f"{self.name}: the simulator failed on setting '{parameter}': {e}"
+                )
         own = self.dummy_returns.get(parameter)
         if not callable(own) and not isinstance(own, Block):
             # read this value from now on, as with a real instrument
@@ -840,6 +890,15 @@ class Instrument:
                 )
                 return
             if self._dummy:
+                if self._simulator is not None:
+                    try:
+                        self._simulator.call(
+                            command_name, tuple(arguments), self._clock.now()
+                        )
+                    except Exception as e:
+                        logger.exception(
+                            f"{self.name}: the simulator failed on '{command_name}': {e}"
+                        )
                 logger.debug(
                     f"{self.name}: Would call {command_name} -> {self.commands[command_name]}"
                 )
