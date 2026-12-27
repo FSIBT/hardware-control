@@ -80,7 +80,7 @@ class Adam_6024(AdamBase):
                 f"CH{channel}_READ_VOLTAGE",
                 read_command="#01",
                 post_hooks=[_create_channel_parser(channel)],
-                dummy_return="10.",
+                dummy_return="+10.000" * self.n_input_channels,
                 type=float,
                 unit="V",
             )
