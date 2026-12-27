@@ -80,3 +80,21 @@ def test_simulated_values_match_the_description(name, caplog):
             choices = instrument.descriptions[parameter].choices
             assert not choices or value in choices, parameter
     assert caplog.text == ""
+
+
+@pytest.mark.parametrize("name", DRIVERS)
+def test_set_values_read_back(name, caplog):
+    instrument = create(name)
+    instrument._dummy = instrument._online = True
+    caplog.clear()
+    with caplog.at_level(logging.ERROR):
+        for parameter in instrument.set_commands:
+            if parameter not in instrument.read_commands:
+                continue
+            # a function decides the value itself, also after a set
+            if callable(instrument.dummy_returns.get(parameter)):
+                continue
+            value = instrument.get_value(parameter)
+            instrument.set_value(parameter, value)
+            assert instrument.get_value(parameter) == value, parameter
+    assert caplog.text == ""
