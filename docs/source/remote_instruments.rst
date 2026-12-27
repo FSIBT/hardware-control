@@ -104,3 +104,6 @@ Lists of faults, e.g. in the fault tab, leave such a program out meanwhile.
 Only ``app.simulation.use()``, which needs a class of your program, does not work for a
 remote instrument. The faults belong to the App: when another App connects, the remote
 program clears them.
+
+A world (see :doc:`simulation`) sends its values to a remote instrument as well, in one
+message for each step. The remote program forgets them, too, when another App connects.
