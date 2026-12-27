@@ -2645,10 +2645,13 @@ class App(QApplication):
             if fault_id is None:
                 sim.clear()
                 return {"cleared": "all"}
-            try:
+            # True or 1.9 must not clear fault 1
+            if isinstance(fault_id, int) and not isinstance(fault_id, bool):
+                number = fault_id
+            elif isinstance(fault_id, str) and fault_id.strip().isdigit():
                 number = int(fault_id)
-            except (TypeError, ValueError):
-                raise SimulationError(f"no fault with the id {fault_id!r}") from None
+            else:
+                raise SimulationError(f"no fault with the id {fault_id!r}")
             sim.clear(number)
             return {"cleared": number}
         if command == "get_simulation":

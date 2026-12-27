@@ -296,3 +296,13 @@ def test_settings_also_as_python_text(tmp_path):
         data = request(app, command, instrument="pump", **fields)["data"]
         assert data["settings_text"]["load"] == "{0: 5000000.0}"
         assert data["settings_text"]["name"] == "'pump'"
+
+
+@pytest.mark.parametrize("fault_id", [True, 1.9, 1.0, "1.0", ""])
+def test_clear_takes_only_whole_numbers(tmp_path, fault_id):
+    app = make_app(tmp_path)
+    app.simulation.trigger("pump", "offline")
+    response = request(app, "clear_faults", id=fault_id)
+    assert response["status"] == "error"
+    assert "no fault with the id" in response["message"]
+    assert len(app.simulation.active()) == 1
