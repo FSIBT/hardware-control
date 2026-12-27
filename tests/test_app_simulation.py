@@ -273,3 +273,10 @@ def test_reading_the_settings_does_not_update_them():
     gauge._simulator.update_settings = lambda now, **values: calls.append(values)
     assert sim.settings("gauge") == {"pressure": 1e-6}
     assert calls == []
+
+
+def test_sim_item_with_positional_arguments_names_the_keywords():
+    sim, _gauge = simulation()
+    with pytest.raises(TypeError, match=r"leak\(rate=\.\.\.\)"):
+        sim["gauge"].leak(1e-7)
+    assert sim.active() == []

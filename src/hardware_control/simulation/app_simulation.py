@@ -77,7 +77,12 @@ class InstrumentFaults:
             raise AttributeError(f"{self._instrument} has no fault '{name}'{hint}")
         parameters, description = faults[name]
 
-        def trigger(**params: Any) -> int:
+        def trigger(*args: Any, **params: Any) -> int:
+            if args:
+                keywords = ", ".join(f"{key}=..." for key in parameters)
+                raise TypeError(
+                    f"a fault takes keyword arguments only: {name}({keywords})"
+                )
             return self._simulation.trigger(self._instrument, name, **params)
 
         trigger.__name__ = name
