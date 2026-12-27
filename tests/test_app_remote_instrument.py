@@ -241,3 +241,85 @@ def test_killed_app_can_connect_again(token):
             program.kill()
             program.wait()
             program.stdout.close()
+
+
+DUMMY_REMOTE = """
+import sys
+import hardware_control as hc
+
+class Driver(hc.Instrument):
+    def __init__(self):
+        super().__init__("PSU", "127.0.0.1:1")
+        self.add_parameter("V", "V?", "V {}", dummy_return="0", type=float)
+
+    def establish_connection(self):
+        return True
+
+    def close(self):
+        print("closed", flush=True)
+
+hc.ZMQSingleInstrument(Driver(), sys.argv[1], dummy=True)
+"""
+
+DUMMY_APP = """
+import sys
+from PyQt6.QtCore import QTimer
+import hardware_control as hc
+
+address, dummy = sys.argv[1], sys.argv[2] == "dummy"
+app = hc.App(dummy=dummy)
+app.add_remote_instrument("PSU", address, timeout=5)
+print("connected", app._remote_instruments["PSU"].connected, flush=True)
+if not dummy:
+    print("health", app._remote_instruments["PSU"].dummy_differs, flush=True)
+    sys.exit()
+
+def done(result):
+    print(result.status, flush=True)
+    sim = app.simulation
+    fault = sim.trigger("PSU", "offset", parameter="V", value=1.0)
+    print("active", [(r["id"], r["fault"]) for r in sim.active()], flush=True)
+    sim.clear(fault)
+    print("active", sim.active(), flush=True)
+    app.close()
+    app.quit()
+
+app.set_instrument_parameter("PSU", "V", 2.0, on_result=done)
+QTimer.singleShot(10000, app.quit)
+app.exec()
+"""
+
+
+def test_dummy_app_and_dummy_remote_program():
+    with zmq.Context() as context, context.socket(zmq.REP) as s:
+        address = f"127.0.0.1:{s.bind_to_random_port('tcp://127.0.0.1')}"
+    env = {**os.environ, "QT_QPA_PLATFORM": "offscreen"}
+
+    def start(code, *args):
+        return subprocess.Popen(
+            [sys.executable, "-c", code, address, *args],
+            stdout=subprocess.PIPE,
+            text=True,
+            env=env,
+        )
+
+    remote = start(DUMMY_REMOTE)
+    try:
+        # an App that is not in dummy mode does not use it
+        real = start(DUMMY_APP, "real")
+        out, _ = real.communicate(timeout=30)
+        assert out.split("\n")[:2] == ["connected False", "health True"]
+        app = start(DUMMY_APP, "dummy")
+        out, _ = app.communicate(timeout=30)
+        assert out.split("\n")[:4] == [
+            "connected True",
+            "done",
+            "active [(1, 'offset')]",
+            "active []",
+        ], out
+        assert remote.wait(timeout=10) == 0
+        assert remote.stdout.read() == "closed\n"
+    finally:
+        remote.kill()
+        remote.wait()
+        remote.stdout.close()
