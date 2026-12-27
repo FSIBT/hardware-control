@@ -280,3 +280,30 @@ def test_check_settings_can_be_extended():
     meter.start_simulation(ManualClock(), Strict)
     with pytest.raises(ValueError, match="positive"):
         meter._simulator.update_settings(0, gain=-1)
+
+
+def test_a_world_value_comes_first_through_reply_and_post_hooks(clock):
+    m = meter(clock)
+    m["CH0_SET"] = 3
+    before = m["CH0_SET"]
+    m.set_world_values({"CH0_V": 4.5, "CH1_V": 1})
+    assert m["CH0_V"] == 4.5 and m["CH1_V"] == 1.0
+    # also a parameter that was set reads the world
+    m.set_world_values({"CH0_SET": 2})
+    assert m["CH0_SET"] == 2.0
+    m.clear_world_values()
+    assert m["CH0_V"] == 60.0 and m["CH0_SET"] == before
+
+
+def test_faults_apply_to_a_world_value(clock):
+    m = meter(clock)
+    m.set_world_values({"CH1_V": 1})
+    m.trigger_fault(1, "offset", {"parameter": "CH1_V", "value": 2.0}, 0.0)
+    assert m["CH1_V"] == 3.0
+
+
+def test_a_world_value_of_the_wrong_kind_is_logged_once(clock, caplog):
+    m = meter(clock)
+    m.set_world_values({"CH0_V": "high"})
+    assert m.get_value("CH0_V") is None and m.get_value("CH0_V") is None
+    assert caplog.text.count("CH0_V") == 1

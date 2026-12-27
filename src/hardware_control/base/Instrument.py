@@ -197,6 +197,8 @@ class Instrument:
         # the values that frozen faults keep, by fault id
         self._frozen_values: dict[int, Any] = {}
         self._simulation_lock = threading.RLock()
+        # values that a world of the App pushes, in the units of the instrument
+        self._world_values: dict[str, Any] = {}
 
         # type, unit, limits, and choices of all parameters
         self.descriptions: dict[str, Parameter] = {}
@@ -645,6 +647,10 @@ class Instrument:
     def _dummy_get(self, parameter: str) -> Any:
         """The value of a parameter in dummy mode, without faults."""
         value = None
+        with self._simulation_lock:
+            world = self._world_values.get(parameter, NOT_SIMULATED)
+        if world is not NOT_SIMULATED:
+            return self._dummy_number(parameter, world)
         if self._simulator is not None:
             try:
                 value = self._simulator.get(parameter, self._clock.now())
@@ -656,10 +662,7 @@ class Instrument:
                     )
                 return None
             if value is not NOT_SIMULATED:
-                value = self._dummy_reply(parameter, value)
-                if value is not None and parameter in self.post_hooks:
-                    value = self._dummy_post_hooks(parameter, value)
-                return self._convert(parameter, value)
+                return self._dummy_number(parameter, value)
             value = None
         if parameter in self._dummy_set_values:
             return self._convert(parameter, self._dummy_set_values[parameter])
@@ -680,6 +683,28 @@ class Instrument:
         if value is not None and parameter in self.post_hooks:
             value = self._dummy_post_hooks(parameter, value)
         return self._convert(parameter, value)
+
+    def _dummy_number(self, parameter: str, value: Any) -> Any:
+        """A value of a simulator or a world through dummy_reply and the post hooks."""
+        value = self._dummy_reply(parameter, value)
+        if value is not None and parameter in self.post_hooks:
+            value = self._dummy_post_hooks(parameter, value)
+        return self._convert(parameter, value)
+
+    def set_world_values(self, values: dict[str, Any]) -> None:
+        """Read these values in dummy mode, in the units of the instrument.
+
+        A world of the App pushes them. They come before the simulator, and
+        they go through ``dummy_reply``, the post hooks, and the faults like
+        a value of the simulator. Other parameters keep their values.
+        """
+        with self._simulation_lock:
+            self._world_values.update(values)
+
+    def clear_world_values(self) -> None:
+        """Forget the values of :meth:`set_world_values`."""
+        with self._simulation_lock:
+            self._world_values.clear()
 
     def start_simulation(
         self,
