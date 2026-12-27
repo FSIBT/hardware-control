@@ -120,7 +120,12 @@ def test_get_simulation_without_a_simulator(tmp_path):
     plain._dummy = True
     app.simulation.add(plain)
     data = request(app, "get_simulation", instrument="plain")["data"]
-    assert data == {"settings": None, "state": {}, "active": []}
+    assert data == {
+        "settings": None,
+        "settings_text": None,
+        "state": {},
+        "active": [],
+    }
 
 
 def test_set_simulation_reads_python_values_from_text(tmp_path):
@@ -275,3 +280,15 @@ def test_parse_assignments():
     }
     with pytest.raises(ValueError, match="KEY=VALUE"):
         parse_assignments(["a"])
+
+
+def test_settings_also_as_python_text(tmp_path):
+    app = make_app(tmp_path)
+    app.simulation.settings("pump", load={0: 5e6})
+    for command, fields in [
+        ("get_simulation", {}),
+        ("set_simulation", {"settings": {"trip_time": 2}}),
+    ]:
+        data = request(app, command, instrument="pump", **fields)["data"]
+        assert data["settings_text"]["load"] == "{0: 5000000.0}"
+        assert data["settings_text"]["name"] == "'pump'"

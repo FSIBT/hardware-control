@@ -2658,7 +2658,12 @@ class App(QApplication):
             except SimulationError:
                 settings = None  # no simulator
             active = [row for row in sim.active() if row["instrument"] == instrument]
-            return {"settings": settings, "state": state, "active": active}
+            return {
+                "settings": settings,
+                "settings_text": self._settings_text(settings),
+                "state": state,
+                "active": active,
+            }
         # set_simulation
         values = request.get("settings") or {}
         if not isinstance(values, dict):
@@ -2671,7 +2676,15 @@ class App(QApplication):
             else value
             for name, value in values.items()
         }
-        return {"settings": sim.settings(instrument, **values)}
+        settings = sim.settings(instrument, **values)
+        return {"settings": settings, "settings_text": self._settings_text(settings)}
+
+    @staticmethod
+    def _settings_text(settings: dict | None) -> dict[str, str] | None:
+        """The settings as Python text, since JSON turns {0: 5e6} into {"0": 5e6}."""
+        if settings is None:
+            return None
+        return {name: repr(value) for name, value in settings.items()}
 
     @staticmethod
     def _setting_value(name: str, value: Any, current: Any) -> Any:
