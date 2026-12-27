@@ -40,3 +40,28 @@ def test_a_refused_value_is_reported_and_not_kept():
     assert set_value("TRIGGER_LEVEL", 1000)[0] is Status.REJECTED
     assert set_value("TRIGGER_LEVEL", 0.001)[0] is Status.DONE
     assert scope.trigger_params["trigger_level"] == 0.001
+
+
+def test_a_scope_without_its_library_is_deleted_quietly():
+    """The picoscope package sets ``handle`` only after it loaded its library."""
+    import gc
+    import sys
+
+    from picoscope.picobase import _PicoscopeBase
+
+    from hardware_control.instruments.picotech.Picoscope import open_scope
+
+    class NoLibrary(_PicoscopeBase):
+        def __init__(self):
+            raise OSError("library not found")
+
+    messages = []
+    old_hook = sys.unraisablehook
+    sys.unraisablehook = messages.append
+    try:
+        with pytest.raises(OSError):
+            open_scope(NoLibrary)
+        gc.collect()
+    finally:
+        sys.unraisablehook = old_hook
+    assert messages == []

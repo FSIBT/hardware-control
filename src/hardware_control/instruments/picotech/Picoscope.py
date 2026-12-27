@@ -25,6 +25,19 @@ from picoscope.ps5000a import PS5000a
 from picoscope.ps6000 import PS6000
 
 
+def open_scope(scope_class):
+    """Create a scope object of the picoscope package and connect to it.
+
+    Its ``__del__`` needs ``handle``, which its ``__init__`` only sets after loading the
+    library of Pico Technology. Without the library, every failed attempt to connect
+    printed an AttributeError when the object was deleted.
+    """
+    scope = scope_class.__new__(scope_class)
+    scope.handle = None
+    scope.__init__()
+    return scope
+
+
 def pico_error_check(func):
     """Decorator to log all errors thrown by Picoscope python package.
 
@@ -305,11 +318,11 @@ class Picoscope(Instrument):
         """Establish connection to Picoscope based on series."""
         try:
             if self.pico_series == "2000a":
-                self.ps = PS2000a()
+                self.ps = open_scope(PS2000a)
             elif self.pico_series == "5000a":
-                self.ps = PS5000a()
+                self.ps = open_scope(PS5000a)
             elif self.pico_series == "6000":
-                self.ps = PS6000()
+                self.ps = open_scope(PS6000)
             else:
                 logger.error(
                     f"Unknown picoscope series: {self.pico_series}. "
