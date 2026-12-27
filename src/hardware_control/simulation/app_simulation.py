@@ -243,7 +243,9 @@ class AppSimulation:
         """Change settings of the simulator of an instrument; return all of them."""
         simulator = self._simulator(instrument)
         try:
-            simulator.update_settings(self.clock.now(), **values)
+            # only reading them changes nothing, so that they can always be read
+            if values:
+                simulator.update_settings(self.clock.now(), **values)
         except ValueError as e:
             raise SimulationError(f"{instrument}: {e}") from None
         with simulator.lock:

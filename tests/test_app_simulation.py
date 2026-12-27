@@ -262,3 +262,11 @@ def test_sim_outside_dummy_mode():
         sim["gauge"]
     assert "only in dummy mode" in repr(sim)
     assert sim._ipython_key_completions_() == []
+
+
+def test_reading_the_settings_does_not_update_them():
+    sim, gauge = simulation()
+    calls = []
+    gauge._simulator.update_settings = lambda now, **values: calls.append(values)
+    assert sim.settings("gauge") == {"pressure": 1e-6}
+    assert calls == []
