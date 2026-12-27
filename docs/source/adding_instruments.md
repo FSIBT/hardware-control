@@ -60,6 +60,47 @@ dummy mode is read back as it was set. Set functions of a driver (a
 `set_command` that is a function) are called in dummy mode too, and must not
 use the connection then (check `self._dummy`).
 
+To make a value follow a value that was set, use a block from
+`hardware_control.simulation` as `dummy_return`. It computes a number in the
+units of the instrument when the value is read; `dummy_reply` turns it into
+the reply:
+
+```python
+self.add_parameter(
+    f"CH{channel}_V_OUT",
+    read_command=f"$BD:00,CMD:MON,CH:{channel},PAR:VMON",
+    post_hooks=[_parse_instrument_response],
+    dummy_return=Ramp(follow=f"CH{channel}_V_SET", rate=13) + Noise(0.1),
+    dummy_reply="#BD:00,CMD:OK,VAL:{}",
+)
+```
+
+For an instrument that behaves like the real one, write a `Simulator` and name
+it in the class attribute `simulator` of the driver. Its methods answer
+parameters, in the units of the instrument; a method that returns
+`NOT_SIMULATED`, and a parameter without a method, use `dummy_return`:
+
+```python
+from hardware_control.simulation import Simulator, simulates, simulates_set
+
+
+class SupplySimulator(Simulator):
+    def __init__(self, instrument, **settings):
+        super().__init__(instrument, **settings)
+        self.v_set = {}
+
+    @simulates_set("CH{channel}_V_SET")
+    def set_voltage(self, value, now, channel):
+        self.v_set[channel] = value
+
+    @simulates("CH{channel}_V_OUT")
+    def voltage(self, now, channel):
+        return self.v_set.get(channel, 0.0)
+```
+
+`instruments/caen/caen_simulator.py` is a complete example, with ramps, a
+current limit, trips, and faults that `app.simulation` triggers.
+
 `tests/test_driver_descriptions.py` checks every driver in dummy mode: it
 reads every parameter, and sets every parameter that can be set and reads it
 back. Add a new driver to its `DRIVERS` list.
