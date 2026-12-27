@@ -70,7 +70,11 @@ WRITE_ANNOTATIONS = types.ToolAnnotations(
 
 STATUS_TOOL = types.Tool(
     name="get_access_status",
-    description="Show the access mode of the App: off, read-only or full. Only a person at the App can change it.",
+    description=(
+        "Show the access mode of the App: off, read-only or full, and whether it "
+        "runs in dummy mode (simulated instruments). Only a person at the App can "
+        "change the access mode."
+    ),
     input_schema=schema(),
     annotations=READ_ANNOTATIONS,
 )
@@ -104,55 +108,64 @@ READ_TOOLS = [
         annotations=READ_ANNOTATIONS,
     ),
 ]
-WRITE_TOOLS = [
-    types.Tool(
-        name="set_parameters",
-        description=(
-            "Set parameters on real hardware. Each entry reports success (the "
-            "instrument driver sent it without an error; most instruments don't "
-            "confirm a value, so read it back), deferred (e.g. ramping), replaced "
-            "(by a newer value) or error with the reason."
-        ),
-        input_schema=list_schema(
-            "updates",
-            "Parameters to set",
-            {
-                "instrument": INSTRUMENT_SCHEMA,
-                "parameter": {"type": "string", "description": "Parameter name"},
-                "value": VALUE_SCHEMA,
-            },
-        ),
-        annotations=WRITE_ANNOTATIONS,
-    ),
-    types.Tool(
-        name="call_commands",
-        description="Call commands on real hardware. Each entry reports success or error.",
-        input_schema=list_schema(
-            "commands",
-            "Commands to call",
-            {
-                "instrument": INSTRUMENT_SCHEMA,
-                "command": {"type": "string", "description": "Command name"},
-            },
-            {
-                "args": {
-                    "type": "array",
-                    "description": "The arguments, for a command that has some",
-                    "items": VALUE_SCHEMA,
-                }
-            },
-        ),
-        annotations=WRITE_ANNOTATIONS,
-    ),
-]
+REAL = "real hardware"
+SIMULATED = "simulated instruments (the App runs in dummy mode)"
 
 
-def tools_for_mode(mode: str | None) -> list[types.Tool]:
+def write_tools(dummy: bool) -> list[types.Tool]:
+    """The tools that change values, which say whether the hardware is real."""
+    target = SIMULATED if dummy else REAL
+    return [
+        types.Tool(
+            name="set_parameters",
+            description=(
+                f"Set parameters on {target}. Each entry reports success (the "
+                "instrument driver sent it without an error; most instruments don't "
+                "confirm a value, so read it back), deferred (e.g. ramping), replaced "
+                "(by a newer value) or error with the reason."
+            ),
+            input_schema=list_schema(
+                "updates",
+                "Parameters to set",
+                {
+                    "instrument": INSTRUMENT_SCHEMA,
+                    "parameter": {"type": "string", "description": "Parameter name"},
+                    "value": VALUE_SCHEMA,
+                },
+            ),
+            annotations=WRITE_ANNOTATIONS,
+        ),
+        types.Tool(
+            name="call_commands",
+            description=(
+                f"Call commands on {target}. Each entry reports success or error."
+            ),
+            input_schema=list_schema(
+                "commands",
+                "Commands to call",
+                {
+                    "instrument": INSTRUMENT_SCHEMA,
+                    "command": {"type": "string", "description": "Command name"},
+                },
+                {
+                    "args": {
+                        "type": "array",
+                        "description": "The arguments, for a command that has some",
+                        "items": VALUE_SCHEMA,
+                    }
+                },
+            ),
+            annotations=WRITE_ANNOTATIONS,
+        ),
+    ]
+
+
+def tools_for_mode(mode: str | None, dummy: bool = False) -> list[types.Tool]:
     """List the tools that the access mode allows."""
     if mode == "read-only":
         return [STATUS_TOOL, *READ_TOOLS]
     if mode == "full":
-        return [STATUS_TOOL, *READ_TOOLS, *WRITE_TOOLS]
+        return [STATUS_TOOL, *READ_TOOLS, *write_tools(dummy)]
     return [STATUS_TOOL]
 
 
@@ -194,9 +207,11 @@ def create_server(client: HardwareControlClient) -> Server:
         try:
             response = await in_thread(client.get_access_info)
             mode = response["data"]["access_mode"]
-        except (RuntimeError, KeyError, TypeError):
-            mode = None
-        return types.ListToolsResult(tools=tools_for_mode(mode))
+            # an App before 5.1 does not say
+            dummy = response["data"].get("dummy") is True
+        except (RuntimeError, KeyError, TypeError, AttributeError):
+            mode, dummy = None, False
+        return types.ListToolsResult(tools=tools_for_mode(mode, dummy))
 
     async def call_tool(ctx, params) -> types.CallToolResult:
         """Run a tool and return the response of the App as JSON."""

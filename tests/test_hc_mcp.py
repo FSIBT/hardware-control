@@ -13,6 +13,7 @@ from hardware_control.base.messages import Command, Set
 from hardware_control.base.parameter import Parameter
 from hardware_control.cli.hc_mcp import create_server
 from test_remote import FakeApp
+from test_remote_simulation import make_app
 
 
 class DirectClient:
@@ -167,3 +168,31 @@ def test_command_with_arguments_and_units(app):
     assert not on(1).is_error
     assert on(3).is_error
     assert app.zmq_publisher.messages == [("PSU", Command("ON", 1, [1], 1))]
+
+
+def tools(app):
+    async def function(client):
+        return {tool.name: tool for tool in (await client.list_tools()).tools}
+
+    return run(app, function)
+
+
+def sim_app(tmp_path, dummy=True, mode="full"):
+    app = make_app(tmp_path, dummy=dummy, mode=mode)
+    return app
+
+
+def test_write_tools_say_whether_the_hardware_is_real(tmp_path):
+    real = tools(sim_app(tmp_path, dummy=False))
+    dummy = tools(sim_app(tmp_path))
+    for name in ("set_parameters", "call_commands"):
+        assert "real hardware" in real[name].description
+        assert "real hardware" not in dummy[name].description
+        assert "dummy mode" in dummy[name].description
+
+
+def test_access_status_mentions_dummy_mode(tmp_path):
+    tool = tools(sim_app(tmp_path))["get_access_status"]
+    assert "dummy mode" in tool.description
+    result = call(sim_app(tmp_path), "get_access_status")
+    assert result.structured_content["data"]["dummy"] is True
