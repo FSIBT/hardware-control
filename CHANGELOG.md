@@ -59,6 +59,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and the fault `breakdown` puts one breakdown into the next trace of a channel
 - The example `dummy_lab.py`: real drivers in dummy mode, coupled by a world, with the fault
   tab
+- Docs: a page "Simulation and dummy mode" about faults, worlds, and tests, the reference
+  of `hardware_control.simulation`, and a section on the landing page about developing
+  without the hardware
 
 ### Changed
 - hc-mcp says that `set_parameters` and `call_commands` act on real hardware only outside
