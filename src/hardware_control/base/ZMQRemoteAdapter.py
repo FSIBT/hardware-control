@@ -40,6 +40,8 @@ from .messages import (
     MessageError,
     More,
     Refused,
+    Simulation,
+    SimulationReply,
     Stop,
     Subscribe,
     ToRemote,
@@ -48,6 +50,7 @@ from .messages import (
 )
 from .parameter import Parameter
 from .stream import AppReceiver
+from ..simulation.app_simulation import _describe as describe_fault
 from ..simulation.clock import Clock
 from .zmq_helper import (
     add_ZMQ_message_to_queue,
@@ -322,6 +325,8 @@ class ZMQSingleInstrument:
             elif isinstance(message, More):
                 if message.stream in self.stream_data:
                     self.stream_data[message.stream].wanted += message.count
+            elif isinstance(message, Simulation):
+                self._simulate(client, message)
             else:
                 add_ZMQ_message_to_queue(self, message)
 
@@ -453,6 +458,71 @@ class ZMQSingleInstrument:
         )
         check_adapter_online(self, repeat=True)
 
+    def _simulate(self, client: bytes, request: Simulation) -> None:
+        """Answer a request of the App for the simulation, right away."""
+        try:
+            reply = SimulationReply(
+                request.number, self._simulation(request.action, request.arguments)
+            )
+        except ValueError as e:
+            reply = SimulationReply(request.number, error=str(e))
+        except Exception as e:
+            logger.exception(f"'{self.name}': error of the simulation")
+            reply = SimulationReply(request.number, error=f"{type(e).__name__}: {e}")
+        try:
+            self._reply(client, reply)
+        except MessageError as e:
+            error = f"the answer cannot be sent: {e}"
+            self._reply(client, SimulationReply(request.number, error=error))
+
+    def _simulation(self, action: str, arguments: dict[str, Any]) -> Any:
+        """The result of a request for the simulation; ValueError if it fails."""
+        if not self.dummy:
+            raise ValueError("it does not run in dummy mode")
+        instrument = self.instrument
+        simulator = instrument._simulator
+        now = self.clock.now()
+        if action == "faults":
+            return {
+                name: {
+                    "parameters": describe_fault(fault),
+                    "description": fault.description,
+                }
+                for name, fault in instrument.simulation_faults().items()
+            }
+        if action == "active":
+            return [
+                [fault_id, name, params]
+                for fault_id, (name, params) in instrument.active_faults().items()
+            ]
+        if action == "trigger":
+            instrument.trigger_fault(
+                int(arguments["fault_id"]),
+                arguments["fault"],
+                dict(arguments.get("parameters", {})),
+                now,
+            )
+            return None
+        if action == "clear":
+            fault_id = arguments.get("fault_id")
+            ids = instrument.active_faults() if fault_id is None else [int(fault_id)]
+            for one in list(ids):
+                instrument.clear_fault(one, now)
+            return None
+        if action == "state":
+            if simulator is None:
+                return {}
+            with simulator.lock:
+                return simulator.state()
+        if action == "settings":
+            if simulator is None:
+                raise ValueError(f"{self.name} has no simulator")
+            if values := arguments.get("values"):
+                simulator.update_settings(now, **values)
+            with simulator.lock:
+                return dict(simulator.settings)
+        raise ValueError(f"unknown request {action!r} for the simulation")
+
     def _refuse_other_mode(self, client: bytes, hello: Hello) -> None:
         """An App of the other mode must not use the instrument; its App stays."""
         if self.dummy:
@@ -546,6 +616,12 @@ class ZMQRemoteAdapter:
         # a dummy App only takes the instrument from another App once it knows that
         # the remote program runs in dummy mode; version 5.0 may run real hardware
         self._remote_dummy = False
+        # answers to Simulation, by number, and the numbers that are waited for
+        self.simulation_replies: dict[int, SimulationReply] = {}
+        self._expected: set[int] = set()
+        self._number = 0
+        # until then requests for the simulation fail at once, since one was too slow
+        self.simulation_quiet_until = 0.0
         # the remote program can tell a lost connection from another App
         self.app = uuid.uuid4().hex
 
@@ -619,6 +695,27 @@ class ZMQRemoteAdapter:
         """
         if self.subscriber is not None:
             messages.send(self.subscriber, self.name, message)
+
+    def ask_simulation(self, action: str, arguments: dict[str, Any]) -> int:
+        """Send a request for the simulation; the reply has the returned number.
+
+        Raises
+        ------
+        RuntimeError
+            If it cannot be sent
+        """
+        self._number += 1
+        try:
+            self.send(Simulation(self._number, action, arguments))
+        except (zmq.ZMQError, MessageError) as e:
+            raise RuntimeError(f"the request cannot be sent: {e}") from None
+        self._expected.add(self._number)
+        return self._number
+
+    def forget_simulation(self, number: int) -> None:
+        """Drop the reply to a request, also one that arrives later."""
+        self._expected.discard(number)
+        self.simulation_replies.pop(number, None)
 
     def check(self) -> bool:
         """Do the next step to connect, or to check the connection, without waiting.
@@ -707,6 +804,10 @@ class ZMQRemoteAdapter:
             self._last_error = ""
         elif isinstance(message, Descriptions):
             self._describe(self.descriptions, message.descriptions)
+        elif isinstance(message, SimulationReply):
+            if message.number in self._expected:
+                self._expected.discard(message.number)
+                self.simulation_replies[message.number] = message
         elif (
             isinstance(message, Refused)
             and message.busy
