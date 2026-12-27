@@ -1,10 +1,12 @@
 """hc-query and hc-mcp reach the simulation only in dummy mode with full access."""
 
 import datetime
+import json
 
 import pytest
 
 import hardware_control as hc
+from hardware_control.base.parameter import to_json
 from hardware_control.base.remote_access import AccessMode
 from hardware_control.simulation import Fault, ManualClock, Simulator
 from hardware_control.simulation.app_simulation import AppSimulation
@@ -214,7 +216,7 @@ def test_set_simulation_with_an_unknown_setting(tmp_path):
         ("simulation pump", 0, "trip_time"),
         ("simulation pump", 0, "pressure"),
         ("simulation pump trip_time=2.5", 0, "2.5"),
-        ("simulation pump load={0:5e6}", 0, "5000000.0"),
+        ("simulation pump load={0:5e6}", 0, "{0: 5000000.0}"),
         ("simulation nope", 1, "no instrument 'nope'"),
     ],
 )
@@ -234,7 +236,9 @@ def run_hc_query(monkeypatch, capsys, app, arguments, code):
             pass
 
         def _send_request(self, request, extra_timeout=0):
-            return app._process_ipc_command(request)
+            # through JSON, as over the socket
+            reply = json.dumps(app._process_ipc_command(request), default=to_json)
+            return json.loads(reply)
 
         def close(self):
             pass

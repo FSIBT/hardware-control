@@ -361,9 +361,13 @@ def cmd_simulation(args: dict) -> int:
         if response.get("status") == "error" or args["--format"] == "json":
             return response
         data = response["data"]
+        # as Python text, which JSON keeps as it is, e.g. {0: 5e6}
+        texts = data.get("settings_text") or {
+            name: repr(value) for name, value in (data["settings"] or {}).items()
+        }
         rows = [
-            {"kind": "setting", "name": name, "value": repr(value)}
-            for name, value in (data["settings"] or {}).items()
+            {"kind": "setting", "name": name, "value": text}
+            for name, text in texts.items()
         ]
         rows += [
             {"kind": "state", "name": name, "value": repr(value)}
