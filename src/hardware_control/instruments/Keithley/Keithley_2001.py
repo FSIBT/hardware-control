@@ -53,7 +53,7 @@ class Keithley_2001(Instrument):
             "MEAS_RES",
             read_command=f":MEAS:RES?",
             post_hooks=[self.parse_resistor],
-            dummy_return=1000.0,
+            dummy_return="+1.000000E+03NOHM",
             type=float,
             unit="Ohm",
         )
