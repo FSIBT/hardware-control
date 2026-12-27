@@ -344,6 +344,7 @@ class Picoscope(Instrument):
 
         if self.ps is None:
             logger.warning(f"{self.name}: Called close with no device defined.")
+            return
 
         self.ps.stop()
         self.ps.close()
