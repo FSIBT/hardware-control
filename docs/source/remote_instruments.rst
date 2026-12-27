@@ -76,3 +76,30 @@ example in a public repository. In that case read it from a file or an environme
 
 If the tokens are different, or only one side has one, the instrument stays offline and
 the log of the App tells you why.
+
+Dummy Mode
+----------
+
+With ``dummy=True`` the remote program runs the instrument in dummy mode, with its
+simulator, as an App in dummy mode does:
+
+.. code-block:: python
+
+   import sys
+
+   hc.ZMQSingleInstrument(flow, "0.0.0.0:4444", dummy="--dummy" in sys.argv)
+
+An App only uses a remote instrument that runs in the same mode as itself. So an App in
+dummy mode never controls real hardware in another program, and a real App never relies
+on a simulated instrument. Otherwise the instrument stays offline, the log of the App
+tells you why, and the Health tab shows "dummy mode differs". Restart the remote program
+in the right mode, and the App connects within a few seconds. A remote program of version
+5.0 does not know dummy mode, and counts as not in dummy mode.
+
+``app.simulation`` works for a remote instrument in dummy mode as for the other
+instruments: its faults, settings and state are sent to the remote program. The App
+waits up to 2 s for the answer. If the remote program is busy for longer, for example in
+a slow command, the request fails, and requests to it fail at once for the next 10 s.
+Only ``app.simulation.use()``, which needs a class of your program, does not work for a
+remote instrument. The faults belong to the App: when another App connects, the remote
+program clears them.
