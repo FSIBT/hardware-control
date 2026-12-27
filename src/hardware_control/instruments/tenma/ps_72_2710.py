@@ -85,7 +85,7 @@ class TENMA_72_2710(Instrument):
             post_hooks=[
                 self._return_status,
             ],
-            dummy_return={"CONTROL_MODE": 1, "ON_OFF": 64},
+            dummy_return=chr(1 | 64),  # constant voltage, on
             type=dict,
         )
         self.add_parameter(
