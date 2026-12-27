@@ -203,9 +203,10 @@ def test_ramp_hook_is_deferred():
 
 
 def test_set_in_dummy_mode():
+    """Since 5.1 a set value reaches the instrument in dummy mode."""
     app = FakeApp(dummy=True)
-    assert app.set_one()["status"] == "skipped"
-    assert app.zmq_publisher.messages == []
+    assert app.set_one()["status"] == "success"
+    assert app.zmq_publisher.messages == [("PSU", Set("V_SET", "1", 1, 1, True))]
 
 
 def test_set_continues_after_error():
