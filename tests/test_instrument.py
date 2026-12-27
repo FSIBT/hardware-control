@@ -186,3 +186,16 @@ def test_post_hooks_are_not_called_with_none(caplog):
         assert meter.get_value("T") is None
         assert meter.get_value("U") is None
     assert calls == []
+
+
+def test_a_parsed_dummy_return_for_a_lookup_is_reported_once(caplog):
+    timer = hc.Instrument("timer")
+    timer._dummy = timer._online = True
+    timer.add_parameter("MODE", "TM", "TM {}", dummy_return="Burst", type=str)
+    timer.add_lookup("MODE", {"Internal": "0", "Burst": "3"})
+    with caplog.at_level(logging.ERROR, logger="hardware_control.base.Instrument"):
+        assert timer.get_value("MODE") is None
+        assert timer.get_value("MODE") is None
+    hints = [r for r in caplog.records if "must be what the instrument" in r.message]
+    assert len(hints) == 1
+    assert "timer" in hints[0].message and "'MODE'" in hints[0].message

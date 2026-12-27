@@ -15,7 +15,7 @@ import pyvisa
 from pyvisa.constants import StopBits
 from pymodbus.client import ModbusTcpClient as ModbusClient
 
-from .hooks import create_converter, call_hooks
+from .hooks import create_converter, call_hooks, call_hooks_traced
 from .parameter import check_arguments, Parameter
 from .result import Status
 from .stream import Stream, UserFunction
@@ -599,21 +599,31 @@ class Instrument:
         """Run the post hooks on a dummy_return, as on a reply of the instrument.
 
         A dummy_return that the hooks cannot handle, e.g. a value that was
-        already parsed, gives None and an error in the log, once.
+        already parsed, gives None and an error in the log, once. A hook can
+        refuse it by raising or by returning None, e.g. a lookup table.
         """
         try:
-            value = call_hooks(self.post_hooks[parameter], reply)
+            value, stopped_by = call_hooks_traced(self.post_hooks[parameter], reply)
         except Exception as e:
-            if parameter not in self._bad_dummy_return:
-                logger.error(
-                    f"{self.name}: the post hooks of '{parameter}' failed on its "
-                    f"dummy_return {reply!r}: {e}. dummy_return must be what the "
-                    "instrument replies."
-                )
-                self._bad_dummy_return.add(parameter)
+            self._report_bad_dummy_return(parameter, reply, str(e))
+            return None
+        if value is None:
+            name = getattr(stopped_by, "__qualname__", repr(stopped_by))
+            self._report_bad_dummy_return(parameter, reply, f"{name} returned None")
             return None
         self._bad_dummy_return.discard(parameter)
         return value
+
+    def _report_bad_dummy_return(self, parameter: str, reply: Any, why: str) -> None:
+        """Log once that the post hooks of a parameter refused its dummy_return."""
+        if parameter in self._bad_dummy_return:
+            return
+        logger.error(
+            f"{self.name}: the post hooks of '{parameter}' failed on its "
+            f"dummy_return {reply!r}: {why}. dummy_return must be what the "
+            "instrument replies."
+        )
+        self._bad_dummy_return.add(parameter)
 
     def _convert(self, parameter: str, value: Any) -> Any:
         """Convert a value to the type of the parameter.
