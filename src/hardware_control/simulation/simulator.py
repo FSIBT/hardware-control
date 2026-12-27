@@ -254,6 +254,20 @@ class Simulator:
             method(arguments, now, **fields)
         return True
 
+    def update_settings(self, now: float, **values: Any) -> None:
+        """Change settings at ``now``; ValueError for a setting that does not exist.
+
+        A simulator that computes its state lazily brings it up to ``now`` first,
+        so that the new settings act from now on.
+        """
+        unknown = set(values) - set(self.settings)
+        if unknown:
+            raise ValueError(
+                f"no setting {sorted(unknown)[0]!r}; it has {sorted(self.settings)}"
+            )
+        with self.lock:
+            self.settings.update(values)
+
     def state(self) -> dict:
         """Return the inner state, e.g. for the fault tab; empty by default."""
         return {}

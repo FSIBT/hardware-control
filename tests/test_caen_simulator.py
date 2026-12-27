@@ -208,3 +208,25 @@ def test_the_software_current_limit_still_reads_back(clock):
     hv = caen(clock)
     hv["CH0_I_MAX"] = 1e-3
     assert hv["CH0_I_MAX"] == 1e-3
+
+
+def test_a_new_load_acts_from_now_on(clock):
+    from types import SimpleNamespace
+
+    from hardware_control.simulation.app_simulation import AppSimulation
+
+    sim = AppSimulation(SimpleNamespace(dummy=True))
+    sim.clock = clock
+    hv = Caen_RSeries("caen", "None", num_channels=1)
+    hv._dummy = True
+    sim.add(hv)
+    hv["CH0_I_SET"] = 200e-6
+    hv["CH0_V_SET"] = 1000
+    hv["CH0_ENABLE"] = True
+    clock.advance(60)  # 780 V, not read
+    sim.settings("caen", load={0: 1e6})  # the limit is now 200 V
+    clock.advance(0.5)
+    assert hv["CH0_TRIPPED"] is False
+    assert hv["CH0_V_OUT"] == pytest.approx(200)
+    clock.advance(1)
+    assert hv["CH0_TRIPPED"] is True

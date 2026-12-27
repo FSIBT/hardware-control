@@ -112,6 +112,13 @@ class CaenSimulator(Simulator):
             for name, fault in type(self).faults.items()
         }
 
+    def update_settings(self, now: float, **values: Any) -> None:
+        """Bring every channel up to ``now`` with the old load, then change it."""
+        with self.lock:
+            for channel in range(len(self.channels)):
+                self.channel(channel, now)
+            super().update_settings(now, **values)
+
     def load(self, channel: int) -> float:
         return float(self.settings["load"].get(channel, DEFAULT_LOAD))
 

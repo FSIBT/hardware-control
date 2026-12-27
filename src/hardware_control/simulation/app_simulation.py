@@ -160,14 +160,11 @@ class AppSimulation:
     def settings(self, instrument: str, **values: Any) -> dict[str, Any]:
         """Change settings of the simulator of an instrument; return all of them."""
         simulator = self._simulator(instrument)
-        unknown = set(values) - set(simulator.settings)
-        if unknown:
-            raise SimulationError(
-                f"{instrument}: no setting {sorted(unknown)[0]!r}; "
-                f"it has {sorted(simulator.settings)}"
-            )
+        try:
+            simulator.update_settings(self.clock.now(), **values)
+        except ValueError as e:
+            raise SimulationError(f"{instrument}: {e}") from None
         with simulator.lock:
-            simulator.settings.update(values)
             return dict(simulator.settings)
 
     def use(self, instrument: str, simulator: type[Simulator], **settings: Any) -> None:
