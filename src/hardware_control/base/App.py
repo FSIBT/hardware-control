@@ -53,7 +53,7 @@ from .stream import MODES, RemoteStream, Stream, ask_remote_streams
 from .stream_receivers import FunctionReceiver, GuiReceiver, ThreadReceiver
 from .ZMQAdapter import ZMQAdapter
 from .ZMQRemoteAdapter import ZMQRemoteAdapter
-from ..simulation.app_simulation import AppSimulation, SimulationError
+from ..simulation.app_simulation import WORLD, AppSimulation, SimulationError
 from .hooks import (
     call_hooks,
     call_hooks_traced,
@@ -92,6 +92,8 @@ SIMULATION_COMMANDS = (
 
 # milliseconds between two checks for streams of remote instruments
 REMOTE_STREAM_INTERVAL = 15
+# names that an instrument cannot have, with the reason
+RESERVED_NAMES = {WORLD: "the name of the world of the simulation"}
 # seconds to save what is still waiting when the App is closed
 STREAM_FINISH_TIME = 60.0
 # the status that other programs get
@@ -625,6 +627,8 @@ class App(QApplication):
         parameters : list[str]
             List of parameter names to create
         """
+        if self._reserved(instrument_name):
+            return
         if instrument_name in self._data:
             logger.error(
                 f"Instrument {instrument_name} already exists... cannot add virtual instrument"
@@ -685,12 +689,25 @@ class App(QApplication):
 
         self._store_value(instrument, parameter, value)
 
+    @staticmethod
+    def _reserved(name: str) -> bool:
+        """Log an error and return True if an instrument cannot have this name."""
+        if name not in RESERVED_NAMES:
+            return False
+        logger.error(
+            f"Cannot add the instrument '{name}': '{name}' is "
+            f"{RESERVED_NAMES[name]}, use another name"
+        )
+        return True
+
     def add_instrument(
         self,
         instrument: Instrument,
         ignore_flag: bool | None = False,
     ) -> None:
         """Add an instrument object to the app. See the Instrument base class for more details."""
+        if self._reserved(instrument.name):
+            return
         if instrument.name in self._data:
             logger.error(
                 f"Instrument {instrument.name} already exists... instruments names need to be unique"
@@ -774,6 +791,8 @@ class App(QApplication):
         token
            The same token as in the remote program, if it has one
         """
+        if self._reserved(name):
+            return
         if name in self._data:
             logger.error(
                 f"Instrument {name} already exists... instruments names need to be unique"

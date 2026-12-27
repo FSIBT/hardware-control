@@ -277,14 +277,6 @@ def test_only_in_dummy_mode(lab):
     lab.sim.step()  # does nothing
 
 
-def test_an_instrument_called_world_clashes(lab):
-    other = Gauge("world")
-    other._dummy = True
-    lab.sim.add(other)
-    with pytest.raises(SimulationError, match="an instrument is called 'world'"):
-        lab.sim.world = World(lab.app)
-
-
 def test_a_subclass_can_compute_any_values(lab):
     class Mine(World):
         def values(self, now):
@@ -344,3 +336,19 @@ def test_events_trigger_a_fault_with_its_parameters(lab):
     step(lab)
     step(lab)
     assert seen and seen[0] == {"channel": 0}
+
+
+@pytest.mark.parametrize("kind", ["instrument", "remote", "virtual"])
+def test_an_instrument_must_not_be_called_world(kind, caplog):
+    from fake_app import FakeApp
+
+    app = FakeApp(dummy=True)
+    with caplog.at_level(logging.ERROR):
+        if kind == "instrument":
+            app.add_instrument(Gauge("world"))
+        elif kind == "remote":
+            app.add_remote_instrument("world", "127.0.0.1:5555")
+        else:
+            app.add_virtual_instrument("world", ["X"])
+    assert "world" not in app._data
+    assert "'world' is the name of the world of the simulation" in caplog.text

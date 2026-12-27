@@ -161,10 +161,6 @@ class AppSimulation:
     @world.setter
     def world(self, world: World | None) -> None:
         self._check()
-        if world is not None and WORLD in self._instruments:
-            raise SimulationError(
-                f"an instrument is called {WORLD!r}, which is the name of the world"
-            )
         if self._world is not None:
             now = self.clock.now()
             for fault_id in list(self._world.active):
