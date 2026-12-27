@@ -165,6 +165,18 @@ StatusTool(app)
 HealthWidget(app)
 ```
 
+## Faults in dummy mode
+
+`SimulationWidget` triggers the faults of the instruments in dummy mode, with their
+parameters, shows the active faults with a button to clear each, and changes the settings
+of the simulators. A click on "Dummy" in the status bar opens it as a window. See
+{doc}`gui/widgets/simulation`.
+
+```python
+if app.dummy:
+    tabs.addTab(SimulationWidget(app), "Simulation")
+```
+
 ## Your own functions
 
 A button that calls a function, here with a countdown of 30 s that starts at a click. See
