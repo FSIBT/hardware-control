@@ -5,6 +5,7 @@ Control class to handle vortran Stradus lasers.
   :height: 200
 """
 
+from collections.abc import Callable
 import logging
 import random
 import vortran_lbl as vortran
@@ -67,7 +68,7 @@ class Stradus(Instrument):
         self.add_parameter(
             parameter="CURRENT",
             read_command=lambda: getattr(self.device, "current"),
-            set_command=lambda x: setattr(self.device, "current", float(x)),
+            set_command=self._setter("current"),
             dummy_return=lambda: str(random.randint(0, 1000)),
             type=float,
             unit="mA",
@@ -93,7 +94,7 @@ class Stradus(Instrument):
         self.add_parameter(
             parameter="POWER",
             read_command=lambda: getattr(self.device, "power"),
-            set_command=lambda x: setattr(self.device, "power", float(x)),
+            set_command=self._setter("power"),
             dummy_return="0",
             type=float,
             unit="mW",
@@ -102,7 +103,7 @@ class Stradus(Instrument):
         self.add_parameter(
             parameter="PULSE_POWER",
             read_command=lambda: getattr(self.device, "pulse_power"),
-            set_command=lambda x: setattr(self.device, "pulse_power", float(x)),
+            set_command=self._setter("pulse_power"),
             dummy_return="0",
             type=float,
             unit="mW",
@@ -256,3 +257,15 @@ class Stradus(Instrument):
             )
 
         return connection_result
+
+    def _setter(self, name: str) -> Callable[[float], None]:
+        """Return a function that sets an attribute of the laser.
+
+        In dummy mode there is no laser, and the value is only read back.
+        """
+
+        def set_value(value: float) -> None:
+            if not self._dummy:
+                setattr(self.device, name, float(value))
+
+        return set_value
