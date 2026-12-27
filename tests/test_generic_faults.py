@@ -20,6 +20,7 @@ def supply(clock) -> hc.Instrument:
         "V_OUT", "VMON?", dummy_return=Ramp(follow="V_SET", rate=10), type=float
     )
     instrument.add_parameter("MODEL", "*IDN?", dummy_return="PSU-1", type=str)
+    instrument.add_command("RESET", "*RST")
     instrument.start_simulation(clock)
     instrument.try_connect()
     return instrument
@@ -54,7 +55,18 @@ def test_not_responding_gives_nothing_and_sets_nothing(clock):
     psu.trigger_fault(1, "not_responding", {}, clock.now())
     assert psu.get_value("V_SET") is None
     psu["V_SET"] = 5
+    assert psu.problem == (
+        Status.FAILED,
+        "V_SET was not set: the instrument does not answer (simulated fault)",
+    )
     assert psu._online is True
+    psu.problem = None
+    psu.command("RESET")
+    assert psu.problem == (
+        Status.FAILED,
+        "RESET was not called: the instrument does not answer (simulated fault)",
+    )
+    psu.problem = None
     psu.clear_fault(1, clock.now())
     assert psu["V_SET"] == 0
 

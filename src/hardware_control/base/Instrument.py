@@ -879,6 +879,10 @@ class Instrument:
         if parameter in self.set_commands:
             if self._dummy and self._generic_faults:
                 if self._has_fault("not_responding"):
+                    self.report_problem(
+                        f"{parameter} was not set: the instrument does not answer "
+                        "(simulated fault)"
+                    )
                     return
                 if self._has_fault("refuse_set", parameter):
                     self.report_problem(
@@ -1003,6 +1007,12 @@ class Instrument:
                 )
                 return
             if self._dummy:
+                if self._generic_faults and self._has_fault("not_responding"):
+                    self.report_problem(
+                        f"{command_name} was not called: the instrument does not "
+                        "answer (simulated fault)"
+                    )
+                    return
                 if self._simulator is not None:
                     try:
                         self._simulator.call(
