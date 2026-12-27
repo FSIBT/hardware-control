@@ -68,8 +68,9 @@ class HCMainWindow(QMainWindow):
          - What ``hc-query`` and AI assistants are allowed to do, see
            :doc:`/remote_access`
        * - Status bar
-         - Shows the remote access mode at the left, and small widgets of your own,
-           see :meth:`add_to_status_bar`
+         - Shows the remote access mode at the left, in dummy mode "Dummy" with the
+           active faults of the simulation, and small widgets of your own, see
+           :meth:`add_to_status_bar`
        * - Ctrl+C in the terminal
          - Closes the program
 
@@ -100,6 +101,8 @@ class HCMainWindow(QMainWindow):
 
         self.remote_access_indicator = None
         self._show_remote_access = remote_access_indicator
+        # "Dummy" and the active faults, only in dummy mode
+        self.dummy_indicator = None
         self.remote_access_popup = RemoteAccessPopup(self.app, self)
 
         # Make the main window object into an app class variable
@@ -125,14 +128,17 @@ class HCMainWindow(QMainWindow):
     def setStatusBar(self, statusbar) -> None:
         """Set the status bar and show the remote access mode in it."""
         super().setStatusBar(statusbar)
-        self.remote_access_indicator = None  # deleted with the old status bar
+        # deleted with the old status bar
+        self.remote_access_indicator = self.dummy_indicator = None
         if statusbar is not None:
             self._add_remote_access_indicator(statusbar)
+            self._add_dummy_indicator(statusbar)
 
     def statusBar(self):
         """Return the status bar, which shows the remote access mode."""
         statusbar = super().statusBar()
         self._add_remote_access_indicator(statusbar)
+        self._add_dummy_indicator(statusbar)
         return statusbar
 
     def add_to_status_bar(self, widget) -> None:
@@ -153,6 +159,20 @@ class HCMainWindow(QMainWindow):
         self.remote_access_indicator = RemoteAccessIndicator(self.app, statusbar)
         # a message of statusBar().showMessage() covers it while it is shown
         statusbar.insertWidget(0, self.remote_access_indicator)
+
+    def _add_dummy_indicator(self, statusbar) -> None:
+        """In dummy mode, add "Dummy" right of the remote access mode, once."""
+        if self.app.dummy is not True:
+            return
+        indicator = self.dummy_indicator
+        if indicator is not None and indicator.parent() is statusbar:
+            return
+        from ..simulation.dummy_indicator import DummyIndicator
+
+        self.dummy_indicator = DummyIndicator(self.app, statusbar)
+        statusbar.insertWidget(
+            1 if self.remote_access_indicator is not None else 0, self.dummy_indicator
+        )
 
     def remove_remote_access_indicator(self) -> None:
         """Do not show the remote access mode in the status bar."""
