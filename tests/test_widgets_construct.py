@@ -33,6 +33,7 @@ arguments = {
     "StatusTool": (app,),
     "DataWidget": (app,),
     "HealthWidget": (app,),
+    "SimulationWidget": (app,),
     "FunctionRunnerTool": ("name", "label", print),
     "PlotTool": (app,),
     "MiniPlotTool": (app,),
