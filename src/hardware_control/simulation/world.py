@@ -72,7 +72,7 @@ class World(FaultHolder):
         self.lock = threading.RLock()
         self.active: dict[int, tuple[str, dict]] = {}
         self._rules: list[tuple[Target, Callable[[float], Any]]] = []
-        self._events: list[tuple[Target, Callable[[], Any]]] = []
+        self._events: list[tuple[Target, Callable[[], Any], dict[str, Any]]] = []
         self._time: float | None = None
         # what failed, to log it once until it works again
         self._bad: set[Any] = set()
@@ -135,13 +135,15 @@ class World(FaultHolder):
         target: Target,
         rate: float | Callable[..., float | None],
         inputs: Iterable[Target] = (),
+        parameters: dict[str, Any] | None = None,
     ) -> None:
         """Trigger the fault ``target`` = (instrument, fault) at random times.
 
         ``rate`` is the number of events per second, or a function of the values
         of ``inputs`` that returns it, e.g. breakdowns that depend on the
-        voltage. Each event triggers the fault once, e.g. a breakdown that the
-        simulator of the instrument shows and then ends.
+        voltage. Each event triggers the fault once with ``parameters``, e.g.
+        ``{"channel": 0}`` for a breakdown that the simulator of the instrument
+        shows in the next trace of channel 0 and then ends.
         """
         inputs = [tuple(source) for source in inputs]
 
@@ -151,7 +153,7 @@ class World(FaultHolder):
             values = self._inputs(inputs)  # type: ignore[arg-type]
             return None if values is None else rate(*values)
 
-        self._events.append((tuple(target), event_rate))  # type: ignore[arg-type]
+        self._events.append((tuple(target), event_rate, dict(parameters or {})))  # type: ignore[arg-type]
 
     def state(self) -> dict:
         """Return the inner state, e.g. for the fault tab; empty by default."""
@@ -183,13 +185,13 @@ class World(FaultHolder):
         """Trigger the events since the last step; return :meth:`values`."""
         seconds = 0.0 if self._time is None else max(now - self._time, 0.0)
         self._time = now
-        for (instrument, fault), event_rate in self._events:
+        for (instrument, fault), event_rate, parameters in self._events:
             key = ("events", instrument, fault)
             try:
                 rate = event_rate()
                 count = 0 if rate is None else _poisson(self.random, rate * seconds)
                 for _ in range(count):
-                    self.app.simulation.trigger(instrument, fault)
+                    self.app.simulation.trigger(instrument, fault, **parameters)
             except Exception as e:
                 self._failed(key, f"the event {fault} of {instrument}", e)
             else:

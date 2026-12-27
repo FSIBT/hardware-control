@@ -330,3 +330,17 @@ def test_a_remote_instrument_gets_its_values_in_one_message(lab):
     assert far.pushed == [({"A": 1.0}, True)]
     lab.sim.world = None
     assert far.pushed[-1] == ({}, True)
+
+
+def test_events_trigger_a_fault_with_its_parameters(lab):
+    breaker = Breaker("scope")
+    breaker._dummy = True
+    lab.sim.add(breaker)
+    seen = []
+    breaker.trigger_fault = lambda fault_id, name, params, now: seen.append(params)
+    world = World(lab.app, seed=1)
+    world.events(("scope", "breakdown"), rate=100.0, parameters={"channel": 0})
+    lab.sim.world = world
+    step(lab)
+    step(lab)
+    assert seen and seen[0] == {"channel": 0}
