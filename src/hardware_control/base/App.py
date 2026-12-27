@@ -1113,9 +1113,16 @@ class App(QApplication):
                 self._handle_answer(number, Status.FAILED, message)
 
     def _report(
-        self, result: Result, on_result: Callable[[Result], Any] | None
+        self,
+        result: Result,
+        on_result: Callable[[Result], Any] | None,
+        stopping: bool = False,
     ) -> None:
-        """Pass on the result of a value or command, or log it."""
+        """Pass on the result of a value or command, or log it.
+
+        ``stopping`` logs a problem as information: the program closes on purpose,
+        e.g. while a scan sets its next value.
+        """
         if on_result is not None:
             try:
                 on_result(result)
@@ -1124,8 +1131,10 @@ class App(QApplication):
                     f"Error in on_result for '{result.instrument}-{result.name}'"
                 )
             return
-        if result.is_problem:
+        if result.is_problem and not stopping:
             logger.error(result.text)
+        elif stopping:
+            logger.info(result.text)
         else:
             logger.debug(result.text)
 
@@ -1704,13 +1713,15 @@ class App(QApplication):
         logger.debug(f"app: updating value '{value}' for '{instrument}-{parameter}'")
         given = value
 
-        def finish(status: Status, message: str) -> None:
+        def finish(status: Status, message: str, stopping: bool = False) -> None:
             self._report(
-                Result(instrument, parameter, value, status, message), on_result
+                Result(instrument, parameter, value, status, message),
+                on_result,
+                stopping,
             )
 
         if self.stop_threads_event.is_set():
-            finish(Status.FAILED, "App is stopping")
+            finish(Status.FAILED, "App is stopping", stopping=True)
             return
         if self._is_disconnected(instrument):
             finish(Status.FAILED, f"Instrument '{instrument}' is offline")
@@ -1862,13 +1873,15 @@ class App(QApplication):
     ) -> None:
         """Run the pre_call_hooks and send the command to the instrument thread."""
 
-        def finish(status: Status, message: str) -> None:
+        def finish(status: Status, message: str, stopping: bool = False) -> None:
             self._report(
-                Result(instrument, command, list(args), status, message), on_result
+                Result(instrument, command, list(args), status, message),
+                on_result,
+                stopping,
             )
 
         if self.stop_threads_event.is_set() or self.zmq_publisher.closed:
-            finish(Status.FAILED, "App is stopping")
+            finish(Status.FAILED, "App is stopping", stopping=True)
             return
         if self._is_disconnected(instrument):
             finish(Status.FAILED, f"Instrument '{instrument}' is offline")

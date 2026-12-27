@@ -1,5 +1,6 @@
 """Tests for the remote access interface of the App and the client."""
 
+import logging
 import datetime
 import json
 import sys
@@ -98,6 +99,20 @@ def test_a_value_that_was_not_set_is_logged(caplog):
         app.answer(status, "some reason")
         bad = status in (Status.REJECTED, Status.FAILED, Status.NO_ANSWER)
         assert ("some reason" in caplog.text) is bad
+
+
+def test_a_value_while_the_app_stops_is_no_error(caplog):
+    """E.g. the next step of a scan while the program closes."""
+    app = FakeApp()
+    app.stop_threads_event.set()
+    caplog.set_level(logging.INFO)
+    app.set_instrument_parameter("PSU", "V_SET", 1)
+    app.call_instrument_command("PSU", "ON")
+    assert [r.levelname for r in caplog.records] == ["INFO", "INFO"]
+    assert caplog.text.count("App is stopping") == 2
+    results = []
+    app.set_instrument_parameter("PSU", "V_SET", 1, on_result=results.append)
+    assert results[-1].status is Status.FAILED
 
 
 def test_no_answer_in_time(monkeypatch):
