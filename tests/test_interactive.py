@@ -339,3 +339,28 @@ class TestConsole:
         assert console.tools.app is None
         assert "psu" not in console.kernel.shell.user_ns
         console.kernel_client.stop_channels()
+
+
+@in_own_process
+def test_the_python_tab_has_sim(app, tools):
+    from hardware_control.simulation.app_simulation import SimulationError
+
+    sim = tools.names()["sim"]
+    assert sim is app.simulation
+    with pytest.raises(SimulationError, match="only in dummy mode"):
+        sim.faults()
+
+
+@in_own_process
+def test_help_shows_sim_only_in_dummy_mode(app, tools):
+    assert "sim" not in tools.help_text()
+    app.dummy = True
+    try:
+        assert 'sim["psu"].offline()' in tools.help_text()
+        assert "sim.clear()" in tools.help_text()
+    finally:
+        app.dummy = False
+
+
+def test_no_app_no_sim():
+    assert "sim" not in InteractiveTools(None).names()

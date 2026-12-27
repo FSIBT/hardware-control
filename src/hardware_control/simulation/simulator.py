@@ -132,7 +132,10 @@ class Fault:
         """Return the parameters of a trigger, converted; raise ValueError if wrong."""
         unknown = set(params) - set(self.parameters)
         if unknown:
-            raise ValueError(f"unknown parameter {sorted(unknown)[0]!r}")
+            raise ValueError(
+                f"unknown parameter {sorted(unknown)[0]!r}; "
+                f"it has {list(self.parameters) or 'none'}"
+            )
         checked = {}
         for name, allowed in self.parameters.items():
             if name not in params:

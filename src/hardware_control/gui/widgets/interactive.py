@@ -344,6 +344,9 @@ class InteractiveTools:
         names = {"wait": self.wait, "help_hc": self.help_hc}
         if self.instruments is not None:
             names["hc"] = self.instruments
+        if self.app is not None:
+            # only works in dummy mode, and says so otherwise
+            names["sim"] = self.app.simulation
         if self.data is not None:
             names["data"] = self.data
             names["plot"] = self.plot
@@ -445,6 +448,15 @@ class InteractiveTools:
                 ("data", "all datasets"),
                 (f'data["{name}"]', "a dataset as a pandas table"),
                 (f'plot("{name}")', "a dataset in a new window"),
+            ]
+        if self.app is not None and self.app.dummy and self.instruments is not None:
+            name = next(iter(self.instruments), "psu")
+            lines += [
+                ("sim", "the active faults of the simulation (dummy mode)"),
+                ("sim.faults()", "all faults that can be triggered"),
+                (f'sim["{name}"]', "the faults of this instrument"),
+                (f'sim["{name}"].offline()', "trigger a fault, returns its id"),
+                ("sim.clear()", "clear all faults, or sim.clear(id) one"),
             ]
         lines.append(("wait(2)", "wait 2 s, time.sleep would stop the program"))
         lines.append(("help_hc()", "this help"))

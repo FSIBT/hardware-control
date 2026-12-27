@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import difflib
+import inspect
 import logging
 import threading
 from typing import TYPE_CHECKING, Any
@@ -25,6 +27,70 @@ def _describe(fault: Fault) -> dict[str, Any]:
         name: allowed.__name__ if isinstance(allowed, type) else list(allowed)
         for name, allowed in fault.parameters.items()
     }
+
+
+def _describe_row(row: dict[str, Any]) -> str:
+    """One active fault as a line, e.g. ``3: caen over_current channel=0``."""
+    params = " ".join(f"{name}={value}" for name, value in row["parameters"].items())
+    return f"{row['id']}: {row['instrument']} {row['fault']} {params}".rstrip()
+
+
+class InstrumentFaults:
+    """The faults of one instrument as functions, e.g. ``sim["caen"].kill(channel=0)``.
+
+    Each function triggers its fault and returns the id for ``sim.clear``.
+    """
+
+    def __init__(self, simulation: AppSimulation, instrument: str) -> None:
+        self._simulation = simulation
+        self._instrument = instrument
+
+    def _faults(self) -> dict[str, Fault]:
+        return self._simulation._instrument(self._instrument).simulation_faults()
+
+    def __getattr__(self, name: str) -> Any:
+        if name.startswith("_"):
+            raise AttributeError(name)
+        faults = self._faults()
+        if name not in faults:
+            close = difflib.get_close_matches(name, list(faults), n=1)
+            hint = f", did you mean '{close[0]}'?" if close else ""
+            raise AttributeError(f"{self._instrument} has no fault '{name}'{hint}")
+        fault = faults[name]
+
+        def trigger(**params: Any) -> int:
+            return self._simulation.trigger(self._instrument, name, **params)
+
+        trigger.__name__ = name
+        trigger.__doc__ = fault.description
+        trigger.__signature__ = inspect.Signature(  # type: ignore[attr-defined]
+            [
+                inspect.Parameter(
+                    key,
+                    inspect.Parameter.KEYWORD_ONLY,
+                    annotation=allowed
+                    if isinstance(allowed, type)
+                    else inspect.Parameter.empty,
+                )
+                for key, allowed in fault.parameters.items()
+            ],
+            return_annotation=int,
+        )
+        return trigger
+
+    def __dir__(self) -> list[str]:
+        return list(self._faults())
+
+    def __repr__(self) -> str:
+        lines = []
+        for name, fault in self._faults().items():
+            params = ", ".join(
+                f"{key}: {allowed.__name__}" if isinstance(allowed, type) else key
+                for key, allowed in fault.parameters.items()
+            )
+            lines.append((f"{name}({params})", fault.description))
+        width = max(len(call) for call, _ in lines)
+        return "\n".join(f"{call.ljust(width)}  {text}" for call, text in lines)
 
 
 class AppSimulation:
@@ -91,6 +157,22 @@ class AppSimulation:
         if simulator is None:
             raise SimulationError(f"{name} has no simulator")
         return simulator
+
+    def __getitem__(self, instrument: str) -> InstrumentFaults:
+        """The faults of an instrument as functions, e.g. ``sim["caen"].kill(...)``."""
+        self._instrument(instrument)
+        return InstrumentFaults(self, instrument)
+
+    def _ipython_key_completions_(self) -> list[str]:
+        return list(self._instruments) if self._app.dummy else []
+
+    def __repr__(self) -> str:
+        if not self._app.dummy:
+            return "The simulation works only in dummy mode (--dummy)."
+        rows = self.active()
+        lines = [_describe_row(row) for row in rows] or ["no active faults"]
+        lines.append('sim.faults(), sim["instrument"].<fault>(...), sim.clear()')
+        return "\n".join(lines)
 
     def faults(self) -> list[dict[str, Any]]:
         """The faults of all instruments, with their parameters and descriptions."""

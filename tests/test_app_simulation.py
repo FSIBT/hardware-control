@@ -215,3 +215,50 @@ def test_the_clock_is_replaced_before_instruments_are_added():
     sim, _gauge = simulation()
     with pytest.raises(SimulationError, match="before"):
         sim.clock = ManualClock()
+
+
+def test_sim_item_triggers_a_fault():
+    sim, gauge = simulation()
+    fault_id = sim["gauge"].leak(rate=1e-7)
+    assert sim.active()[0]["id"] == fault_id
+    assert sim.active()[0]["fault"] == "leak"
+    sim["gauge"].offset(parameter="SETPOINT", value=1)
+    assert gauge["SETPOINT"] == 1
+
+
+def test_sim_item_lists_and_completes_faults():
+    import inspect
+
+    sim, _gauge = simulation()
+    assert sim._ipython_key_completions_() == ["gauge"]
+    faults = sim["gauge"]
+    assert {"leak", "offline", "frozen"} <= set(dir(faults))
+    assert faults.leak.__doc__ == "air leaks in"
+    assert list(inspect.signature(faults.leak).parameters) == ["rate"]
+    assert "leak(rate: float)" in repr(faults)
+    with pytest.raises(AttributeError, match="leak"):
+        faults.leek  # noqa: B018
+
+
+def test_sim_item_with_a_wrong_parameter():
+    sim, _gauge = simulation()
+    with pytest.raises(SimulationError, match="rate"):
+        sim["gauge"].leak(rat=1)
+    with pytest.raises(SimulationError, match="nope"):
+        sim["nope"]
+    assert sim.active() == []
+
+
+def test_sim_repr_shows_the_active_faults():
+    sim, _gauge = simulation()
+    assert "no active faults" in repr(sim)
+    sim["gauge"].leak(rate=1e-7)
+    assert "gauge leak rate=1e-07" in repr(sim)
+
+
+def test_sim_outside_dummy_mode():
+    sim, _gauge = simulation(dummy=False)
+    with pytest.raises(SimulationError, match="only in dummy mode"):
+        sim["gauge"]
+    assert "only in dummy mode" in repr(sim)
+    assert sim._ipython_key_completions_() == []
