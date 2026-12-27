@@ -4,6 +4,7 @@ from collections import defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from functools import wraps
+import ast
 import inspect
 import itertools
 import json
@@ -51,7 +52,7 @@ from .stream import MODES, RemoteStream, Stream, ask_remote_streams
 from .stream_receivers import FunctionReceiver, GuiReceiver, ThreadReceiver
 from .ZMQAdapter import ZMQAdapter
 from .ZMQRemoteAdapter import ZMQRemoteAdapter
-from ..simulation.app_simulation import AppSimulation
+from ..simulation.app_simulation import AppSimulation, SimulationError
 from .hooks import (
     call_hooks,
     call_hooks_traced,
@@ -84,6 +85,14 @@ REPLY_TIMEOUT = 5.0
 _REMOTE_IN_DUMMY_MODE = (
     "not sent: the instrument runs in another program, and in dummy mode the App "
     "sends nothing to another program yet"
+)
+# requests of hc-query and hc-mcp for the simulation; dummy mode and full access only
+SIMULATION_COMMANDS = (
+    "list_faults",
+    "trigger_fault",
+    "clear_faults",
+    "get_simulation",
+    "set_simulation",
 )
 
 # milliseconds between two checks for streams of remote instruments
@@ -268,6 +277,7 @@ class App(QApplication):
 
     # remote requests that change something, needing the full access mode
     WRITE_COMMANDS = ("set_parameters", "call_commands")
+    SIMULATION_COMMANDS = SIMULATION_COMMANDS
 
     def __init__(
         self, ipaddress=None, dummy: bool = False, app_name: str | None = None
@@ -2255,6 +2265,8 @@ class App(QApplication):
             return self._handle_list_parameters(request.get("instrument"))
         elif command == "app_info":
             return self._handle_app_info()
+        elif command in SIMULATION_COMMANDS:
+            return self._handle_simulation(command, request)
         else:
             return {
                 "status": "error",
@@ -2274,6 +2286,8 @@ class App(QApplication):
             message = "Remote access is off"
         elif access.mode is AccessMode.READ_ONLY and command in self.WRITE_COMMANDS:
             message = "Remote access is read-only"
+        elif command in SIMULATION_COMMANDS and access.mode is not AccessMode.FULL:
+            message = "The simulation needs full remote access"
 
         if message is None:
             return None
@@ -2296,6 +2310,7 @@ class App(QApplication):
                 "access_mode": str(access.mode) if valid else None,
                 "token_required": access.token_required,
                 "token_valid": valid,
+                "dummy": self.dummy is True,
             },
         }
 
@@ -2585,6 +2600,92 @@ class App(QApplication):
             },
         }
 
+    def _handle_simulation(self, command: str, request: dict) -> dict:
+        """Answer a request for the simulation, only in dummy mode."""
+        now = datetime.datetime.now(datetime.UTC).isoformat()
+        try:
+            if self.dummy is not True:
+                raise SimulationError(
+                    "The simulation works only in dummy mode (--dummy)"
+                )
+            data = self._simulation_request(command, request)
+        except SimulationError as e:
+            message = str(e)
+        except Exception as e:
+            # e.g. of a simulator; the client still gets an answer
+            logger.exception(f"Remote request {command} failed")
+            message = f"{type(e).__name__}: {e}"
+        else:
+            return {
+                "status": "success",
+                "timestamp": now,
+                "app_name": self.app_name,
+                "data": data,
+            }
+        return {
+            "status": "error",
+            "message": message,
+            "timestamp": now,
+            "app_name": self.app_name,
+        }
+
+    def _simulation_request(self, command: str, request: dict) -> Any:
+        """Do a request for the simulation; SimulationError if it is wrong."""
+        sim = self.simulation
+        instrument = request.get("instrument")
+        if command == "list_faults":
+            return sim.faults()
+        if command == "trigger_fault":
+            parameters = request.get("parameters") or {}
+            if not isinstance(parameters, dict):
+                raise SimulationError("parameters must be an object")
+            return {"id": sim.trigger(instrument, request.get("fault"), **parameters)}
+        if command == "clear_faults":
+            fault_id = request.get("id")
+            if fault_id is None:
+                sim.clear()
+                return {"cleared": "all"}
+            try:
+                number = int(fault_id)
+            except (TypeError, ValueError):
+                raise SimulationError(f"no fault with the id {fault_id!r}") from None
+            sim.clear(number)
+            return {"cleared": number}
+        if command == "get_simulation":
+            state = sim.state(instrument)
+            try:
+                settings = sim.settings(instrument)
+            except SimulationError:
+                settings = None  # no simulator
+            active = [row for row in sim.active() if row["instrument"] == instrument]
+            return {"settings": settings, "state": state, "active": active}
+        # set_simulation
+        values = request.get("settings") or {}
+        if not isinstance(values, dict):
+            raise SimulationError("settings must be an object")
+        current = sim.settings(instrument)
+        values = {
+            # an unknown one is refused by sim.settings with its name
+            name: self._setting_value(name, value, current[name])
+            if name in current
+            else value
+            for name, value in values.items()
+        }
+        return {"settings": sim.settings(instrument, **values)}
+
+    @staticmethod
+    def _setting_value(name: str, value: Any, current: Any) -> Any:
+        """A setting from JSON; text for a setting that is no text is Python."""
+        if not isinstance(value, str) or isinstance(current, str):
+            return value
+        try:
+            # JSON has no dict with int keys, e.g. load={0: 5e6} of the CAEN
+            return ast.literal_eval(value)
+        except (ValueError, SyntaxError, TypeError, MemoryError, RecursionError):
+            raise SimulationError(
+                f"{name}: {value!r} is not a Python value, e.g. 2.5 or {{0: 5e6}}"
+            ) from None
+
     def _handle_app_info(self) -> dict:
         """Handle app_info command.
 
@@ -2601,6 +2702,7 @@ class App(QApplication):
             "uptime_seconds": uptime.total_seconds(),
             "instrument_count": len(instruments),
             "instruments": instruments,
+            "dummy": self.dummy is True,
         }
 
         return {

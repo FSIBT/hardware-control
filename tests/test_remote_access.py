@@ -223,6 +223,7 @@ def test_access_info(app):
         "access_mode": "off",
         "token_required": False,
         "token_valid": True,
+        "dummy": False,
     }
 
 
