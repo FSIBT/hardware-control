@@ -240,3 +240,43 @@ def test_an_int_parameter_stays_int_with_an_offset(clock):
     m.trigger_fault(1, "offset", {"parameter": "COUNT", "value": 2}, clock.now())
     assert m["COUNT"] == 5
     assert type(m["COUNT"]) is int
+
+
+def started_meter(**settings):
+    meter = Meter()
+    meter._dummy = True
+    meter.start_simulation(ManualClock(), MeterSimulator, **settings)
+    return meter
+
+
+def test_a_setting_of_the_wrong_kind_is_refused():
+    simulator = started_meter()._simulator
+    with pytest.raises(ValueError, match="gain"):
+        simulator.update_settings(0, gain={0: 1})
+    with pytest.raises(ValueError, match="gain"):
+        simulator.update_settings(0, gain="2")
+    with pytest.raises(ValueError, match="gain"):
+        simulator.update_settings(0, gain=True)
+    assert simulator.settings["gain"] == 2.0
+    # an int for a float is a number too
+    simulator.update_settings(0, gain=3)
+    assert simulator.settings["gain"] == 3
+
+
+def test_a_setting_of_the_wrong_kind_is_refused_at_the_start():
+    with pytest.raises(ValueError, match="gain"):
+        started_meter(gain=[1])
+
+
+def test_check_settings_can_be_extended():
+    class Strict(MeterSimulator):
+        def check_settings(self, values):
+            super().check_settings(values)
+            if values.get("gain", 1) <= 0:
+                raise ValueError("gain must be positive")
+
+    meter = Meter()
+    meter._dummy = True
+    meter.start_simulation(ManualClock(), Strict)
+    with pytest.raises(ValueError, match="positive"):
+        meter._simulator.update_settings(0, gain=-1)

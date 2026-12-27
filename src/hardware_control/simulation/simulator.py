@@ -160,6 +160,22 @@ class Fault:
         return checked
 
 
+def _is_number(value: Any) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+def _same_kind(value: Any, default: Any) -> bool:
+    if isinstance(default, bool):
+        return isinstance(value, bool)
+    if _is_number(default):
+        return _is_number(value)
+    return isinstance(value, type(default))
+
+
+def _kind_name(default: Any) -> str:
+    return "number" if _is_number(default) else type(default).__name__
+
+
 class Simulator:
     """The behavior of an instrument in dummy mode.
 
@@ -197,7 +213,9 @@ class Simulator:
                 f"{type(self).__name__} has no setting {sorted(unknown)[0]!r}; "
                 f"it has {sorted(type(self).settings)}"
             )
-        self.settings = {**type(self).settings, **settings}
+        self.settings = dict(type(self).settings)
+        self.check_settings(settings)
+        self.settings.update(settings)
         self.lock = threading.RLock()
         self.active: dict[int, tuple[str, dict]] = {}
         self._found: dict[tuple[str, str], tuple[Callable, dict] | None] = {}
@@ -263,13 +281,30 @@ class Simulator:
         A simulator that computes its state lazily brings it up to ``now`` first,
         so that the new settings act from now on.
         """
+        self.check_settings(values)
+        with self.lock:
+            self.settings.update(values)
+
+    def check_settings(self, values: dict[str, Any]) -> None:
+        """Raise ValueError for a setting that does not exist or is of another kind.
+
+        A value must be of the kind of the default: a number for a number, a dict
+        for a dict, and so on; a default of None takes anything. Extend it for
+        more checks, and call ``super().check_settings(values)``.
+        """
         unknown = set(values) - set(self.settings)
         if unknown:
             raise ValueError(
                 f"no setting {sorted(unknown)[0]!r}; it has {sorted(self.settings)}"
             )
-        with self.lock:
-            self.settings.update(values)
+        for name, value in values.items():
+            default = type(self).settings.get(name)
+            if default is None or _same_kind(value, default):
+                continue
+            raise ValueError(
+                f"setting {name}={value!r} is not a {_kind_name(default)}, "
+                f"e.g. {default!r}"
+            )
 
     def state(self) -> dict:
         """Return the inner state, e.g. for the fault tab; empty by default."""
