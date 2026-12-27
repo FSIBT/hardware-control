@@ -59,10 +59,11 @@ class Sum(Block):
 class _Follower(Block):
     """A block that moves towards the value set for another parameter.
 
-    Until that parameter is set, the block stays at ``start``.
+    Until that parameter is set, the block stays at ``start``. In a
+    :class:`~.world.World`, ``follow`` is None and the world gives the target.
     """
 
-    def __init__(self, follow: str, start: float) -> None:
+    def __init__(self, follow: str | None, start: float) -> None:
         self.follow = follow
         self._value = float(start)
         self._time: float | None = None
@@ -84,17 +85,37 @@ class _Follower(Block):
         self.value(instrument, now)
 
     def follows(self) -> set[str]:
-        return {self.follow}
+        return set() if self.follow is None else {self.follow}
 
     def move(self, value: float, target: float, seconds: float) -> float:
         """Return the value ``seconds`` later."""
         raise NotImplementedError
 
 
-class Ramp(_Follower):
-    """Goes to the value set for ``follow`` at ``rate`` units per second."""
+def _rate_first(
+    follow: str | float | None, rate: float | None, name: str
+) -> tuple[str | None, float]:
+    """``Ramp(1000)`` in a world has the rate first, ``Ramp("V_SET", 13)`` a name."""
+    if rate is None and isinstance(follow, int | float):
+        return None, follow
+    if rate is None:
+        raise TypeError(f"missing the argument '{name}'")
+    return follow, rate  # type: ignore[return-value]
 
-    def __init__(self, follow: str, rate: float, start: float = 0.0) -> None:
+
+class Ramp(_Follower):
+    """Goes to the value set for ``follow`` at ``rate`` units per second.
+
+    In a :class:`~.world.World` it has only the rate: ``Ramp(1000)``.
+    """
+
+    def __init__(
+        self,
+        follow: str | float | None = None,
+        rate: float | None = None,
+        start: float = 0.0,
+    ) -> None:
+        follow, rate = _rate_first(follow, rate, "rate")
         super().__init__(follow, start)
         self.rate = abs(rate)
 
@@ -106,9 +127,18 @@ class Ramp(_Follower):
 
 
 class Lag(_Follower):
-    """Approaches the value set for ``follow`` exponentially, with time constant ``tau``."""
+    """Approaches the value set for ``follow`` exponentially, with time constant ``tau``.
 
-    def __init__(self, follow: str, tau: float, start: float = 0.0) -> None:
+    In a :class:`~.world.World` it has only the time constant: ``Lag(30)``.
+    """
+
+    def __init__(
+        self,
+        follow: str | float | None = None,
+        tau: float | None = None,
+        start: float = 0.0,
+    ) -> None:
+        follow, tau = _rate_first(follow, tau, "tau")
         if not tau > 0:
             raise ValueError(f"Lag: tau must be above 0 s, not {tau}")
         super().__init__(follow, start)

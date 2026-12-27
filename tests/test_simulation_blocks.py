@@ -150,3 +150,17 @@ def test_a_block_that_follows_an_unknown_parameter_is_reported(clock, caplog):
 def test_a_lag_needs_a_positive_time_constant():
     with pytest.raises(ValueError, match="tau"):
         Lag(follow="V_SET", tau=0)
+
+
+def test_ramp_and_lag_take_the_rate_first_for_a_world():
+    from hardware_control.simulation import Lag, Ramp
+
+    ramp = Ramp(1000)
+    assert (ramp.follow, ramp.rate) == (None, 1000)
+    lag = Lag(30, start=5)
+    assert (lag.follow, lag.tau, lag.value(None, 0.0)) == (None, 30, 5.0)
+    assert Ramp("V_SET", 13).follow == "V_SET"
+    with pytest.raises(TypeError, match="rate"):
+        Ramp("V_SET")
+    with pytest.raises(TypeError, match="tau"):
+        Lag()
