@@ -7,7 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Blocks make a value in dummy mode follow a value that was set, e.g.
+  `dummy_return=Ramp(follow="CH0_V_SET", rate=13) + Noise(0.1)`. They are in
+  `hardware_control.simulation` (`Ramp`, `Lag`, `Noise`), compute a number in the units of
+  the instrument, and `dummy_reply` (a format string or a function) turns it into the reply
+  that the post hooks parse
+- A `Simulator` makes a driver behave like the instrument in dummy mode. Its methods answer
+  parameters with `@simulates("CH{channel}_V_OUT")`, take values that were set with
+  `@simulates_set`, and see commands with `@simulates_call`. `Instrument.simulator` names
+  it, and it can offer faults
+- Every instrument offers faults in dummy mode: offline, not responding, a frozen reading,
+  an offset, a drift, and a refused value
+- `app.simulation` triggers, lists and clears faults, shows the state of a simulator,
+  changes its settings, and replaces it. It works only in dummy mode
+- The CAEN R series has a simulator: the outputs ramp, the set current into a load limits
+  them, and a channel trips after a time at the limit. Faults: over current, a slow ramp,
+  and kill
+
 ### Changed
+- In dummy mode the App sends values that are set to the instruments, so that set
+  functions run and simulators see them. Until now it answered every set with `skipped`
 - In dummy mode the post hooks of a driver run on `dummy_return`, which is now what the
   instrument replies, e.g. `"#BD:00,CMD:OK,VAL:10.0"` for the CAEN R series. So dummy mode
   also tests the parsing of a driver. All drivers in hardware-control are changed. A driver
