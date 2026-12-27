@@ -9,7 +9,7 @@ from PyQt6.QtWidgets import QApplication, QComboBox, QLineEdit
 
 import hardware_control as hc
 from hardware_control.gui.widgets.simulation import SimulationWidget
-from hardware_control.simulation import ManualClock, Simulator
+from hardware_control.simulation import Fault, ManualClock, Simulator, World
 from hardware_control.simulation.app_simulation import AppSimulation
 
 DUMMY_TEXT = "The simulation works only in dummy mode (--dummy)."
@@ -359,3 +359,34 @@ def test_trigger_with_a_failing_refresh_returns_the_id(qapp, caplog):
     assert widget.trigger() == 1
     widget.clear(1)
     assert len([r for r in caplog.records if r.exc_info]) == 1
+
+
+class LeakWorld(World):
+    faults = {"leak": Fault("air leaks in", mbar=float)}
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.leak = 0.0
+
+    def start_leak(self, fault_id, now, mbar):
+        self.leak += mbar
+
+    def stop_leak(self, fault_id, now, mbar):
+        self.leak -= mbar
+
+    def state(self):
+        return {"leak (mbar)": self.leak}
+
+
+def test_the_world_shows_its_state(qapp):
+    app = fake_app()
+    app.simulation.world = LeakWorld(app)
+    widget = SimulationWidget(app)
+    widget.select("world", "leak")
+    assert "leak (mbar): 0.0" in widget.settings_note.text()
+    assert "no instrument" not in widget.settings_note.text()
+    assert widget.settings == {}
+    assert not widget.apply_button.isEnabled()
+    widget.fields["mbar"].setText("2e-05")
+    widget.trigger_button.click()
+    assert "leak (mbar): 2e-05" in widget.settings_note.text()

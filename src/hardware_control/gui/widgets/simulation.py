@@ -26,7 +26,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from hardware_control.simulation.app_simulation import SimulationError
+from hardware_control.simulation.app_simulation import WORLD, SimulationError
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +61,8 @@ class SimulationWidget(QWidget):
         self._selected: tuple[str, str] | None = None
         self.settings: dict[str, QLineEdit] = {}
         self._settings_of: str | None = None
+        # the world is selected: its state is shown in place of settings
+        self._world_shown = False
         self._shown: list[tuple] | None = None
         self._failed = False
         self.timer = QTimer(self)
@@ -177,9 +179,13 @@ class SimulationWidget(QWidget):
         self.settings = {}
         self._shown_settings: dict[str, str] = {}
         self._settings_of = None
+        self._world_shown = instrument == WORLD
         self.apply_button.setEnabled(False)
         if instrument is None:
             self.settings_note.setText("Select an instrument.")
+            return
+        if self._world_shown:
+            self._show_world_state()
             return
         try:
             values = self.app.simulation.settings(instrument)
@@ -205,6 +211,19 @@ class SimulationWidget(QWidget):
             self.settings[name] = field
             self.settings_form.addRow(name, field)
         self.apply_button.setEnabled(True)
+
+    def _show_world_state(self) -> None:
+        """The world has no settings: show its inner state instead."""
+        try:
+            state = self.app.simulation.state(WORLD)
+        except SimulationError as e:
+            self.settings_note.setText(str(e))
+            return
+        except Exception as e:
+            self.settings_note.setText(self._unexpected(e))
+            return
+        lines = [f"{name}: {value}" for name, value in state.items()]
+        self.settings_note.setText("\n".join(["The world has no settings.", *lines]))
 
     def apply_settings(self) -> None:
         """Change the settings of the simulator of the selected instrument."""
@@ -325,6 +344,9 @@ class SimulationWidget(QWidget):
         if rows == self._shown:
             return
         self._shown = rows
+        if self._world_shown:
+            # faults of the world change its state
+            self._show_world_state()
         self.active.setRowCount(len(rows))
         for number, row in enumerate(rows):
             for column, text in enumerate(row):
