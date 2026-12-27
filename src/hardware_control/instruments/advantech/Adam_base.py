@@ -43,11 +43,10 @@ class AdamBase(Instrument):
         try:
             if self.device is None:
                 return
-            self.device.sendto(
-                (command + self._termination).encode(self._encoding), self.addr
-            )
+            # the socket is connected: sendto() fails on macOS (EISCONN)
+            self.device.send((command + self._termination).encode(self._encoding))
             # check return code
-            indata, _ = self.device.recvfrom(self.buffer_length)
+            indata = self.device.recv(self.buffer_length)
             output = indata.decode("ascii")
             if output == "?01\r":
                 self.report_problem(f"'{command}' is not valid")
@@ -66,11 +65,10 @@ class AdamBase(Instrument):
         try:
             if self.device is None:
                 return
-            self.device.sendto(
-                (command + self._termination).encode(self._encoding), self.addr
-            )
+            # the socket is connected: sendto() fails on macOS (EISCONN)
+            self.device.send((command + self._termination).encode(self._encoding))
             # check return code
-            indata, _ = self.device.recvfrom(self.buffer_length)
+            indata = self.device.recv(self.buffer_length)
             output = indata.decode("ascii")
             if output == "?01\r":
                 self.report_problem(f"'{command}' is not valid")
