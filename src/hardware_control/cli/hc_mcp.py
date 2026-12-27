@@ -205,7 +205,9 @@ SIMULATION_TOOLS = [
         name="get_simulation",
         description=(
             "Get the settings and the inner state of the simulator of an "
-            "instrument, and its active faults. settings is null without a simulator."
+            "instrument, and its active faults. settings is null without a simulator; "
+            "settings_text has each setting as Python text, e.g. {0: 5e6}, which JSON "
+            "cannot keep."
         ),
         input_schema=schema({"instrument": INSTRUMENT_SCHEMA}),
         annotations=READ_ANNOTATIONS,
