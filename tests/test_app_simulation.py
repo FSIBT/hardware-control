@@ -209,3 +209,9 @@ def test_a_failed_trigger_uses_no_id():
         sim.trigger("gauge", "melt")
     assert sim.trigger("gauge", "offline") == 1
     assert sim.trigger("gauge", "offline") == 2
+
+
+def test_the_clock_is_replaced_before_instruments_are_added():
+    sim, _gauge = simulation()
+    with pytest.raises(SimulationError, match="before"):
+        sim.clock = ManualClock()

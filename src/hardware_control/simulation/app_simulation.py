@@ -39,12 +39,24 @@ class AppSimulation:
 
     def __init__(self, app: Any) -> None:
         self._app = app
-        self.clock: Clock = Clock()
+        self._clock: Clock = Clock()
         self._instruments: dict[str, Instrument] = {}
         self._last_id = 0
         self._id_lock = threading.Lock()
         # which instrument has a fault, by id
         self._owners: dict[int, str] = {}
+
+    @property
+    def clock(self) -> Clock:
+        """The time of the simulation, a :class:`~.clock.ManualClock` in tests."""
+        return self._clock
+
+    @clock.setter
+    def clock(self, clock: Clock) -> None:
+        # blocks and simulators keep times of the clock they started with
+        if self._instruments:
+            raise SimulationError("replace the clock before instruments are added")
+        self._clock = clock
 
     def add(self, instrument: Instrument) -> None:
         """Simulate an instrument of the App with the clock; dummy mode only."""
