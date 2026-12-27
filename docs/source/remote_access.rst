@@ -177,6 +177,34 @@ List the Parameters of an Instrument
    # with types, units, limits, and choices
    hc-query parameters PSU1
 
+Faults and Simulators in Dummy Mode
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+An App that runs in dummy mode (``--dummy``) simulates its instruments. With full
+remote access, hc-query triggers and clears their faults, and shows and changes the
+settings of their simulators. An App that is not in dummy mode refuses these
+requests, and so does read-only access.
+
+.. code-block:: bash
+
+   # the faults that can be triggered, with their parameters
+   hc-query faults
+
+   # trigger one; it prints the id of the fault
+   hc-query trigger caen over_current channel=0
+
+   # clear it, or all faults
+   hc-query clear 1
+   hc-query clear
+
+   # the settings, the inner state and the active faults of a simulator
+   hc-query simulation caen
+
+   # change settings, as Python values
+   hc-query simulation caen "load={0: 5e6}" trip_time=2
+
+``hc-query info`` shows whether the App runs in dummy mode.
+
 Output Formats
 ^^^^^^^^^^^^^^
 
@@ -300,12 +328,22 @@ Available MCP Tools
 
 The MCP server exposes these tools to LLMs, depending on the access mode:
 
-* **get_access_status**: Show the access mode (always available)
+* **get_access_status**: Show the access mode, and whether the App runs in dummy mode (always available)
 * **list_instruments**: List all instruments in the App (read-only and full)
 * **list_parameters**: List parameters and commands of an instrument, with types, units, limits, and arguments (read-only and full)
 * **get_parameters**: Query parameter values (read-only and full)
 * **set_parameters**: Set parameter values (full)
 * **call_commands**: Call instrument commands (full)
+
+In dummy mode, with full access, also the tools for the simulation, as hc-query
+above; ``set_parameters`` and ``call_commands`` then say that they act on
+simulated instruments:
+
+* **list_faults**: The faults that can be triggered
+* **trigger_fault**: Trigger a fault, with its parameters
+* **clear_faults**: Clear a fault by its id, or all faults
+* **get_simulation**: The settings, state and active faults of a simulator
+* **set_simulation**: Change settings of a simulator
 
 The App checks every request, so changing the mode takes effect immediately,
 even if an MCP client still shows an older list of tools.
@@ -444,7 +482,7 @@ Available Commands
 * **access_info**: Get the access mode, the only request that works when access is off
 
   * Request: ``{"command": "access_info"}``
-  * Response: ``{"status": "success", "data": {"access_mode": "off", "token_required": false, "token_valid": true}}``
+  * Response: ``{"status": "success", "data": {"access_mode": "off", "token_required": false, "token_valid": true, "dummy": false}}``
 
 * **list_instruments**: List all instruments
 
@@ -459,7 +497,20 @@ Available Commands
 * **app_info**: Get App metadata
 
   * Request: ``{"command": "app_info"}``
-  * Response: ``{"status": "success", "data": {"app_name": "BeamLineControl", "pid": 12345, "uptime_seconds": 3600, ...}}``
+  * Response: ``{"status": "success", "data": {"app_name": "BeamLineControl", "pid": 12345, "uptime_seconds": 3600, "dummy": false, ...}}``
+
+Only in dummy mode and with full access, the requests for the simulation:
+
+* **list_faults**: ``{"command": "list_faults"}`` gives a list of
+  ``{"instrument", "fault", "parameters", "description"}``
+* **trigger_fault**: ``{"command": "trigger_fault", "instrument": "caen", "fault": "over_current", "parameters": {"channel": 0}}`` gives ``{"id": 1}``
+* **clear_faults**: ``{"command": "clear_faults", "id": 1}``, or without ``id`` for all
+* **get_simulation**: ``{"command": "get_simulation", "instrument": "caen"}`` gives
+  ``{"settings": {...}, "state": {...}, "active": [...]}``; ``settings`` is null
+  for an instrument without a simulator
+* **set_simulation**: ``{"command": "set_simulation", "instrument": "caen", "settings": {"load": "{0: 5e6}"}}``;
+  a text value for a setting that is no text is read as a Python value, since JSON
+  has no objects with number keys
 
 Error Handling
 --------------
