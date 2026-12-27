@@ -80,7 +80,7 @@ class Spellman_SL(Instrument):
             "CH0_V_READ",
             read_command=f"{chr(2)}14,{chr(3)}",
             post_hooks=[scaling_converter(120 / 4095), format_float(".3f")],
-            dummy_return="20",
+            dummy_return="683",  # in counts of 120 kV / 4095, about 20 kV
             type=float,
             unit="kV",
         )
@@ -89,7 +89,7 @@ class Spellman_SL(Instrument):
             "CH0_I_READ",
             read_command=f"{chr(2)}15,{chr(3)}",
             post_hooks=[scaling_converter(2.5 / 4095), format_float(".4f")],
-            dummy_return="1",
+            dummy_return="1638",  # in counts of 2.5 mA / 4095, about 1 mA
             type=float,
             unit="mA",
         )
@@ -136,7 +136,7 @@ class Spellman_SL(Instrument):
             post_hooks=[
                 self.return_status,
             ],
-            dummy_return=dict.fromkeys(self.status, False),
+            dummy_return=["32"] + ["0"] * len(self.status),
             type=dict,
         )
 
@@ -157,8 +157,9 @@ class Spellman_SL(Instrument):
 
         return status_value
 
-    def dummy_status_return(self):
-        return bool(np.random.randint(10) == 0)
+    def dummy_status_return(self) -> list[str]:
+        """Return the fields of a status where each is 1 with a probability of 1/10."""
+        return ["32"] + [str(int(np.random.randint(10) == 0)) for _ in self.status]
 
     def read_package(self) -> list[str]:
         """Read a reply and return its comma separated fields.
