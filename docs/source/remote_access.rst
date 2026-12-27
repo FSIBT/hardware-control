@@ -555,7 +555,8 @@ Each entry in a ``set_parameters`` response has a ``status``:
   sent.
 * ``deferred``: a hook, e.g. a ramp, will set the value later.
 * ``skipped``: nothing was set. Until 5.0 the App answered this for every value
-  in dummy mode; since 5.1 it sends values to the instruments in dummy mode too.
+  in dummy mode; since 5.1 it sends values to its own instruments in dummy mode,
+  and answers this only for instruments in another program.
 * ``error``: nothing was set and ``error`` gives the reason, e.g. an unknown
   or read-only parameter, an offline instrument, a value that is not possible
   for this parameter, a pre-set hook that rejected the value, or an instrument that

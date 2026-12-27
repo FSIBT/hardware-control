@@ -27,7 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - In dummy mode the App sends values that are set to the instruments, so that set
-  functions run and simulators see them. Until now it answered every set with `skipped`
+  functions run and simulators see them. Until now it answered every set with `skipped`.
+  Instruments in another program still get neither values nor commands from an App in
+  dummy mode (`skipped`), since that program may control real hardware
 - In dummy mode the post hooks of a driver run on `dummy_return`, which is now what the
   instrument replies, e.g. `"#BD:00,CMD:OK,VAL:10.0"` for the CAEN R series. So dummy mode
   also tests the parsing of a driver. All drivers in hardware-control are changed. A driver
