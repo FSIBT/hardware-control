@@ -186,6 +186,9 @@ class SimulationWidget(QWidget):
         except SimulationError as e:
             self.settings_note.setText(str(e))
             return
+        except Exception as e:
+            self.settings_note.setText(self._unexpected(e))
+            return
         self._settings_of = instrument
         if not values:
             self.settings_note.setText(
@@ -228,6 +231,9 @@ class SimulationWidget(QWidget):
             self.app.simulation.settings(instrument, **values)
         except SimulationError as e:
             self._show_message(str(e), error=True)
+            return
+        except Exception as e:
+            self._show_message(self._unexpected(e), error=True)
             return
         self._show_message(f"Settings of {instrument} changed")
         self._show_settings(instrument)
@@ -280,6 +286,9 @@ class SimulationWidget(QWidget):
         except SimulationError as e:
             self._show_message(str(e), error=True)
             return None
+        except Exception as e:
+            self._show_message(self._unexpected(e), error=True)
+            return None
         self._show_message(f"Fault {fault_id} started: {instrument} {fault}")
         self.refresh()
         return fault_id
@@ -290,6 +299,8 @@ class SimulationWidget(QWidget):
             self.app.simulation.clear(fault_id)
         except SimulationError as e:
             self._show_message(str(e), error=True)
+        except Exception as e:
+            self._show_message(self._unexpected(e), error=True)
         else:
             self._show_message(
                 "All faults cleared"
@@ -344,6 +355,11 @@ class SimulationWidget(QWidget):
         """Called by Qt."""
         self.timer.stop()
         super().hideEvent(event)
+
+    def _unexpected(self, error: Exception) -> str:
+        """Log an error that is no SimulationError, e.g. of a simulator."""
+        logger.exception("Error of the simulation")
+        return f"{type(error).__name__}: {error}"
 
     def _show_message(self, text: str, error: bool = False) -> None:
         self.message.setStyleSheet("color: red" if error else "")

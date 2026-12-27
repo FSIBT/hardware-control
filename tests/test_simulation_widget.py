@@ -294,3 +294,58 @@ def test_apply_without_a_change(qapp):
     widget.select("pump", "offline")
     widget.apply_settings()
     assert widget.message.text() == "No setting was changed"
+
+
+class BrokenSimulator(Simulator):
+    settings = {"trip_time": 1.0}
+    faults = {"boom": hc.simulation.Fault("Fails to start.")}
+
+    def start_boom(self, fault_id, now):
+        raise KeyError("no such channel")
+
+    def update_settings(self, now, **values):
+        raise TypeError("cannot take it")
+
+
+class Broken(hc.Instrument):
+    simulator = BrokenSimulator
+
+
+def broken_app():
+    broken = Broken("broken")
+    broken.add_parameter("P", "P?", "P {}", dummy_return="0", type=float)
+    return fake_app(instruments=[broken])
+
+
+def test_an_error_of_a_simulator_in_trigger_is_shown(qapp, caplog):
+    widget = SimulationWidget(broken_app())
+    widget.select("broken", "boom")
+    assert widget.trigger() is None
+    assert "KeyError" in widget.message.text()
+    assert "no such channel" in widget.message.text()
+    assert any(r.exc_info for r in caplog.records)
+
+
+def test_an_error_of_a_simulator_in_apply_is_shown(qapp):
+    widget = SimulationWidget(broken_app())
+    widget.select("broken", "boom")
+    widget.settings["trip_time"].setText("2.0")
+    widget.apply_settings()
+    assert "TypeError: cannot take it" in widget.message.text()
+
+
+def test_an_error_in_reading_the_settings_is_shown(qapp):
+    app = broken_app()
+    widget = SimulationWidget(app)
+    app.simulation.settings = MagicMock(side_effect=RuntimeError("gone"))
+    widget.select("broken", "boom")
+    assert "RuntimeError: gone" in widget.settings_note.text()
+    assert not widget.apply_button.isEnabled()
+
+
+def test_an_error_in_clear_is_shown(qapp):
+    app = fake_app()
+    widget = SimulationWidget(app)
+    app.simulation.clear = MagicMock(side_effect=RuntimeError("stuck"))
+    widget.clear(None)
+    assert "RuntimeError: stuck" in widget.message.text()
