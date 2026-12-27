@@ -299,11 +299,12 @@ class Picoscope(Instrument):
 
     def _set_timebase(self, value):
         timebase = max(float(value), 5e-6)
-        self.timebase = timebase
         if self._dummy:  # there is no scope
+            self.timebase = timebase
             return
         sampling_interval = timebase / self.record_length
         self.ps.setSamplingInterval(sampling_interval, timebase)
+        self.timebase = timebase
         # could not get normal readout mode to work, so using memory Segments and bulk readout
         self.ps.memorySegments(1)
         self.ps.setNoOfCaptures(1)

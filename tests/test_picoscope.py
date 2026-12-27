@@ -65,3 +65,16 @@ def test_a_scope_without_its_library_is_deleted_quietly():
     finally:
         sys.unraisablehook = old_hook
     assert messages == []
+
+
+def test_a_time_base_that_the_scope_refuses_is_not_kept():
+    class Refusing:
+        def setSamplingInterval(self, interval, timebase):
+            raise RuntimeError("refused")
+
+    scope = Picoscope("scope", "2000a", [0])
+    scope.ps = Refusing()
+    before = scope.timebase
+    with pytest.raises(RuntimeError):
+        scope._set_timebase(1e-3)
+    assert scope.timebase == before
