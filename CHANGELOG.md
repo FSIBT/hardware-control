@@ -38,6 +38,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `get_simulation` and `set_simulation`; `HardwareControlClient` has a method for each.
   `access_info` (the hc-mcp tool `get_access_status`) and `app_info` (`hc-query info`)
   say whether the App runs in dummy mode
+- `ZMQSingleInstrument(..., dummy=True)` runs a remote instrument in dummy mode, with its
+  simulator. The remote program and the App tell each other their mode, and an App only
+  uses a remote instrument of its own mode. Otherwise the instrument stays offline, with an
+  error in the log and the state "dummy mode differs" in the Health tab. A remote program
+  of version 5.0 counts as not in dummy mode, and an App in dummy mode never takes it from
+  another App. `app.simulation` (and so the fault tab, hc-query and hc-mcp) reaches the
+  faults, settings and state of remote instruments in dummy mode; `use()` does not work
+  for them
 
 ### Changed
 - hc-mcp says that `set_parameters` and `call_commands` act on real hardware only outside
@@ -48,8 +56,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   hide it
 - In dummy mode the App sends values that are set to the instruments, so that set
   functions run and simulators see them. Until now it answered every set with `skipped`.
-  Instruments in another program still get neither values nor commands from an App in
-  dummy mode (`skipped`), since that program may control real hardware
+  An instrument in another program is only used if that program runs in the same mode,
+  see below
 - In dummy mode the post hooks of a driver run on `dummy_return`, which is now what the
   instrument replies, e.g. `"#BD:00,CMD:OK,VAL:10.0"` for the CAEN R series. So dummy mode
   also tests the parsing of a driver. All drivers in hardware-control are changed. A driver
