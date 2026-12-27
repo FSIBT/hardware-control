@@ -83,7 +83,7 @@ class SRS_CIS200(Instrument):
             "ION_ENERGY",
             read_command="IE?",
             set_command="IE{}",
-            dummy_return="8eV",
+            dummy_return="1",
             type=str,
             restore=True,
         )
