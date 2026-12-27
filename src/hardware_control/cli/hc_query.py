@@ -8,6 +8,10 @@ Usage:
   hc-query config <file> [--app=<name>] [--pid=<pid>] [--format=<fmt>]
   hc-query list [--format=<fmt>]
   hc-query info [--app=<name>] [--pid=<pid>] [--format=<fmt>]
+  hc-query faults [--app=<name>] [--pid=<pid>] [--format=<fmt>]
+  hc-query trigger <instrument> <fault> [<assignment>...] [--app=<name>] [--pid=<pid>] [--format=<fmt>]
+  hc-query clear [<id>] [--app=<name>] [--pid=<pid>] [--format=<fmt>]
+  hc-query simulation <instrument> [<assignment>...] [--app=<name>] [--pid=<pid>] [--format=<fmt>]
   hc-query (-h | --help)
   hc-query --version
 
@@ -19,6 +23,13 @@ Commands:
   config      Execute commands from JSON config file
   list        List all running Apps
   info        Show App information
+
+In dummy mode, and with full remote access:
+  faults      List the faults that can be triggered
+  trigger     Trigger a fault (KEY=VALUE for its parameters)
+  clear       Clear a fault by its id, or all faults
+  simulation  Show the settings, state and faults of the simulation of an
+              instrument, or change settings (KEY=VALUE, as Python values)
 
 Options:
   --app=<name>      Name of the App to connect to
@@ -37,6 +48,9 @@ Examples:
   hc-query call MOTOR.MOVE -- -2.5
   hc-query parameters PSU1
   hc-query config commands.json
+  hc-query trigger caen over_current channel=0
+  hc-query simulation caen "load={0: 5e6}"
+  hc-query clear
 """
 
 from collections.abc import Callable
@@ -93,6 +107,24 @@ def parse_update(update_str: str) -> dict:
     query = parse_query(parts[0])
     query["value"] = parts[1]
     return query
+
+
+def parse_assignments(items: list[str]) -> dict[str, str]:
+    """Parse ``KEY=VALUE`` items into a dict of text values.
+
+    Args:
+        items: Strings like "channel=0"
+
+    Returns:
+        Dict of the keys to the values, as text
+    """
+    result = {}
+    for item in items:
+        key, sep, value = item.partition("=")
+        if not sep or not key:
+            raise ValueError(f"Invalid format: '{item}'. Expected KEY=VALUE")
+        result[key] = value
+    return result
 
 
 def format_output(data: dict, format_type: str) -> str:
@@ -276,6 +308,84 @@ def cmd_parameters(args: dict) -> int:
     return run(args, request)
 
 
+def cmd_faults(args: dict) -> int:
+    """List the faults that can be triggered."""
+
+    def request(client: HardwareControlClient) -> dict:
+        response = client.list_faults()
+        if response.get("status") == "error" or args["--format"] == "json":
+            return response
+        rows = [
+            {
+                **row,
+                "parameters": ", ".join(
+                    f"{name}: {allowed}" if isinstance(allowed, str) else name
+                    for name, allowed in row["parameters"].items()
+                ),
+            }
+            for row in response["data"]
+        ]
+        return {**response, "data": rows}
+
+    return run(args, request)
+
+
+def cmd_trigger(args: dict) -> int:
+    """Trigger a fault."""
+    return run(
+        args,
+        lambda client: client.trigger_fault(
+            args["<instrument>"],
+            args["<fault>"],
+            parse_assignments(args["<assignment>"]),
+        ),
+    )
+
+
+def cmd_clear(args: dict) -> int:
+    """Clear a fault, or all faults."""
+    return run(args, lambda client: client.clear_faults(args["<id>"]))
+
+
+def cmd_simulation(args: dict) -> int:
+    """Show or change the simulation of an instrument."""
+
+    def request(client: HardwareControlClient) -> dict:
+        instrument = args["<instrument>"]
+        if args["<assignment>"]:
+            settings = parse_assignments(args["<assignment>"])
+            response = client.set_simulation(instrument, settings)
+            if response.get("status") == "error":
+                return response
+        response = client.get_simulation(instrument)
+        if response.get("status") == "error" or args["--format"] == "json":
+            return response
+        data = response["data"]
+        rows = [
+            {"kind": "setting", "name": name, "value": repr(value)}
+            for name, value in (data["settings"] or {}).items()
+        ]
+        rows += [
+            {"kind": "state", "name": name, "value": repr(value)}
+            for name, value in data["state"].items()
+        ]
+        rows += [
+            {
+                "kind": "fault",
+                "name": str(row["id"]),
+                "value": " ".join(
+                    [row["fault"], *(f"{k}={v}" for k, v in row["parameters"].items())]
+                ),
+            }
+            for row in data["active"]
+        ]
+        if data["settings"] is None:
+            rows.insert(0, {"kind": "setting", "name": "", "value": "no simulator"})
+        return {**response, "data": rows}
+
+    return run(args, request)
+
+
 def cmd_config(args: dict) -> int:
     """Execute commands from config file.
 
@@ -327,6 +437,14 @@ def main() -> int:
         return cmd_parameters(args)
     elif args["config"]:
         return cmd_config(args)
+    elif args["faults"]:
+        return cmd_faults(args)
+    elif args["trigger"]:
+        return cmd_trigger(args)
+    elif args["clear"]:
+        return cmd_clear(args)
+    elif args["simulation"]:
+        return cmd_simulation(args)
     else:
         print("Error: No command specified", file=sys.stderr)
         return 1

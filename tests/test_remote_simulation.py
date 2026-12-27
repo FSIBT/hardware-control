@@ -193,3 +193,85 @@ def test_set_simulation_with_an_unknown_setting(tmp_path):
         make_app(tmp_path), "set_simulation", instrument="pump", settings={"lod": "x"}
     )
     assert "no setting 'lod'" in response["message"]
+
+
+@pytest.mark.parametrize(
+    "arguments, code, expected",
+    [
+        ("faults", 0, "rate: float"),
+        ("faults --format json", 0, '"rate": "float"'),
+        ("trigger pump leak rate=0.5", 0, "Id"),
+        ("trigger pump offline --format json", 0, '"id": 1'),
+        ("trigger pump lek", 1, "lek"),
+        ("trigger pump leak rate", 1, "Expected KEY=VALUE"),
+        ("clear", 0, "all"),
+        ("clear 7", 1, "no fault with the id 7"),
+        ("simulation pump", 0, "trip_time"),
+        ("simulation pump", 0, "pressure"),
+        ("simulation pump trip_time=2.5", 0, "2.5"),
+        ("simulation pump load={0:5e6}", 0, "5000000.0"),
+        ("simulation nope", 1, "no instrument 'nope'"),
+    ],
+)
+def test_hc_query(monkeypatch, capsys, tmp_path, arguments, code, expected):
+    output = run_hc_query(monkeypatch, capsys, make_app(tmp_path), arguments, code)
+    assert expected in output
+
+
+def run_hc_query(monkeypatch, capsys, app, arguments, code):
+    import sys
+
+    from hardware_control.cli import hc_query
+    from hardware_control.remote import HardwareControlClient
+
+    class Client(HardwareControlClient):
+        def __init__(self, **kwargs):
+            pass
+
+        def _send_request(self, request, extra_timeout=0):
+            return app._process_ipc_command(request)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(hc_query, "HardwareControlClient", Client)
+    info = {"ipc_address": "", "pid": 1, "app_name": "test"}
+    monkeypatch.setattr(hc_query, "discover_app", lambda *a: info)
+    monkeypatch.setattr(sys, "argv", ["hc-query", *arguments.split()])
+    monkeypatch.setenv("COLUMNS", "200")
+    assert hc_query.main() == code
+    output = capsys.readouterr()
+    return output.out + output.err
+
+
+def test_hc_query_clear_one(monkeypatch, capsys, tmp_path):
+    app = make_app(tmp_path)
+    app.simulation.trigger("pump", "offline")
+    app.simulation.trigger("pump", "not_responding")
+    run_hc_query(monkeypatch, capsys, app, "clear 1", 0)
+    assert [row["id"] for row in app.simulation.active()] == [2]
+
+
+def test_hc_query_simulation_shows_active_faults(monkeypatch, capsys, tmp_path):
+    app = make_app(tmp_path)
+    app.simulation.trigger("pump", "leak", rate=2)
+    output = run_hc_query(monkeypatch, capsys, app, "simulation pump", 0)
+    assert "leak rate=2.0" in output
+
+
+def test_hc_query_refused_with_read_only_access(monkeypatch, capsys, tmp_path):
+    app = make_app(tmp_path, mode=AccessMode.READ_ONLY)
+    output = run_hc_query(monkeypatch, capsys, app, "faults", 1)
+    assert "full remote access" in output
+
+
+def test_parse_assignments():
+    from hardware_control.cli.hc_query import parse_assignments
+
+    assert parse_assignments(["a=1", "b={0: 5}", "c=x=y"]) == {
+        "a": "1",
+        "b": "{0: 5}",
+        "c": "x=y",
+    }
+    with pytest.raises(ValueError, match="KEY=VALUE"):
+        parse_assignments(["a"])

@@ -282,6 +282,67 @@ class HardwareControlClient:
         """
         return self._send_request({"version": "1.0", "command": "access_info"})
 
+    def list_faults(self) -> dict:
+        """List the faults that can be triggered; dummy mode and full access only.
+
+        Returns:
+            Response dict whose data is a list of dicts with instrument, fault,
+            parameters (name to the choices or the type) and description
+        """
+        return self._send_request({"version": "1.0", "command": "list_faults"})
+
+    def trigger_fault(
+        self, instrument: str, fault: str, parameters: dict | None = None
+    ) -> dict:
+        """Trigger a fault; dummy mode and full access only.
+
+        Example:
+            >>> client.trigger_fault("caen", "over_current", {"channel": 0})
+            {"status": "success", ..., "data": {"id": 1}}
+        """
+        request = {
+            "version": "1.0",
+            "command": "trigger_fault",
+            "instrument": instrument,
+            "fault": fault,
+            "parameters": parameters or {},
+        }
+        return self._send_request(request)
+
+    def clear_faults(self, fault_id: int | str | None = None) -> dict:
+        """Clear a fault by its id, or all faults; dummy mode and full access only."""
+        request: dict = {"version": "1.0", "command": "clear_faults"}
+        if fault_id is not None:
+            request["id"] = fault_id
+        return self._send_request(request)
+
+    def get_simulation(self, instrument: str) -> dict:
+        """Get the settings, state and active faults of the simulation of an instrument.
+
+        Dummy mode and full access only. settings is None for an instrument
+        without a simulator.
+        """
+        request = {
+            "version": "1.0",
+            "command": "get_simulation",
+            "instrument": instrument,
+        }
+        return self._send_request(request)
+
+    def set_simulation(self, instrument: str, settings: dict) -> dict:
+        """Change settings of the simulator of an instrument.
+
+        Dummy mode and full access only. A value given as text for a setting that
+        is no text is read as a Python value, e.g. ``{"load": "{0: 5e6}"}``.
+        """
+        request = {
+            "version": "1.0",
+            "command": "set_simulation",
+            "instrument": instrument,
+            "settings": settings,
+        }
+        return self._send_request(request)
+
     def close(self):
         """Clean up resources and close connection."""
         if hasattr(self, "socket"):
