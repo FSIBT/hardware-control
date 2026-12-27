@@ -122,6 +122,8 @@ class Camera(Instrument):
 
     def _setter(self, name: str) -> Any:
         def write(value: float) -> None:
+            if self._dummy:
+                return
             if self.device is None:
                 self.report_problem(f"{name} was not set: the camera is offline")
             elif not self.device.set(getattr(self._cv2(), f"CAP_PROP_{name}"), value):
