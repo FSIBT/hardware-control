@@ -161,9 +161,30 @@ class Data(msgspec.Struct, tag="data"):
     dropped: int = 0
 
 
+class Simulation(msgspec.Struct, tag="simulation"):
+    """The App asks the simulation of an instrument in another program, in dummy mode.
+
+    The actions are "faults", "active", "trigger" (with ``fault_id``, ``fault`` and
+    ``parameters``), "clear" (with ``fault_id``, None for all), "state" and "settings"
+    (with ``values``).
+    """
+
+    number: int
+    action: str
+    arguments: dict = {}
+
+
+class SimulationReply(msgspec.Struct, tag="simulation_reply"):
+    """The answer to :class:`Simulation`, with the same number: a result or an error."""
+
+    number: int
+    result: Any = None
+    error: str = ""
+
+
 FromInstrument = Value | Answer
-FromRemote = FromInstrument | Data | Welcome | Descriptions | Refused
-ToRemote = Get | Set | Command | Subscribe | More | Hello | Stop
+FromRemote = FromInstrument | Data | Welcome | Descriptions | Refused | SimulationReply
+ToRemote = Get | Set | Command | Subscribe | More | Hello | Stop | Simulation
 Message = FromRemote | ToRemote
 
 
