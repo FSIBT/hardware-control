@@ -340,3 +340,12 @@ def test_events_of_a_world_do_not_wait_for_a_busy_remote_program(setup):
     assert len(sim.active()) == 20
     sim.clear()
     assert gauge.active_faults() == {}
+
+
+def test_an_unknown_world_target_is_logged_once_by_the_remote_program(setup, caplog):
+    _sim, gauge, remote = setup
+    for _ in range(2):
+        remote.push_world({"PRESURE": 1.0, "PRESSURE": 2e-5}, clear=True)
+    assert wait_for(lambda: gauge.get_value("PRESSURE") == 2e-5)
+    time.sleep(0.1)
+    assert caplog.text.count("far has no parameter 'PRESURE'") == 1

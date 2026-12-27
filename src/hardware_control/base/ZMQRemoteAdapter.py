@@ -526,6 +526,16 @@ class ZMQSingleInstrument:
                 instrument.clear_fault(one, now)
             return None
         if action == "world":
+            for parameter in arguments.get("values", {}):
+                known = (
+                    parameter in instrument.read_commands
+                    or parameter in instrument.dummy_returns
+                    or parameter in instrument.descriptions
+                )
+                error = f"the world sets {parameter!r}, but {self.name} has no parameter {parameter!r}"
+                if not known and error not in self._simulation_errors:
+                    self._simulation_errors.add(error)
+                    logger.warning(f"'{self.name}': {error}")
             instrument.set_world_values(
                 dict(arguments.get("values", {})), replace=bool(arguments.get("clear"))
             )

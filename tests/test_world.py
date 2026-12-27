@@ -352,3 +352,17 @@ def test_an_instrument_must_not_be_called_world(kind, caplog):
             app.add_virtual_instrument("world", ["X"])
     assert "world" not in app._data
     assert "'world' is the name of the world of the simulation" in caplog.text
+
+
+def test_an_unknown_target_is_logged_once(lab, caplog):
+    world = World(lab.app)
+    world.compute(("HV", "V_READ"), lambda: 1.0, inputs=[])
+    world.compute(("hv", "V_REDA"), lambda: 1.0, inputs=[])
+    world.compute(("hv", "V_READ"), lambda: 2.0, inputs=[])
+    lab.sim.world = world
+    with caplog.at_level(logging.WARNING):
+        step(lab)
+        step(lab)
+    assert caplog.text.count("no instrument 'HV'") == 1
+    assert caplog.text.count("hv has no parameter 'V_REDA'") == 1
+    assert lab.hv["V_READ"] == 2.0

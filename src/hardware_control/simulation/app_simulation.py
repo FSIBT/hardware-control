@@ -136,6 +136,8 @@ class AppSimulation:
         # instruments that have values of the world
         self._world_targets: set[str] = set()
         self._world_failed = False
+        # targets of the world that do not exist, logged once
+        self._unknown_targets: set[tuple[str, str]] = set()
 
     @property
     def clock(self) -> Clock:
@@ -182,12 +184,37 @@ class AppSimulation:
                 logger.error(f"the world failed: {type(e).__name__}: {e}")
             return
         self._world_failed = False
+        values = self._known(values)
         by_instrument: dict[str, dict[str, Any]] = {}
         for (instrument, parameter), value in values.items():
             by_instrument.setdefault(instrument, {})
             if value is not None:
                 by_instrument[instrument][parameter] = value
         self._push(by_instrument, set(self._world_targets) | set(by_instrument))
+
+    def _known(self, values: dict[tuple[str, str], Any]) -> dict[tuple[str, str], Any]:
+        """The values of targets that exist; the others are logged once."""
+        remotes = self._remotes()
+        known = {}
+        for (name, parameter), value in values.items():
+            if name in self._instruments:
+                instrument = self._instruments[name]
+                exists = (
+                    parameter in instrument.read_commands
+                    or parameter in instrument.dummy_returns
+                    or parameter in instrument.descriptions
+                )
+                problem = f"{name} has no parameter {parameter!r}"
+            else:
+                # the parameters of another program are checked there
+                exists = name in remotes
+                problem = f"there is no instrument {name!r}"
+            if exists:
+                known[(name, parameter)] = value
+            elif (name, parameter) not in self._unknown_targets:
+                self._unknown_targets.add((name, parameter))
+                logger.warning(f"the world sets {name} {parameter}, but {problem}")
+        return known
 
     def _push(self, values: dict[str, dict[str, Any]], instruments: set[str]) -> None:
         """Replace the world values of ``instruments``; the others are forgotten."""
