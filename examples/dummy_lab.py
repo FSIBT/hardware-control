@@ -22,7 +22,13 @@ import math
 import sys
 
 from docopt import docopt
-from PyQt6.QtWidgets import QTabWidget, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import (
+    QGroupBox,
+    QHBoxLayout,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
+)
 import pyqtgraph as pg
 
 import hardware_control as hc
@@ -155,7 +161,6 @@ class DummyLab(hc.HCMainWindow):
         data = hc.Dataset("lab", self.app)
         self.app.add_dataset(data)
         for instrument, parameter in [
-            ("hv", "CH0_V_OUT"),
             ("heater", "CH1_I_OUT"),
             ("adam", "CH1_READ_VOLTAGE"),
             ("adam", "CH0_READ_VOLTAGE"),
@@ -168,17 +173,23 @@ class DummyLab(hc.HCMainWindow):
         self.curve = self.trace.plot(pen="b")
         self.app.on_change("scope", "CH0_WAVEFORM", self.show_trace)
 
-        controls = QWidget()
-        layout = QVBoxLayout(controls)
-        layout.addLayout(
+        high_voltage = QGroupBox("High voltage")
+        high_voltage.setLayout(
             HCGridLayout(
                 [
-                    HCOnOffButton(self.app, "hv", "CH0_ENABLE"),
+                    HCOnOffButton(self.app, "hv", "CH0_ENABLE", show_icon=True),
                     HCDoubleSpinBox(self.app, "hv", "CH0_V_SET"),
                     HCDoubleSpinBox(self.app, "hv", "CH0_RAMP_UP"),
                     HCLabel(self.app, "hv", "CH0_V_OUT"),
                     HCLabel(self.app, "hv", "CH0_I_OUT"),
-                    HCOnOffButton(self.app, "heater", "CH1_ENABLE"),
+                ]
+            )
+        )
+        vacuum = QGroupBox("Getter and vacuum")
+        vacuum.setLayout(
+            HCGridLayout(
+                [
+                    HCOnOffButton(self.app, "heater", "CH1_ENABLE", show_icon=True),
                     HCDoubleSpinBox(self.app, "heater", "CH1_I_SET"),
                     HCLabel(self.app, "heater", "CH1_I_OUT"),
                     HCLabel(self.app, "adam", "CH1_READ_VOLTAGE"),
@@ -186,6 +197,12 @@ class DummyLab(hc.HCMainWindow):
                 ]
             )
         )
+        controls = QWidget()
+        layout = QVBoxLayout(controls)
+        boxes = QHBoxLayout()
+        boxes.addWidget(high_voltage)
+        boxes.addWidget(vacuum)
+        layout.addLayout(boxes)
         layout.addWidget(PlotTool(self.app, "lab"))
         layout.addWidget(self.trace)
 
@@ -193,7 +210,7 @@ class DummyLab(hc.HCMainWindow):
         tabs.addTab(controls, "Lab")
         tabs.addTab(SimulationWidget(self.app), "Simulation")
         self.setCentralWidget(tabs)
-        self.resize(1100, 900)
+        self.resize(1100, 820)
         self.show()
 
     def show_trace(self, waveform):
