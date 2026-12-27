@@ -390,6 +390,13 @@ class App(QApplication):
         self.remote_stream_timer.setInterval(REMOTE_STREAM_INTERVAL)
         self.remote_stream_timer.timeout.connect(self._check_remote_streams)
 
+        # the world of the simulation computes in steps of 0.1 s, in dummy mode only
+        self.simulation_timer = QTimer(self)
+        self.simulation_timer.setInterval(100)
+        self.simulation_timer.timeout.connect(self.simulation.step)
+        if self.dummy:
+            self.simulation_timer.start()
+
         # a timer to requests updates from instruments
         self.update_instrument_timer = QTimer(self)
         self.update_instrument_timer.timeout.connect(self.update_instruments)
@@ -433,6 +440,8 @@ class App(QApplication):
             self.update_instrument_timer.stop()
         if hasattr(self, "remote_stream_timer"):
             self.remote_stream_timer.stop()
+        if hasattr(self, "simulation_timer"):
+            self.simulation_timer.stop()
         # a driver must not wait for a function in this thread anymore
         for receiver in self._stream_receivers:
             if not isinstance(receiver, ThreadReceiver):

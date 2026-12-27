@@ -91,3 +91,22 @@ def test_the_app_simulates_its_instruments(app):
     assert handle(app, read_back)
     app.simulation.clear(fault)
     assert app.simulation.active() == []
+
+
+@own_process
+def test_the_world_steps_in_a_timer_of_the_app(app):
+    from hardware_control.simulation import World
+
+    assert app.simulation_timer.interval() == 100
+    app.add_instrument(supply("source"))
+    target = supply("target")
+    app.add_instrument(target)
+    world = World(app)
+    world.follow(("source", "V"), ("target", "V"), scale=lambda v: 2 * v)
+    app.simulation.world = world
+    app.set_instrument_parameter("source", "V", 4)
+    # the world uses the set value until a value is read
+    assert world.value("source", "V") == 4
+    app.simulation_timer.timeout.emit()
+    assert target.get_value("V") == 8.0
+    app.simulation.world = None
