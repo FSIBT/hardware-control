@@ -14,6 +14,7 @@ import numpy as np
 
 from ...base import Instrument
 from ..utility import simulated_waveform
+from .picoscope_simulator import PicoscopeSimulator
 
 logger = logging.getLogger(__name__)
 
@@ -92,6 +93,8 @@ class Picoscope(Instrument):
         * SINGLE_TRIGGER
             * Set the instrument to trigger once.
     """
+
+    simulator = PicoscopeSimulator
 
     def __init__(
         self,
