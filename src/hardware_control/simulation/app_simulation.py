@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import itertools
+import logging
 from typing import TYPE_CHECKING, Any
 
 from .clock import Clock
@@ -10,6 +11,9 @@ from .clock import Clock
 if TYPE_CHECKING:
     from ..base.Instrument import Instrument
     from .simulator import Fault, Simulator
+
+
+logger = logging.getLogger(__name__)
 
 
 class SimulationError(Exception):
@@ -44,8 +48,15 @@ class AppSimulation:
     def add(self, instrument: Instrument) -> None:
         """Simulate an instrument of the App with the clock; dummy mode only."""
         self._instruments[instrument.name] = instrument
-        if self._app.dummy:
+        if not self._app.dummy:
+            return
+        try:
             instrument.start_simulation(self.clock)
+        except Exception as e:
+            # the program runs on, as it would without --dummy
+            logger.error(f"{instrument.name}: runs without its simulator: {e}")
+            instrument._clock = self.clock
+            instrument._simulator = None
 
     def _check(self) -> None:
         if not self._app.dummy:

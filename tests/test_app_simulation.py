@@ -181,3 +181,23 @@ def test_settings_of_an_instrument_without_simulator():
     with pytest.raises(SimulationError, match="plain has no simulator"):
         sim.settings("plain", x=1)
     assert sim.state("plain") == {}
+
+
+def test_a_simulator_that_cannot_start_is_logged_and_left_out(caplog):
+    class Renamed(hc.Instrument):
+        simulator = GaugeSimulator  # its pattern PRESSURE matches nothing here
+
+        def __init__(self):
+            super().__init__("renamed")
+            self.add_parameter("P", "P?", dummy_return="1", type=float)
+
+    sim, _gauge = simulation()
+    renamed = Renamed()
+    renamed._dummy = True
+    sim.add(renamed)
+    assert renamed._simulator is None
+    assert renamed._clock is sim.clock
+    assert renamed["P"] == 1
+    assert any(
+        "renamed" in r.message and "PRESSURE" in r.message for r in caplog.records
+    )
