@@ -34,9 +34,13 @@ def apply_value_faults(
     """Add the offsets and drifts of ``faults`` (name, params, start) to a number."""
     if not is_number(value):
         return value
+    kind = type(value)
     for name, params, start in faults:
         if name == "offset":
             value = value + params["value"]
         elif name == "drift":
             value = value + params["rate"] * (now - start)
+    if issubclass(kind, int | np.integer):
+        # an integer parameter stays one, e.g. a count
+        return kind(round(value))
     return value

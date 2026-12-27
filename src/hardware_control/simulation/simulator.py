@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+import math
 import re
 import threading
 from typing import TYPE_CHECKING, Any
@@ -90,6 +91,29 @@ def _compile(pattern: str) -> tuple[re.Pattern, dict[str, type]]:
     return re.compile(regex + r"\Z"), types
 
 
+def _convert(name: str, value: Any, kind: type) -> Any:
+    """Convert a parameter of a fault to ``kind``; ValueError if it is not one."""
+    wrong = ValueError(f"{name}={value!r} is not a {kind.__name__}")
+    if kind in (int, float):
+        if isinstance(value, bool):
+            raise wrong
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            raise wrong from None
+        if not math.isfinite(number):
+            raise wrong
+        if kind is int:
+            if number != int(number):
+                raise wrong
+            return int(number)
+        return number
+    try:
+        return kind(value)
+    except (TypeError, ValueError):
+        raise wrong from None
+
+
 @dataclass
 class Fault:
     """A fault of a simulator, e.g. ``Fault("too much current", channel=range(4))``.
@@ -115,17 +139,21 @@ class Fault:
                 raise ValueError(f"missing parameter {name!r}")
             value = params[name]
             if isinstance(allowed, type):
+                checked[name] = _convert(name, value, allowed)
+                continue
+            choices = list(allowed)
+            kinds = {type(choice) for choice in choices}
+            if len(kinds) == 1 and type(value) not in kinds:
+                # e.g. the text "2" from a front end for a channel
                 try:
-                    checked[name] = allowed(value)
-                except (TypeError, ValueError):
-                    raise ValueError(
-                        f"{name}={value!r} is not a {allowed.__name__}"
-                    ) from None
-            else:
-                choices = list(allowed)
-                if value not in choices:
-                    raise ValueError(f"{name}={value!r} is not one of {choices}")
-                checked[name] = value
+                    value = _convert(name, value, next(iter(kinds)))
+                except ValueError:
+                    pass
+            if isinstance(value, bool) and bool not in {type(c) for c in choices}:
+                value = None  # True == 1, but is no channel
+            if value is None or value not in choices:
+                raise ValueError(f"{name}={params[name]!r} is not one of {choices}")
+            checked[name] = value
         return checked
 
 

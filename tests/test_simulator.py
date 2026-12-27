@@ -199,3 +199,44 @@ def test_an_unknown_fault_lists_every_fault(clock):
         m.trigger_fault(1, "melt", {}, clock.now())
     assert "stuck" in str(error.value)
     assert "offline" in str(error.value)
+
+
+@pytest.mark.parametrize(
+    "params, expected",
+    [
+        ({"channel": "1", "value": "2.5"}, {"channel": 1, "value": 2.5}),
+        ({"channel": 1, "value": 3}, {"channel": 1, "value": 3.0}),
+        ({"channel": 1.0, "value": 3}, {"channel": 1, "value": 3.0}),
+    ],
+)
+def test_fault_parameters_are_converted(params, expected):
+    fault = Fault("x", channel=range(2), value=float)
+    assert fault.check(params) == expected
+    assert type(fault.check(params)["channel"]) is int
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"channel": True, "value": 1},
+        {"channel": 1, "value": True},
+        {"channel": 1, "value": "nan"},
+        {"channel": 1, "value": float("inf")},
+        {"channel": "x", "value": 1},
+        {"channel": 1.5, "value": 1},
+    ],
+)
+def test_wrong_fault_parameters_are_refused(params):
+    fault = Fault("x", channel=range(2), value=float)
+    with pytest.raises(ValueError):
+        fault.check(params)
+
+
+def test_an_int_parameter_stays_int_with_an_offset(clock):
+    m = Meter()
+    m.add_parameter("COUNT", "C?", dummy_return="3", type=int)
+    m._dummy = True
+    m.start_simulation(clock)
+    m.trigger_fault(1, "offset", {"parameter": "COUNT", "value": 2}, clock.now())
+    assert m["COUNT"] == 5
+    assert type(m["COUNT"]) is int
