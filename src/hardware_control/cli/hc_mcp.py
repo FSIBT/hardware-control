@@ -111,7 +111,7 @@ WRITE_TOOLS = [
             "Set parameters on real hardware. Each entry reports success (the "
             "instrument driver sent it without an error; most instruments don't "
             "confirm a value, so read it back), deferred (e.g. ramping), replaced "
-            "(by a newer value), skipped (dummy mode) or error with the reason."
+            "(by a newer value) or error with the reason."
         ),
         input_schema=list_schema(
             "updates",
