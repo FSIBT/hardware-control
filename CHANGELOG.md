@@ -46,6 +46,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   another App. `app.simulation` (and so the fault tab, hc-query and hc-mcp) reaches the
   faults, settings and state of remote instruments in dummy mode; `use()` does not work
   for them
+- `hc.simulation.World` couples the instruments of an App in dummy mode: `follow` (e.g.
+  through `Ramp(1000)` or `Lag(30)`), `compute` from several values, `events` that trigger a
+  fault at random times with a rate that may depend on values, and faults of its own,
+  which are those of the instrument "world". Set it with `app.simulation.world = world`;
+  the App computes it every 0.1 s and sends the values to the instruments, also to those
+  in other programs, where they go through `dummy_reply`, the post hooks and the faults
+- The ADAM 6024 has a simulator: inputs read back the outputs they are connected to
+  (setting `connections`), through a lag, and the others read a level, with noise
+- The Picoscope has a simulator: the traces cover the timebase that was set, with noise,
+  and the fault `breakdown` puts one breakdown into the next trace of a channel
+- The example `dummy_lab.py`: real drivers in dummy mode, coupled by a world, with the fault
+  tab
 
 ### Changed
 - hc-mcp says that `set_parameters` and `call_commands` act on real hardware only outside
