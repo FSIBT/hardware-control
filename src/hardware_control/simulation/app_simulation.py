@@ -6,6 +6,7 @@ import difflib
 import inspect
 import logging
 import threading
+import time
 from typing import TYPE_CHECKING, Any
 
 from .clock import Clock
@@ -17,6 +18,11 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# seconds to wait for the answer of a program that runs an instrument
+REMOTE_TIMEOUT = 2.0
+# seconds after a missing answer in which requests to that program fail at once
+REMOTE_QUIET = 10.0
+
 
 class SimulationError(Exception):
     """A request to the simulation that cannot be done; nothing was changed."""
@@ -27,6 +33,13 @@ def _describe(fault: Fault) -> dict[str, Any]:
         name: allowed.__name__ if isinstance(allowed, type) else list(allowed)
         for name, allowed in fault.parameters.items()
     }
+
+
+def _type_name(allowed: Any) -> str | None:
+    """The name of the type of a parameter, None for a list of choices."""
+    if isinstance(allowed, type):
+        return allowed.__name__
+    return allowed if isinstance(allowed, str) else None
 
 
 def _describe_row(row: dict[str, Any]) -> str:
@@ -45,8 +58,8 @@ class InstrumentFaults:
         self._simulation = simulation
         self._instrument = instrument
 
-    def _faults(self) -> dict[str, Fault]:
-        return self._simulation._instrument(self._instrument).simulation_faults()
+    def _faults(self) -> dict[str, tuple[dict[str, Any], str]]:
+        return self._simulation._fault_table(self._instrument)
 
     def __getattr__(self, name: str) -> Any:
         if name.startswith("_"):
@@ -56,23 +69,23 @@ class InstrumentFaults:
             close = difflib.get_close_matches(name, list(faults), n=1)
             hint = f", did you mean '{close[0]}'?" if close else ""
             raise AttributeError(f"{self._instrument} has no fault '{name}'{hint}")
-        fault = faults[name]
+        parameters, description = faults[name]
 
         def trigger(**params: Any) -> int:
             return self._simulation.trigger(self._instrument, name, **params)
 
         trigger.__name__ = name
-        trigger.__doc__ = fault.description
+        trigger.__doc__ = description
         trigger.__signature__ = inspect.Signature(  # type: ignore[attr-defined]
             [
                 inspect.Parameter(
                     key,
                     inspect.Parameter.KEYWORD_ONLY,
                     annotation=allowed
-                    if isinstance(allowed, type)
+                    if _type_name(allowed) is not None
                     else inspect.Parameter.empty,
                 )
-                for key, allowed in fault.parameters.items()
+                for key, allowed in parameters.items()
             ],
             return_annotation=int,
         )
@@ -83,12 +96,12 @@ class InstrumentFaults:
 
     def __repr__(self) -> str:
         lines = []
-        for name, fault in self._faults().items():
+        for name, (parameters, description) in self._faults().items():
             params = ", ".join(
-                f"{key}: {allowed.__name__}" if isinstance(allowed, type) else key
-                for key, allowed in fault.parameters.items()
+                key if _type_name(allowed) is None else f"{key}: {_type_name(allowed)}"
+                for key, allowed in parameters.items()
             )
-            lines.append((f"{name}({params})", fault.description))
+            lines.append((f"{name}({params})", description))
         width = max(len(call) for call, _ in lines)
         return "\n".join(f"{call.ljust(width)}  {text}" for call, text in lines)
 
@@ -145,12 +158,68 @@ class AppSimulation:
         self._check()
         if name in self._instruments:
             return self._instruments[name]
-        if name in getattr(self._app, "_remote_instruments", {}):
-            raise SimulationError(
-                f"{name} runs in another program; its simulation is not possible "
-                "yet for instruments in another program"
-            )
+        if name in self._remotes():
+            raise SimulationError(f"{name} runs in another program")
         raise SimulationError(f"no instrument {name!r}")
+
+    def _remotes(self) -> dict[str, Any]:
+        """The connections to instruments in other programs, by name."""
+        return getattr(self._app, "_remote_instruments", {})
+
+    def _remote(self, name: str) -> Any | None:
+        """The connection to an instrument in another program, None for one of ours."""
+        self._check()
+        if name in self._instruments:
+            return None
+        return self._remotes().get(name)
+
+    def _connected_remotes(self) -> list[str]:
+        return [
+            name
+            for name, remote in self._remotes().items()
+            if getattr(remote, "connected", False)
+        ]
+
+    def _ask(self, name: str, action: str, **arguments: Any) -> Any:
+        """Ask the program that runs an instrument; wait for its answer."""
+        remote = self._remotes()[name]
+        if not remote.connected:
+            raise SimulationError(f"{name} is offline")
+        slow = f"{name} did not answer in time; it is asked again in a few seconds"
+        if time.monotonic() < remote.simulation_quiet_until:
+            raise SimulationError(slow)
+        try:
+            number = remote.ask_simulation(action, arguments)
+        except RuntimeError as e:
+            raise SimulationError(f"{name}: {e}") from None
+        deadline = time.monotonic() + REMOTE_TIMEOUT
+        while number not in remote.simulation_replies:
+            if not remote.connected or remote.subscriber is None:
+                remote.forget_simulation(number)
+                raise SimulationError(f"{name} is offline")
+            if time.monotonic() >= deadline:
+                remote.forget_simulation(number)
+                remote.simulation_quiet_until = time.monotonic() + REMOTE_QUIET
+                raise SimulationError(slow)
+            # the other messages of the instrument are handled meanwhile
+            if remote.subscriber.poll(10):
+                self._app._read_messages(name, remote.subscriber)
+        reply = remote.simulation_replies.pop(number)
+        if reply.error:
+            raise SimulationError(f"{name}: {reply.error}")
+        return reply.result
+
+    def _fault_table(self, name: str) -> dict[str, tuple[dict[str, Any], str]]:
+        """The faults of an instrument: (parameters, description) by name."""
+        if self._remote(name) is not None:
+            return {
+                fault: (row["parameters"], row["description"])
+                for fault, row in self._ask(name, "faults").items()
+            }
+        return {
+            fault_name: (fault.parameters, fault.description)
+            for fault_name, fault in self._instrument(name).simulation_faults().items()
+        }
 
     def _simulator(self, name: str) -> Simulator:
         simulator = self._instrument(name)._simulator
@@ -160,11 +229,13 @@ class AppSimulation:
 
     def __getitem__(self, instrument: str) -> InstrumentFaults:
         """The faults of an instrument as functions, e.g. ``sim["caen"].kill(...)``."""
-        self._instrument(instrument)
+        self._fault_table(instrument)
         return InstrumentFaults(self, instrument)
 
     def _ipython_key_completions_(self) -> list[str]:
-        return list(self._instruments) if self._app.dummy else []
+        if not self._app.dummy:
+            return []
+        return [*self._instruments, *self._remotes()]
 
     def __repr__(self) -> str:
         if not self._app.dummy:
@@ -175,9 +246,12 @@ class AppSimulation:
         return "\n".join(lines)
 
     def faults(self) -> list[dict[str, Any]]:
-        """The faults of all instruments, with their parameters and descriptions."""
+        """The faults of all instruments, with their parameters and descriptions.
+
+        Instruments in other programs that are offline are left out.
+        """
         self._check()
-        return [
+        rows = [
             {
                 "instrument": name,
                 "fault": fault_name,
@@ -187,24 +261,59 @@ class AppSimulation:
             for name, instrument in self._instruments.items()
             for fault_name, fault in instrument.simulation_faults().items()
         ]
+        for name in self._connected_remotes():
+            rows.extend(
+                {
+                    "instrument": name,
+                    "fault": fault_name,
+                    "parameters": row["parameters"],
+                    "description": row["description"],
+                }
+                for fault_name, row in self._ask(name, "faults").items()
+            )
+        return rows
 
     def trigger(self, instrument: str, fault: str, **params: Any) -> int:
         """Start a fault of an instrument and return its id."""
-        target = self._instrument(instrument)
+        remote = self._remote(instrument)
+        target = None if remote is not None else self._instrument(instrument)
         with self._id_lock:
+            # the App chooses the ids, also of instruments in other programs
             fault_id = self._last_id + 1
-            try:
-                target.trigger_fault(fault_id, fault, params, self.clock.now())
-            except ValueError as e:
-                raise SimulationError(f"{instrument}: {e}") from None
+            if target is None:
+                self._ask(
+                    instrument,
+                    "trigger",
+                    fault_id=fault_id,
+                    fault=fault,
+                    parameters=params,
+                )
+            else:
+                try:
+                    target.trigger_fault(fault_id, fault, params, self.clock.now())
+                except ValueError as e:
+                    raise SimulationError(f"{instrument}: {e}") from None
             self._last_id = fault_id
         self._owners[fault_id] = instrument
         return fault_id
 
     def active(self) -> list[dict[str, Any]]:
-        """The faults that are active now, oldest first."""
+        """The faults that are active now, oldest first.
+
+        Instruments in other programs that are offline are left out.
+        """
         self._check()
         rows = []
+        for name in self._connected_remotes():
+            rows.extend(
+                {
+                    "id": fault_id,
+                    "instrument": name,
+                    "fault": fault,
+                    "parameters": params,
+                }
+                for fault_id, fault, params in self._ask(name, "active")
+            )
         for name, instrument in self._instruments.items():
             for fault_id, (fault, params) in instrument.active_faults().items():
                 rows.append(
@@ -222,17 +331,26 @@ class AppSimulation:
         self._check()
         now = self.clock.now()
         if fault_id is None:
-            for row in self.active():
-                self._instruments[row["instrument"]].clear_fault(row["id"], now)
+            for name, instrument in self._instruments.items():
+                for one in list(instrument.active_faults()):
+                    instrument.clear_fault(one, now)
             self._owners.clear()
+            for name in self._connected_remotes():
+                self._ask(name, "clear", fault_id=None)
             return
-        name = self._owners.pop(fault_id, None)
+        name = self._owners.get(fault_id)
         if name is None:
             raise SimulationError(f"no fault with the id {fault_id}")
-        self._instruments[name].clear_fault(fault_id, now)
+        if name in self._instruments:
+            self._instruments[name].clear_fault(fault_id, now)
+        else:
+            self._ask(name, "clear", fault_id=fault_id)
+        del self._owners[fault_id]
 
     def state(self, instrument: str) -> dict[str, Any]:
         """The inner state of the simulator of an instrument, empty without one."""
+        if self._remote(instrument) is not None:
+            return self._ask(instrument, "state")
         simulator = self._instrument(instrument)._simulator
         if simulator is None:
             return {}
@@ -241,6 +359,8 @@ class AppSimulation:
 
     def settings(self, instrument: str, **values: Any) -> dict[str, Any]:
         """Change settings of the simulator of an instrument; return all of them."""
+        if self._remote(instrument) is not None:
+            return self._ask(instrument, "settings", values=values)
         simulator = self._simulator(instrument)
         try:
             # only reading them changes nothing, so that they can always be read
@@ -252,7 +372,15 @@ class AppSimulation:
             return dict(simulator.settings)
 
     def use(self, instrument: str, simulator: type[Simulator], **settings: Any) -> None:
-        """Simulate an instrument with another simulator; its faults end."""
+        """Simulate an instrument with another simulator; its faults end.
+
+        This is not possible for an instrument in another program.
+        """
+        if self._remote(instrument) is not None:
+            raise SimulationError(
+                f"{instrument} runs in another program: use() works only for "
+                "instruments of this program, its settings and faults work"
+            )
         target = self._instrument(instrument)
         try:
             target.start_simulation(self.clock, simulator, **settings)

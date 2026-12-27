@@ -50,7 +50,9 @@ class Gauge(hc.Instrument):
 
 
 def simulation(dummy=True) -> tuple[AppSimulation, Gauge]:
-    app = SimpleNamespace(dummy=dummy, _remote_instruments={"far": object()})
+    app = SimpleNamespace(
+        dummy=dummy, _remote_instruments={"far": SimpleNamespace(connected=False)}
+    )
     sim = AppSimulation(app)
     sim.clock = ManualClock()
     gauge = Gauge()
@@ -127,7 +129,7 @@ def test_trigger_a_simulator_fault():
         ("gauge", "frozen", {"parameter": "NOPE"}, "NOPE"),
         ("gauge", "frozen", {"parametr": "PRESSURE"}, "parametr"),
         ("gauge", "leak", {"rate": "fast"}, "fast"),
-        ("far", "offline", {}, "far"),
+        ("far", "offline", {}, "far is offline"),
     ],
 )
 def test_a_wrong_fault_changes_nothing(instrument, fault, params, reason):
@@ -137,10 +139,11 @@ def test_a_wrong_fault_changes_nothing(instrument, fault, params, reason):
     assert sim.active() == []
 
 
-def test_a_remote_instrument_is_not_simulated_yet():
+def test_an_offline_remote_instrument_is_left_out():
     sim, _gauge = simulation()
-    with pytest.raises(SimulationError, match="another program"):
+    with pytest.raises(SimulationError, match="far is offline"):
         sim.trigger("far", "offline")
+    assert {row["instrument"] for row in sim.faults()} == {"gauge"}
 
 
 def test_faults_lists_generic_and_simulator_faults():
@@ -230,7 +233,7 @@ def test_sim_item_lists_and_completes_faults():
     import inspect
 
     sim, _gauge = simulation()
-    assert sim._ipython_key_completions_() == ["gauge"]
+    assert sim._ipython_key_completions_() == ["gauge", "far"]
     faults = sim["gauge"]
     assert {"leak", "offline", "frozen"} <= set(dir(faults))
     assert faults.leak.__doc__ == "air leaks in"
