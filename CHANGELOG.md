@@ -26,7 +26,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and kill
 - In dummy mode the Python tab has `sim`: `sim["caen"].over_current(channel=0)` triggers a
   fault, with tab completion, `sim` lists the active faults, and `sim.clear()` clears them
-- In dummy mode the status bar shows "Dummy" with the number of active faults
+- `hc.gui.SimulationWidget(app)`, the fault tab: it triggers the faults of the instruments
+  with their parameters, lists and clears the active faults, and changes the settings of
+  the simulators. Add it with `if app.dummy: tabs.addTab(hc.gui.SimulationWidget(app),
+  "Simulation")`
+- In dummy mode the status bar shows "Dummy" with the number of active faults; a click
+  opens `SimulationWidget` as a window
 
 ### Changed
 - `HCMainWindow` always has a status bar, with the remote access mode at the left. Until
