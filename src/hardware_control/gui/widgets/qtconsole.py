@@ -3,9 +3,14 @@
 """
 
 import builtins
+import os
 import sys
 
 import numpy as np
+
+# The debugger of ipykernel (debugpy) otherwise prints a warning about frozen modules
+# when it is imported; it cannot be used in this tab anyway.
+os.environ.setdefault("PYDEVD_DISABLE_FILE_VALIDATION", "1")
 from qtconsole.inprocess import QtInProcessKernelManager
 from qtconsole.rich_jupyter_widget import RichJupyterWidget
 
