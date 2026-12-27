@@ -21,11 +21,14 @@ class DummyIndicator(StatusButton):
     def refresh(self) -> None:
         """Show the number of active faults."""
         rows = self.app.simulation.active()
+        before = self.details
         if not rows:
             self.set_state("ok", "Dummy", f"No active faults.\n{HINT}")
-            return
-        count = len(rows)
-        text = f"Dummy: {count} fault{'s' if count > 1 else ''}"
-        lines = [_describe_row(row) for row in rows]
-        self.set_state("warning", text, "\n".join([*lines, HINT]))
-        self.update_popup()
+        else:
+            count = len(rows)
+            text = f"Dummy: {count} fault{'s' if count > 1 else ''}"
+            lines = [_describe_row(row) for row in rows]
+            self.set_state("warning", text, "\n".join([*lines, HINT]))
+        # only on a change, so that text selected in the popup stays selected
+        if self.details != before:
+            self.update_popup()

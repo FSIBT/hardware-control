@@ -99,3 +99,35 @@ def test_the_same_status_bar_set_again(qapp, tmp_path):
     window.setStatusBar(statusbar)
     assert len(statusbar.findChildren(DummyIndicator)) == 1
     assert len(statusbar.findChildren(RemoteAccessIndicator)) == 1
+
+
+def open_popup(indicator):
+    indicator.open_popup()
+    QApplication.processEvents()
+    assert indicator.popup.isVisible()
+
+
+def test_an_open_popup_shows_cleared_faults_as_gone(qapp, tmp_path):
+    app = fake_app(tmp_path)
+    indicator = DummyIndicator(app)
+    app.simulation.trigger("supply", "offline")
+    indicator.refresh()
+    open_popup(indicator)
+    assert "supply offline" in indicator.popup.content.text()
+    app.simulation.clear()
+    indicator.refresh()
+    assert "supply offline" not in indicator.popup.content.text()
+    indicator.popup.close()
+
+
+def test_an_open_popup_is_kept_while_the_faults_stay(qapp, tmp_path):
+    # so that text selected in it stays selected
+    app = fake_app(tmp_path)
+    indicator = DummyIndicator(app)
+    app.simulation.trigger("supply", "offline")
+    indicator.refresh()
+    open_popup(indicator)
+    content = indicator.popup.content
+    indicator.refresh()
+    assert indicator.popup.content is content
+    indicator.popup.close()
