@@ -69,3 +69,25 @@ def test_dummy_mode_sends_set_values_to_the_instrument(app):
     assert handle(app, lambda: app.get_instrument_parameter("supply", "V") == 3)
     assert handle(app, lambda: results)
     assert results[0].status is Status.DONE
+
+
+@own_process
+def test_the_app_simulates_its_instruments(app):
+    from hardware_control.simulation import Ramp
+
+    instrument = supply("ramped")
+    instrument.add_parameter(
+        "V_OUT", "VMON?", dummy_return=Ramp(follow="V", rate=1e6), type=float
+    )
+    app.add_instrument(instrument)
+    assert instrument._clock is app.simulation.clock
+    fault = app.simulation.trigger("ramped", "offset", parameter="V_OUT", value=1)
+    app.set_instrument_parameter("ramped", "V", 3)
+
+    def read_back():
+        app.update_instrument_parameter("ramped", "V_OUT")
+        return app.get_instrument_parameter("ramped", "V_OUT") == 4
+
+    assert handle(app, read_back)
+    app.simulation.clear(fault)
+    assert app.simulation.active() == []

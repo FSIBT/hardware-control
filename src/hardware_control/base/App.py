@@ -51,6 +51,7 @@ from .stream import MODES, RemoteStream, Stream, ask_remote_streams
 from .stream_receivers import FunctionReceiver, GuiReceiver, ThreadReceiver
 from .ZMQAdapter import ZMQAdapter
 from .ZMQRemoteAdapter import ZMQRemoteAdapter
+from ..simulation.app_simulation import AppSimulation
 from .hooks import (
     call_hooks,
     call_hooks_traced,
@@ -329,6 +330,8 @@ class App(QApplication):
         self.zmq_info_address = f"tcp://{self.ipaddress}:{port}"
 
         self.dummy = dummy
+        # faults and simulators of the instruments, only in dummy mode
+        self.simulation = AppSimulation(self)
         self.additional_save_formats = {}
 
         # keep track of datasets, so that we can autosave, etc.
@@ -681,6 +684,7 @@ class App(QApplication):
             return
 
         instrument._dummy = self.dummy
+        self.simulation.add(instrument)
 
         zmq_instrument = ZMQAdapter(
             instrument,
