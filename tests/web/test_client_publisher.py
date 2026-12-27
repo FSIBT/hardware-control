@@ -364,6 +364,10 @@ def test_conflict_keeps_backlog(app, live_server, make_publisher):
     start_manual(first)
     tick(first)
     assert wait_until(lambda: first.status[0] == "connected")
+    # The second run drops its rows from the time the server last heard the first
+    # run, shifted by the clock difference, which includes the delay of the network.
+    # Its row must come clearly later, also on a slow machine.
+    time.sleep(0.5)
 
     second = make_publisher(url, write_token, interval=0.1, name="second")
     second.publish("psu", "V")
@@ -829,9 +833,9 @@ def test_start_refused_while_old_worker_is_alive(app, make_publisher):
             with pytest.raises(RuntimeError, match="still"):
                 pub.start()
             assert wait_until(
-                lambda: not [
-                    t for t in threading.enumerate() if t.name == "web-publisher"
-                ]
+                lambda: (
+                    not [t for t in threading.enumerate() if t.name == "web-publisher"]
+                )
             )
             start_manual(pub)  # fine once the old worker has ended
             pub.stop()
