@@ -104,7 +104,7 @@ class Keysight_33500B(Instrument):
             "DISPLAY",
             read_command="CHAN:DISP?",
             set_command="CHAN:DISP {}",
-            dummy_return="True",
+            dummy_return="1",
             type=bool,
             restore=True,
         )
@@ -136,7 +136,7 @@ class Keysight_33500B(Instrument):
             "LABELS_ENABLED",
             read_command="DISP:LAB?",
             set_command="DISP:LAB {}",
-            dummy_return="True",
+            dummy_return="1",
             type=bool,
             restore=True,
         )
@@ -166,7 +166,7 @@ class Keysight_33500B(Instrument):
                 f"CH{ch}_INVERT",
                 read_command=f"CHAN{ch}:INV?",
                 set_command=f"CHAN{ch}:INV {{}}",
-                dummy_return="False",
+                dummy_return="0",
                 type=bool,
                 restore=True,
             )
@@ -281,7 +281,7 @@ class Keysight_33500B(Instrument):
                 set_command=f"SOUR{ch}:FREQ {{}}",
                 pre_hooks=[scaling_converter(1e6), format_float(".6E")],
                 post_hooks=[lambda value: f"{float(value) * 1e-6:.12g}"],
-                dummy_return="20",
+                dummy_return="2E+07",
                 type=float,
                 unit="MHz",
                 restore=True,
@@ -291,7 +291,7 @@ class Keysight_33500B(Instrument):
                 f"CH{ch}_BW_LIM",
                 read_command=f"CHAN{ch}:BWL?",
                 set_command=f"CHAN{ch}:BWL {{}}",
-                dummy_return="False",
+                dummy_return="0",
                 type=bool,
                 restore=True,
             )
@@ -326,7 +326,7 @@ class Keysight_33500B(Instrument):
                 set_command=f"OUTP{ch}:LOAD {{}}",
                 pre_hooks=[lambda value: "50" if value == "50-OHM" else "INF"],
                 post_hooks=[_parse_load],
-                dummy_return="50-OHM",
+                dummy_return="50",
                 type=str,
                 choices=("50-OHM", "Hi-Z"),
                 restore=True,
