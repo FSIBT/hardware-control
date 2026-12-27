@@ -10,6 +10,7 @@ import time
 from ...base.hooks import format_float
 
 from .Adam_base import AdamBase
+from .adam_simulator import AdamSimulator
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +23,22 @@ def _create_channel_parser(channel):
         return rval
 
     return parse_channel
+
+
+def _create_channel_reply(channel, n_channels):
+    """The reply to ``#01`` in dummy mode, with ``value`` for one input.
+
+    The inputs saturate at their range of +-10 V, as on the instrument.
+    """
+
+    def reply(value):
+        value = min(max(float(value), -10.0), 10.0)
+        others = "+00.000"
+        return (
+            others * channel + f"{value:+07.3f}" + others * (n_channels - channel - 1)
+        )
+
+    return reply
 
 
 def _create_channel_parser_digitial(channel):
@@ -54,7 +71,12 @@ class Adam_6024(AdamBase):
             * Current voltage of channel 'X'.
         * CH<X>_SET_VOLTAGE (*float*)
             * New voltage to set for channel 'X'.
+
+    In dummy mode the outputs can be read back on inputs, see
+    :class:`~.adam_simulator.AdamSimulator`.
     """
+
+    simulator = AdamSimulator
 
     def __init__(
         self,
@@ -81,6 +103,7 @@ class Adam_6024(AdamBase):
                 read_command="#01",
                 post_hooks=[_create_channel_parser(channel)],
                 dummy_return="+10.000" * self.n_input_channels,
+                dummy_reply=_create_channel_reply(channel, self.n_input_channels),
                 type=float,
                 unit="V",
             )
