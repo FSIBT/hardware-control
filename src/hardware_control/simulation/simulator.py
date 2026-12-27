@@ -176,7 +176,45 @@ def _kind_name(default: Any) -> str:
     return "number" if _is_number(default) else type(default).__name__
 
 
-class Simulator:
+class FaultHolder:
+    """Faults that start with ``start_<name>`` and stop with ``stop_<name>``.
+
+    A subclass has ``faults``, ``active`` (id -> (name, parameters)) and ``lock``.
+    """
+
+    faults: dict[str, Fault] = {}
+    active: dict[int, tuple[str, dict]]
+    lock: threading.RLock
+
+    def trigger(self, fault_id: int, name: str, params: dict, now: float) -> None:
+        """Start the fault ``name``; ValueError if it or its parameters are wrong."""
+        if name not in self.faults:
+            raise ValueError(
+                f"{type(self).__name__} has no fault {name!r}; "
+                f"it has {sorted(self.faults)}"
+            )
+        params = self.faults[name].check(params)
+        with self.lock:
+            getattr(self, f"start_{name}")(fault_id, now, **params)
+            self.active[fault_id] = (name, params)
+
+    def clear(self, fault_id: int, now: float) -> None:
+        """Stop a fault that was started by :meth:`trigger`."""
+        with self.lock:
+            if fault_id not in self.active:
+                return
+            name, params = self.active.pop(fault_id)
+            stop = getattr(self, f"stop_{name}", None)
+            if stop is not None:
+                stop(fault_id, now, **params)
+
+    def end(self, fault_id: int) -> None:
+        """Forget a fault that ended by itself, e.g. a trip."""
+        with self.lock:
+            self.active.pop(fault_id, None)
+
+
+class Simulator(FaultHolder):
     """The behavior of an instrument in dummy mode.
 
     ``faults`` lists the faults a subclass offers; a fault ``name`` is started
@@ -309,30 +347,3 @@ class Simulator:
     def state(self) -> dict:
         """Return the inner state, e.g. for the fault tab; empty by default."""
         return {}
-
-    def trigger(self, fault_id: int, name: str, params: dict, now: float) -> None:
-        """Start the fault ``name``; ValueError if it or its parameters are wrong."""
-        if name not in self.faults:
-            raise ValueError(
-                f"{type(self).__name__} has no fault {name!r}; "
-                f"it has {sorted(self.faults)}"
-            )
-        params = self.faults[name].check(params)
-        with self.lock:
-            getattr(self, f"start_{name}")(fault_id, now, **params)
-            self.active[fault_id] = (name, params)
-
-    def clear(self, fault_id: int, now: float) -> None:
-        """Stop a fault that was started by :meth:`trigger`."""
-        with self.lock:
-            if fault_id not in self.active:
-                return
-            name, params = self.active.pop(fault_id)
-            stop = getattr(self, f"stop_{name}", None)
-            if stop is not None:
-                stop(fault_id, now, **params)
-
-    def end(self, fault_id: int) -> None:
-        """Forget a fault that ended by itself, e.g. a trip."""
-        with self.lock:
-            self.active.pop(fault_id, None)
