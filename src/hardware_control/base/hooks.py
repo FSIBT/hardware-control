@@ -236,9 +236,20 @@ def max_len_converter(max_length: int) -> Callable:
 
 
 def scaling_converter(scale_val):
-    """Convert `value` to float and scale by `scale_val`."""
+    """Convert `value` to float and scale by `scale_val`.
+
+    A scale such as 1e-6 divides by 1000000 instead, since a division is rounded
+    correctly: "5" becomes 5e-06, not 4.9999999999999996e-06.
+    """
+    divisor = None
+    if scale_val and abs(scale_val) < 1:
+        inverse = 1 / scale_val
+        if abs(inverse - round(inverse)) < 1e-9 * abs(inverse):
+            divisor = round(inverse)
 
     def converter(value):
+        if divisor is not None:
+            return float(value) / divisor
         return float(value) * scale_val
 
     return converter

@@ -576,3 +576,11 @@ def test_a_new_ramp_starts_at_the_value_that_was_read():
     app.set(40)
     app.step()
     assert app.sent == [30.7]
+
+
+@pytest.mark.parametrize(
+    "scale, reply, expected",
+    [(1e-6, "5", 5e-6), (1e-3, "7", 7e-3), (1e6, "5e-06", 5.0), (2.5, "2", 5.0)],
+)
+def test_scaling_gives_the_closest_float(scale, reply, expected):
+    assert hc.hooks.scaling_converter(scale)(reply) == expected
