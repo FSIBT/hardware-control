@@ -10,6 +10,7 @@ from PyQt6.QtWidgets import QApplication
 import hardware_control as hc
 from hardware_control.base.HCMainWindow import HCMainWindow
 from hardware_control.base.remote_access import RemoteAccess
+from hardware_control.base.remote_access_gui import RemoteAccessIndicator
 from hardware_control.simulation import ManualClock
 from hardware_control.simulation.app_simulation import AppSimulation
 from hardware_control.simulation.dummy_indicator import DummyIndicator
@@ -89,3 +90,12 @@ def test_in_an_own_status_bar(qapp, tmp_path):
     window.setStatusBar(statusbar)
     assert window.dummy_indicator.parent() is statusbar
     assert len(statusbar.findChildren(DummyIndicator)) == 1
+
+
+def test_the_same_status_bar_set_again(qapp, tmp_path):
+    window = HCMainWindow(app=fake_app(tmp_path))
+    statusbar = window.statusBar()
+    window.setStatusBar(statusbar)
+    window.setStatusBar(statusbar)
+    assert len(statusbar.findChildren(DummyIndicator)) == 1
+    assert len(statusbar.findChildren(RemoteAccessIndicator)) == 1
