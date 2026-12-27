@@ -20,7 +20,7 @@ pre-commit run --all-files         # Run all pre-commit hooks
 
 ### Examples and Demos
 ```bash
-python examples/Single_Instrument_Demos/[demo_name].py --dummy --console --debug
+python examples/first_program.py --dummy --console --debug
 # --dummy: Simulate instrument output without hardware
 # --console: Redirect logging to terminal
 # --debug: Enable debug logging level
@@ -99,20 +99,37 @@ Custom hook system in `base/hooks.py` allows pre/post-processing of instrument c
 
 ## Git Workflow
 
+### Commits
+- **Many small commits**: one logical change each, e.g. a fix, its test, and nothing
+  else. Separate changes in one file go into separate commits.
+- **Conventional commits**: `type: what is better now`, in lower case, e.g.
+  - `fix: ADAM modules are only online while they answer`
+  - `feat: the processes of a pipeline have the name of their task`
+  - `docs: update changelog for 5.0.1`
+- Types: `feat`, `fix`, `docs`, `build` (packaging, dependencies), `ci`, `test`, `chore`.
+- Add a body that explains why, unless the line says it all: what went wrong for the
+  user, and what changes for them.
+- The changelog is updated in its own `docs:` commit, usually before a release, not in
+  the commits of the changes.
+
 ### Staging Files
 - **NEVER use `git add .` or `git add -A`** - these can accidentally stage untracked files
 - **ALWAYS explicitly list files to stage**: `git add src/file1.py src/file2.py`
 - Check `git status` before committing to verify only intended files are staged
 
-### Commit Messages
-- **Single line commits only** - keep messages concise and descriptive
-- **Use component prefixes for categorization**:
-  - `CI:` for CI/build system changes
-  - `App:` for main application changes
-  - `picoscope:` for picoscope-related changes
-  - Component names (e.g., `Dataset:`, `ZMQ:`, `Instrument:`) for specific modules
-  - No prefix for general changes
-- **Examples of good commit messages**:
-  - `CI: Fix Bitbucket CI configuration for PyQt6 headless testing`
-  - `Fix datetime arithmetic type errors in Dataset and scan widget`
-  - `Apply error handling framework to core operations`
+### Files that stay local
+- `docs/superpowers/` holds design documents and plans of AI assistants. It is in
+  `.gitignore` and is never committed.
+
+### Line endings
+- Keep the line endings of a file. A few files have CRLF (`docs/make.bat`); rewriting a
+  file with a tool that changes them makes every line show up in the diff.
+
+### Releases
+1. Push the commits to `main` and let the tests pass.
+2. Update `CHANGELOG.md` in a `docs: update changelog for X.Y.Z` commit, push it.
+3. Tag it with an annotated tag `vX.Y.Z` and push the tag. The release workflow
+   (`.github/workflows/release.yml`) runs the tests and publishes to PyPI.
+- Versions follow Semantic Versioning: new features are a minor release.
+- GitHub's macOS runners are often not available and jobs get cancelled; run them again
+  later (`gh run rerun <id> --failed`) instead of changing the workflows.
