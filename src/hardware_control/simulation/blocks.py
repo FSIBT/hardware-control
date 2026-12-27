@@ -31,6 +31,10 @@ class Block:
     def advance(self, instrument: Instrument, now: float) -> None:
         """Bring the block up to the time ``now``, before a value it follows changes."""
 
+    def follows(self) -> set[str]:
+        """The parameters whose set values the block follows."""
+        return set()
+
     def __add__(self, other: Block) -> Block:
         return Sum(self, other)
 
@@ -48,9 +52,15 @@ class Sum(Block):
         for block in self.blocks:
             block.advance(instrument, now)
 
+    def follows(self) -> set[str]:
+        return set().union(*(block.follows() for block in self.blocks))
+
 
 class _Follower(Block):
-    """A block that moves towards the value set for another parameter."""
+    """A block that moves towards the value set for another parameter.
+
+    Until that parameter is set, the block stays at ``start``.
+    """
 
     def __init__(self, follow: str, start: float) -> None:
         self.follow = follow
@@ -72,6 +82,9 @@ class _Follower(Block):
 
     def advance(self, instrument: Instrument, now: float) -> None:
         self.value(instrument, now)
+
+    def follows(self) -> set[str]:
+        return {self.follow}
 
     def move(self, value: float, target: float, seconds: float) -> float:
         """Return the value ``seconds`` later."""
@@ -96,6 +109,8 @@ class Lag(_Follower):
     """Approaches the value set for ``follow`` exponentially, with time constant ``tau``."""
 
     def __init__(self, follow: str, tau: float, start: float = 0.0) -> None:
+        if not tau > 0:
+            raise ValueError(f"Lag: tau must be above 0 s, not {tau}")
         super().__init__(follow, start)
         self.tau = tau
 

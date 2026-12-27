@@ -1,12 +1,13 @@
 """Blocks make a dummy value follow a value that was set."""
 
+import logging
 import math
 
 import pytest
 
 import hardware_control as hc
 from hardware_control.base.hooks import scaling_converter
-from hardware_control.simulation import Lag, ManualClock, Noise, Ramp
+from hardware_control.simulation import Block, Lag, ManualClock, Noise, Ramp
 
 
 @pytest.fixture
@@ -99,3 +100,53 @@ def test_a_block_follows_the_value_after_the_pre_hooks(clock):
     psu["I_SET"] = 2e-6
     clock.advance(1)
     assert psu["I_OUT"] == pytest.approx(2e-6, abs=1e-12)
+
+
+class Broken(Block):
+    def value(self, instrument, now):
+        raise ZeroDivisionError("oops")
+
+    def advance(self, instrument, now):
+        raise ZeroDivisionError("oops")
+
+
+def test_a_block_that_raises_gives_none_and_one_error(clock, caplog):
+    psu = supply(clock, Broken())
+    with caplog.at_level(logging.ERROR):
+        assert psu.get_value("V_OUT") is None
+        assert psu.get_value("V_OUT") is None
+    assert len([r for r in caplog.records if "'V_OUT'" in r.message]) == 1
+
+
+def test_a_block_that_raises_does_not_stop_sets(clock, caplog):
+    psu = supply(clock, Broken())
+    with caplog.at_level(logging.ERROR):
+        psu["V_SET"] = 5
+        psu["V_SET"] = 6
+    assert psu["V_SET"] == 6
+    assert len([r for r in caplog.records if "'V_OUT'" in r.message]) == 1
+
+
+def test_a_ramp_that_follows_text_does_not_stop_sets(clock):
+    psu = supply(clock, Ramp(follow="MODE", rate=1))
+    psu.add_parameter("MODE", "MODE?", "MODE {}", dummy_return="A", type=str)
+    psu["MODE"] = "B"
+    psu["V_SET"] = 5
+    assert psu["MODE"] == "B"
+    assert psu["V_SET"] == 5
+    clock.advance(1)
+    assert psu.get_value("V_OUT") is None
+
+
+def test_a_block_that_follows_an_unknown_parameter_is_reported(clock, caplog):
+    psu = supply(clock, Ramp(follow="V_SETT", rate=1))
+    with caplog.at_level(logging.ERROR):
+        psu.get_value("V_OUT")
+        psu.get_value("V_OUT")
+    reports = [r for r in caplog.records if "V_SETT" in r.message]
+    assert len(reports) == 1
+
+
+def test_a_lag_needs_a_positive_time_constant():
+    with pytest.raises(ValueError, match="tau"):
+        Lag(follow="V_SET", tau=0)

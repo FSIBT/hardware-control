@@ -188,8 +188,10 @@ class Instrument:
         self._clock: Clock = Clock()
         # what makes the instrument behave in dummy mode, see start_simulation
         self._simulator: Simulator | None = None
-        # parameters on which the simulator failed, to log this once
+        # parameters on which the simulator or a block failed, to log this once
         self._bad_simulator: set[str] = set()
+        # parameters whose blocks were checked for what they follow
+        self._checked_blocks: set[str] = set()
         # generic faults in dummy mode: id -> (name, parameters, start time)
         self._generic_faults: dict[int, tuple[str, dict, float]] = {}
         # the values that frozen faults keep, by fault id
@@ -660,9 +662,9 @@ class Instrument:
         if parameter in self.dummy_returns:
             value = self.dummy_returns[parameter]
             if isinstance(value, Block):
-                value = self._dummy_reply(
-                    parameter, value.value(self, self._clock.now())
-                )
+                value = self._block_value(parameter, value)
+                if value is None:
+                    return None
             elif callable(value):
                 value = value()
                 if value is None:
@@ -762,6 +764,32 @@ class Instrument:
                 and (parameter is None or params.get("parameter") == parameter)
                 for fault, params, _start in self._generic_faults.values()
             )
+
+    def _block_value(self, parameter: str, block: Block) -> Any:
+        """The reply from the block of a parameter, or None if the block fails."""
+        if parameter not in self._checked_blocks:
+            self._checked_blocks.add(parameter)
+            unknown = sorted(block.follows() - set(self.set_commands))
+            if unknown:
+                logger.error(
+                    f"{self.name}: the dummy_return of '{parameter}' follows "
+                    f"'{unknown[0]}', which cannot be set"
+                )
+        try:
+            return self._dummy_reply(parameter, block.value(self, self._clock.now()))
+        except Exception as e:
+            self._report_bad_block(parameter, e)
+            return None
+
+    def _report_bad_block(self, parameter: str, error: Exception) -> None:
+        """Log once that the block of a parameter failed."""
+        if parameter in self._bad_simulator:
+            return
+        self._bad_simulator.add(parameter)
+        logger.error(
+            f"{self.name}: the dummy_return of '{parameter}' failed: "
+            f"{type(error).__name__}: {error}"
+        )
 
     def _dummy_reply(self, parameter: str, value: float) -> Any:
         """Turn the number of a block into the reply of the instrument."""
@@ -924,10 +952,13 @@ class Instrument:
     def _dummy_send(self, parameter: str, sent: Any, checked: Any) -> None:
         """Keep a value that was set in dummy mode, as the instrument would."""
         now = self._clock.now()
-        for block in self.dummy_returns.values():
+        for name, block in self.dummy_returns.items():
             if isinstance(block, Block):
                 # blocks catch up with the old value before they follow the new one
-                block.advance(self, now)
+                try:
+                    block.advance(self, now)
+                except Exception as e:
+                    self._report_bad_block(name, e)
         self._dummy_sent[parameter] = sent
         if self._simulator is not None:
             try:
