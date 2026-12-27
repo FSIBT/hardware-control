@@ -101,7 +101,19 @@ as the real ones do. Every 0.1 s the program asks the world what its targets rea
 these values to the instruments, also to those in other programs.
 
 ```python
+import math
+
 from hardware_control.simulation import Fault, Lag, World
+
+
+def pressure_from_current(current):
+    """The pressure in mbar while the getter is heated with current A."""
+    return 1e-8 * (1 + 50 * current**2)
+
+
+def gauge_voltage(pressure):
+    """The output of the gauge in V for a pressure in mbar, 1 V per decade."""
+    return 10 + math.log10(max(pressure, 1e-10))
 
 
 class LabWorld(World):
@@ -121,7 +133,9 @@ class LabWorld(World):
             ("heater", "CH1_I_OUT"),
             ("adam", "CH1_READ_VOLTAGE"),
             Lag(30),
-            scale=lambda current: gauge_voltage(pressure(current) + self.leak),
+            scale=lambda current: gauge_voltage(
+                pressure_from_current(current) + self.leak
+            ),
         )
         # breakdowns are more frequent at high voltage
         self.events(
