@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.0] 2026-12-27
+
 ### Added
 - Blocks make a value in dummy mode follow a value that was set, e.g.
   `dummy_return=Ramp(follow="CH0_V_SET", rate=13) + Noise(0.1)`. They are in
