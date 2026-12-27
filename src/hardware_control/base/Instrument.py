@@ -16,6 +16,8 @@ from pyvisa.constants import StopBits
 from pymodbus.client import ModbusTcpClient as ModbusClient
 
 from .hooks import create_converter, call_hooks, call_hooks_traced
+from ..simulation.blocks import Block
+from ..simulation.clock import Clock
 from .parameter import check_arguments, Parameter
 from .result import Status
 from .stream import Stream, UserFunction
@@ -171,6 +173,13 @@ class Instrument:
         self._dummy_set_values: dict[str, Any] = {}
         # parameters whose post hooks failed on the dummy_return, to log this once
         self._bad_dummy_return: set[str] = set()
+        # values set in dummy mode, in the units of the instrument (after the pre
+        # hooks), for blocks such as Ramp and for simulators
+        self._dummy_sent: dict[str, Any] = {}
+        # how a number from a block becomes the reply of the instrument
+        self.dummy_replies: dict[str, str | Callable] = {}
+        # the time of the simulation; the App replaces it in dummy mode
+        self._clock: Clock = Clock()
 
         # type, unit, limits, and choices of all parameters
         self.descriptions: dict[str, Parameter] = {}
@@ -262,6 +271,7 @@ class Instrument:
         pre_hooks: list | None = None,
         post_hooks: list | None = None,
         dummy_return: Any | None = None,
+        dummy_reply: str | Callable | None = None,
         type: Any = None,  # noqa: A002
         unit: str = "",
         minimum: float | None = None,
@@ -292,7 +302,13 @@ class Instrument:
            What the instrument replies to the read command, or a function that
            returns it, used in dummy mode. The post hooks run on it as on a real
            reply. A value that is set in dummy mode is read back instead,
-           without the post hooks.
+           without the post hooks. A block from ``hardware_control.simulation``,
+           e.g. ``Ramp(follow="V_SET", rate=13) + Noise(0.1)``, computes a number
+           in the units of the instrument from the values that were set.
+        dummy_reply
+           How the number of a block becomes the reply of the instrument: a
+           format string such as ``"VAL:{}"``, or a function of the number.
+           Without it the number is passed to the post hooks as it is.
         type
            The type of the value: float, int, bool, str, dict, or numpy.ndarray.
            A value that was read is converted to it after the post hooks. A
@@ -382,6 +398,8 @@ class Instrument:
                 return
 
             self.dummy_returns[parameter] = dummy_return
+        if dummy_reply is not None:
+            self.dummy_replies[parameter] = dummy_reply
 
     def add_command(
         self,
@@ -570,7 +588,11 @@ class Instrument:
                 return self._convert(parameter, self._dummy_set_values[parameter])
             if parameter in self.dummy_returns:
                 value = self.dummy_returns[parameter]
-                if callable(value):
+                if isinstance(value, Block):
+                    value = self._dummy_reply(
+                        parameter, value.value(self, self._clock.now())
+                    )
+                elif callable(value):
                     value = value()
                     if value is None:
                         logger.error(
@@ -594,6 +616,15 @@ class Instrument:
                 value = call_hooks(hooks, value)
 
         return self._convert(parameter, value)
+
+    def _dummy_reply(self, parameter: str, value: float) -> Any:
+        """Turn the number of a block into the reply of the instrument."""
+        reply = self.dummy_replies.get(parameter)
+        if reply is None:
+            return value
+        if callable(reply):
+            return reply(value)
+        return reply.format(value)
 
     def _dummy_post_hooks(self, parameter: str, reply: Any) -> Any:
         """Run the post hooks on a dummy_return, as on a reply of the instrument.
@@ -723,14 +754,26 @@ class Instrument:
                 self.set_commands[parameter](value)
             else:
                 self.write(self.set_commands[parameter].format(value))
-            if self._dummy and not callable(self.dummy_returns.get(parameter)):
-                # read this value from now on, as with a real instrument
-                self._dummy_set_values[parameter] = checked
+            if self._dummy:
+                self._dummy_send(parameter, value, checked)
             return
         self.report_problem(
             f"When calling 'Instrument.set_value': '{parameter}' not available in instrument '{self.name}'",
             status=Status.REJECTED,
         )
+
+    def _dummy_send(self, parameter: str, sent: Any, checked: Any) -> None:
+        """Keep a value that was set in dummy mode, as the instrument would."""
+        now = self._clock.now()
+        for block in self.dummy_returns.values():
+            if isinstance(block, Block):
+                # blocks catch up with the old value before they follow the new one
+                block.advance(self, now)
+        self._dummy_sent[parameter] = sent
+        own = self.dummy_returns.get(parameter)
+        if not callable(own) and not isinstance(own, Block):
+            # read this value from now on, as with a real instrument
+            self._dummy_set_values[parameter] = checked
 
     def warn_if_above_limit(self, parameter: str, limit: float) -> None:
         """Log a warning if the present value of ``parameter`` is above a new limit.

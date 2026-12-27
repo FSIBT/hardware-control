@@ -8,6 +8,7 @@ __lazy_modules__ = [
     "hardware_control.instruments",
     "hardware_control.base",
     "hardware_control.gui",
+    "hardware_control.simulation",
     "hardware_control.web",
 ]
 
@@ -39,6 +40,7 @@ if sys.version_info >= (3, 15):
         zmq_helper,
     )
     import hardware_control.gui as gui
+    import hardware_control.simulation as simulation
     import hardware_control.web as web
 else:
     __getattr__, __dir__, __all__ = lazy_imports(__name__, __file__)
