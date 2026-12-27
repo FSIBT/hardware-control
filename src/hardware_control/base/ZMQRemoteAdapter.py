@@ -520,9 +520,9 @@ class ZMQSingleInstrument:
                 instrument.clear_fault(one, now)
             return None
         if action == "world":
-            if arguments.get("clear"):
-                instrument.clear_world_values()
-            instrument.set_world_values(dict(arguments.get("values", {})))
+            instrument.set_world_values(
+                dict(arguments.get("values", {})), replace=bool(arguments.get("clear"))
+            )
             return None
         if action == "state":
             if simulator is None:

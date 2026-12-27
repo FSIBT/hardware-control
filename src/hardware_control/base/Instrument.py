@@ -691,14 +691,17 @@ class Instrument:
             value = self._dummy_post_hooks(parameter, value)
         return self._convert(parameter, value)
 
-    def set_world_values(self, values: dict[str, Any]) -> None:
+    def set_world_values(self, values: dict[str, Any], replace: bool = False) -> None:
         """Read these values in dummy mode, in the units of the instrument.
 
         A world of the App pushes them. They come before the simulator, and
         they go through ``dummy_reply``, the post hooks, and the faults like
-        a value of the simulator. Other parameters keep their values.
+        a value of the simulator. Other parameters keep their values, or, with
+        ``replace``, go back to their own values.
         """
         with self._simulation_lock:
+            if replace:
+                self._world_values.clear()
             self._world_values.update(values)
 
     def clear_world_values(self) -> None:
