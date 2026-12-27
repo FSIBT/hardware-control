@@ -34,13 +34,15 @@ _ERROR_REPLY = re.compile(r"\b(CMD|CH|PAR|VAL|LOC):ERR")
 _DUMMY_STATUS_OFF = "#BD:00,CMD:OK,VAL:00000"
 
 
-# the reply of the CAEN with a value, for the values of the simulator
-_DUMMY_REPLY = "#BD:00,CMD:OK,VAL:{}"
+def _dummy_reply(value: str | float) -> str:
+    """Return the reply of the CAEN with a value; numbers with 6 digits at most."""
+    if isinstance(value, float):
+        value = f"{value:.6g}"
+    return f"#BD:00,CMD:OK,VAL:{value}"
 
 
-def _dummy_reply(value: str) -> str:
-    """Return the reply of the CAEN with a value."""
-    return _DUMMY_REPLY.format(value)
+# turns the values of the simulator into replies
+_DUMMY_REPLY = _dummy_reply
 
 
 def _parse_instrument_response(value: str) -> str | None:

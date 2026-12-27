@@ -230,3 +230,9 @@ def test_a_new_load_acts_from_now_on(clock):
     assert hv["CH0_V_OUT"] == pytest.approx(200)
     clock.advance(1)
     assert hv["CH0_TRIPPED"] is True
+
+
+def test_a_set_current_reads_back_as_it_was_set(clock):
+    hv = caen(clock)
+    hv["CH0_I_SET"] = 5e-6
+    assert hv["CH0_I_SET"] == 5e-6
