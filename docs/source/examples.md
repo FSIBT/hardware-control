@@ -138,6 +138,8 @@ breakdowns happen more often at high voltage. In the Simulation tab you trigger 
 leak, an over current, or a breakdown, and see how the program reacts. It runs only with
 `--dummy`.
 
+![dummy_lab.py](images/examples/dummy_lab.webp){.hc-shot width=700px}
+
 ## Controls for single instruments
 
 These are in the folder `Single_Instrument_Demos`. Each one shows the control for one

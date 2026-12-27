@@ -100,12 +100,24 @@ STEPS = {
     "FlowController_demo": lambda w: [(0, lambda: w.resize(560, 300))],
     "MicrowaveController_demo": lambda w: [(0, lambda: w.resize(560, 330))],
     "tutorial": lambda w: [(0, lambda: w.resize(900, 560))],
+    "dummy_lab": lambda w: [
+        (0, lambda: w.resize(1200, 860)),
+        (1, lambda: w.app.set_instrument_parameter("hv", "CH0_RAMP_UP", 500)),
+        (1, lambda: w.app.set_instrument_parameter("hv", "CH0_V_SET", 3000)),
+        (1, lambda: w.app.set_instrument_parameter("hv", "CH0_ENABLE", True)),
+        (1, lambda: w.app.set_instrument_parameter("heater", "CH1_I_SET", 2)),
+        (1, lambda: w.app.set_instrument_parameter("heater", "CH1_ENABLE", True)),
+        # the first values come before the world has its inputs
+        (3, lambda: w.app.data_sets["lab"].clear()),
+        (12, lambda: w.app.simulation.trigger("world", "vacuum_leak", mbar=2e-5)),
+    ],
     "small_lab": lambda w: [
         (1, lambda: w.app.set_instrument_parameter("heater", "OUTPUT", True)),
         (25, lambda: w.app.set_instrument_parameter("heater", "V_SET", 15.5)),
     ],
 }
 SECONDS = {
+    "dummy_lab": 22,
     "dataset_plotting": 14,
     "first_program": 20,
     "remote_instrument": 12,
