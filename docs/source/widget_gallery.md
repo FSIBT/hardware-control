@@ -173,9 +173,11 @@ of the simulators. A click on "Dummy" in the status bar opens it as a window. Se
 {doc}`gui/widgets/simulation`.
 
 ```python
-if app.dummy:
-    tabs.addTab(SimulationWidget(app), "Simulation")
+SimulationWidget(app)
 ```
+
+A program adds it like the Health tab, with
+`if app.dummy: tabs.addTab(SimulationWidget(app), "Simulation")`.
 
 ## Your own functions
 
