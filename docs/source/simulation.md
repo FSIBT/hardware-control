@@ -63,7 +63,8 @@ adds its own faults, as those of the instrument "world".
 
 Trigger and clear them where it suits you:
 
-- In the Simulation tab, which a click on "Dummy" in the status bar also opens:
+- In the Simulation tab, or in its window, which a click on "Dummy" in the status bar
+  opens in any program:
 
   ```python
   if self.app.dummy:
@@ -143,7 +144,8 @@ if self.app.dummy:
   e.g. `Ramp(1000)` (1000 per second) or `Lag(30)` (30 s time constant), and then `scale`.
 - `compute(target, function, inputs)`: the target reads the function of the inputs.
 - `events(fault, rate, inputs, parameters)`: triggers a fault at random times, at a rate
-  per second that can depend on the inputs. `World(app, seed=1)` makes them repeatable.
+  per second that can depend on the inputs. With a seed, e.g. `super().__init__(app, seed=1)`,
+  and a `ManualClock` (see below) they are the same in each run.
 - `faults` with `start_<name>` and `stop_<name>`: faults of the world, e.g. a leak.
 - `state()`: the inner state, shown in the Simulation tab.
 - Override `values(now)` for anything else, and add to `super().values(now)`.
@@ -182,9 +184,14 @@ app.simulation.clock = clock = ManualClock()  # before the instruments are added
 clock.advance(60)
 ```
 
+Blocks and simulators compute their values when they are read, so this is all they need. A
+world moves in steps, which the program makes every 0.1 s of real time. In a test, make
+them yourself: advance the clock by 0.1 s, call `app.simulation.step()`, and read the
+inputs of the world, so that the program has their values.
+
 The functions of a world are often plain functions, e.g. a pressure from a current, and
 can be tested on their own. `tests/test_dummy_lab.py` tests the world of
-`examples/dummy_lab.py` as a whole.
+`examples/dummy_lab.py` as a whole, in this way.
 
 See the reference of [hardware_control.simulation](simulation_index.rst) for all
 details.
