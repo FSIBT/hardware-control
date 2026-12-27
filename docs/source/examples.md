@@ -127,6 +127,17 @@ Computer](remote_instruments.rst).
 `web_client_standalone.py` does the same without Hardware Control, e.g. for a small
 computer. Both need a server, see [Web Monitor](web_monitor.rst).
 
+## Dummy mode
+
+### Faults and a world
+
+`dummy_lab.py`: real drivers in dummy mode: a high voltage supply, a getter heater, an ADAM
+6024 that reads a vacuum gauge and a detector, and a Picoscope. A world couples them: the
+pressure follows the heater current, the detector rate the voltage and the pressure, and
+breakdowns happen more often at high voltage. In the Simulation tab you trigger a vacuum
+leak, an over current, or a breakdown, and see how the program reacts. It runs only with
+`--dummy`.
+
 ## Controls for single instruments
 
 These are in the folder `Single_Instrument_Demos`. Each one shows the control for one
