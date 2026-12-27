@@ -38,7 +38,8 @@ how many faults are active.
 - Dummy mode is for the whole program. A program in dummy mode never controls real
   hardware, and a real program never relies on a simulated instrument.
 - An instrument in another program (see [](remote_instruments.rst)) must run in the same
-  mode, otherwise it stays offline and the Health tab says why.
+  mode, otherwise it stays offline and the Health tab says why. Start it in dummy mode with
+  `hc.ZMQSingleInstrument(instrument, address, dummy=True)`.
 - Faults, simulator settings, and worlds only work in dummy mode. A program that is not in
   dummy mode refuses them.
 - AI assistants can trigger faults in dummy mode, but only with full remote access, which
