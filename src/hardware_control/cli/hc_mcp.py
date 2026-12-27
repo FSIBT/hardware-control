@@ -160,12 +160,81 @@ def write_tools(dummy: bool) -> list[types.Tool]:
     ]
 
 
+SIMULATION_ANNOTATIONS = types.ToolAnnotations(
+    read_only_hint=False, destructive_hint=False, open_world_hint=False
+)
+SIMULATION_TOOLS = [
+    types.Tool(
+        name="list_faults",
+        description=(
+            "List the faults of the simulated instruments that can be triggered, "
+            "with their parameters (the choices, or the type) and descriptions."
+        ),
+        input_schema=schema(),
+        annotations=READ_ANNOTATIONS,
+    ),
+    types.Tool(
+        name="trigger_fault",
+        description=(
+            "Trigger a fault of a simulated instrument, e.g. to test how the "
+            "program reacts. Returns its id; it stays active until cleared."
+        ),
+        input_schema=schema(
+            {
+                "instrument": INSTRUMENT_SCHEMA,
+                "fault": {"type": "string", "description": "Fault name"},
+            },
+            {
+                "parameters": {
+                    "type": "object",
+                    "description": 'The parameters of the fault, e.g. {"channel": 0}',
+                }
+            },
+        ),
+        annotations=SIMULATION_ANNOTATIONS,
+    ),
+    types.Tool(
+        name="clear_faults",
+        description="Clear a fault by its id, or all faults without an id.",
+        input_schema=schema(
+            optional={"id": {"type": "integer", "description": "Fault id"}}
+        ),
+        annotations=SIMULATION_ANNOTATIONS,
+    ),
+    types.Tool(
+        name="get_simulation",
+        description=(
+            "Get the settings and the inner state of the simulator of an "
+            "instrument, and its active faults. settings is null without a simulator."
+        ),
+        input_schema=schema({"instrument": INSTRUMENT_SCHEMA}),
+        annotations=READ_ANNOTATIONS,
+    ),
+    types.Tool(
+        name="set_simulation",
+        description=(
+            "Change settings of the simulator of an instrument. A value can be "
+            'given as Python text, e.g. {"load": "{0: 5e6}"} for a dict with '
+            "number keys."
+        ),
+        input_schema=schema(
+            {
+                "instrument": INSTRUMENT_SCHEMA,
+                "settings": {"type": "object", "description": "Settings to change"},
+            }
+        ),
+        annotations=SIMULATION_ANNOTATIONS,
+    ),
+]
+
+
 def tools_for_mode(mode: str | None, dummy: bool = False) -> list[types.Tool]:
-    """List the tools that the access mode allows."""
+    """List the tools that the access mode allows; the simulation needs dummy mode."""
     if mode == "read-only":
         return [STATUS_TOOL, *READ_TOOLS]
     if mode == "full":
-        return [STATUS_TOOL, *READ_TOOLS, *write_tools(dummy)]
+        simulation = SIMULATION_TOOLS if dummy else []
+        return [STATUS_TOOL, *READ_TOOLS, *write_tools(dummy), *simulation]
     return [STATUS_TOOL]
 
 
@@ -183,6 +252,22 @@ def call_client(client: HardwareControlClient, name: str, arguments: dict) -> di
         return client.set_parameters(arguments.get("updates", []))
     if name == "call_commands":
         return client.call_commands(arguments.get("commands", []))
+    if name == "list_faults":
+        return client.list_faults()
+    if name == "trigger_fault":
+        return client.trigger_fault(
+            arguments.get("instrument"),
+            arguments.get("fault"),
+            arguments.get("parameters") or {},
+        )
+    if name == "clear_faults":
+        return client.clear_faults(arguments.get("id"))
+    if name == "get_simulation":
+        return client.get_simulation(arguments.get("instrument"))
+    if name == "set_simulation":
+        return client.set_simulation(
+            arguments.get("instrument"), arguments.get("settings") or {}
+        )
     return {"status": "error", "message": f"Unknown tool: {name}"}
 
 
@@ -207,7 +292,7 @@ def create_server(client: HardwareControlClient) -> Server:
         try:
             response = await in_thread(client.get_access_info)
             mode = response["data"]["access_mode"]
-            # an App before 5.1 does not say
+            # an App before 5.1 does not say; it has no simulation then
             dummy = response["data"].get("dummy") is True
         except (RuntimeError, KeyError, TypeError, AttributeError):
             mode, dummy = None, False

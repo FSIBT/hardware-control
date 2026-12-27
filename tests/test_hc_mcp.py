@@ -46,6 +46,29 @@ class DirectClient:
     def call_commands(self, commands):
         return self.request(command="call_commands", commands=commands)
 
+    def list_faults(self):
+        return self.request(command="list_faults")
+
+    def trigger_fault(self, instrument, fault, parameters=None):
+        return self.request(
+            command="trigger_fault",
+            instrument=instrument,
+            fault=fault,
+            parameters=parameters or {},
+        )
+
+    def clear_faults(self, fault_id=None):
+        fields = {} if fault_id is None else {"id": fault_id}
+        return self.request(command="clear_faults", **fields)
+
+    def get_simulation(self, instrument):
+        return self.request(command="get_simulation", instrument=instrument)
+
+    def set_simulation(self, instrument, settings):
+        return self.request(
+            command="set_simulation", instrument=instrument, settings=settings
+        )
+
 
 @pytest.fixture
 def app(tmp_path):
@@ -170,6 +193,15 @@ def test_command_with_arguments_and_units(app):
     assert app.zmq_publisher.messages == [("PSU", Command("ON", 1, [1], 1))]
 
 
+SIMULATION_TOOLS = {
+    "list_faults",
+    "trigger_fault",
+    "clear_faults",
+    "get_simulation",
+    "set_simulation",
+}
+
+
 def tools(app):
     async def function(client):
         return {tool.name: tool for tool in (await client.list_tools()).tools}
@@ -180,6 +212,13 @@ def tools(app):
 def sim_app(tmp_path, dummy=True, mode="full"):
     app = make_app(tmp_path, dummy=dummy, mode=mode)
     return app
+
+
+def test_simulation_tools_only_in_dummy_mode_with_full_access(tmp_path):
+    assert SIMULATION_TOOLS <= set(tools(sim_app(tmp_path)))
+    assert not SIMULATION_TOOLS & set(tools(sim_app(tmp_path, mode="read-only")))
+    assert not SIMULATION_TOOLS & set(tools(sim_app(tmp_path, dummy=False)))
+    assert not SIMULATION_TOOLS & set(tools(sim_app(tmp_path, mode="off")))
 
 
 def test_write_tools_say_whether_the_hardware_is_real(tmp_path):
@@ -196,3 +235,34 @@ def test_access_status_mentions_dummy_mode(tmp_path):
     assert "dummy mode" in tool.description
     result = call(sim_app(tmp_path), "get_access_status")
     assert result.structured_content["data"]["dummy"] is True
+
+
+def test_simulation_through_the_tools(tmp_path):
+    app = sim_app(tmp_path)
+    faults = call(app, "list_faults").structured_content["data"]
+    assert ("pump", "leak") in {(row["instrument"], row["fault"]) for row in faults}
+    leak = {"instrument": "pump", "fault": "leak", "parameters": {"rate": 0.5}}
+    result = call(app, "trigger_fault", leak)
+    assert not result.is_error
+    assert result.structured_content["data"] == {"id": 1}
+    load = {"instrument": "pump", "settings": {"load": "{0: 5e6}"}}
+    assert not call(app, "set_simulation", load).is_error
+    data = call(app, "get_simulation", {"instrument": "pump"}).structured_content
+    assert data["data"]["active"][0]["fault"] == "leak"
+    assert app.simulation.settings("pump")["load"] == {0: 5e6}
+    assert not call(app, "clear_faults", {"id": 1}).is_error
+    assert app.simulation.active() == []
+
+
+def test_clear_all_through_the_tool(tmp_path):
+    app = sim_app(tmp_path)
+    app.simulation.trigger("pump", "offline")
+    assert not call(app, "clear_faults").is_error
+    assert app.simulation.active() == []
+
+
+def test_a_failed_trigger_is_an_error(tmp_path):
+    result = call(
+        sim_app(tmp_path), "trigger_fault", {"instrument": "pump", "fault": "lek"}
+    )
+    assert result.is_error
