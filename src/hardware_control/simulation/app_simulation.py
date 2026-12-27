@@ -182,6 +182,8 @@ class AppSimulation:
             if not self._world_failed:
                 self._world_failed = True
                 logger.error(f"the world failed: {type(e).__name__}: {e}")
+            # its targets read their own values until it works again
+            self._push({}, set(self._world_targets))
             return
         self._world_failed = False
         values = self._known(values)

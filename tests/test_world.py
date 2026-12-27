@@ -366,3 +366,21 @@ def test_an_unknown_target_is_logged_once(lab, caplog):
     assert caplog.text.count("no instrument 'HV'") == 1
     assert caplog.text.count("hv has no parameter 'V_REDA'") == 1
     assert lab.hv["V_READ"] == 2.0
+
+
+def test_a_world_that_fails_gives_back_the_own_values(lab):
+    class Flaky(World):
+        broken = False
+
+        def values(self, now):
+            if self.broken:
+                raise RuntimeError("broken")
+            return {("gauge", "PRESSURE"): 1.0}
+
+    world = Flaky(lab.app)
+    lab.sim.world = world
+    step(lab)
+    assert lab.gauge["PRESSURE"] == 1.0
+    world.broken = True
+    step(lab)
+    assert lab.gauge["PRESSURE"] == 1e-6
