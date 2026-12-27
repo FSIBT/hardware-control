@@ -51,7 +51,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fault at random times with a rate that may depend on values, and faults of its own,
   which are those of the instrument "world". Set it with `app.simulation.world = world`;
   the App computes it every 0.1 s and sends the values to the instruments, also to those
-  in other programs, where they go through `dummy_reply`, the post hooks and the faults
+  in other programs, where they go through `dummy_reply`, the post hooks and the faults.
+  An instrument cannot be called "world": the App refuses it with an error in the log
 - The ADAM 6024 has a simulator: inputs read back the outputs they are connected to
   (setting `connections`), through a lag, and the others read a level, with noise
 - The Picoscope has a simulator: the traces cover the timebase that was set, with noise,
