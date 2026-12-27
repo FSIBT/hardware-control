@@ -9,7 +9,7 @@ from PyQt6.QtWidgets import QApplication, QComboBox, QLineEdit
 
 import hardware_control as hc
 from hardware_control.gui.widgets.simulation import SimulationWidget
-from hardware_control.simulation import ManualClock
+from hardware_control.simulation import ManualClock, Simulator
 from hardware_control.simulation.app_simulation import AppSimulation
 
 DUMMY_TEXT = "The simulation works only in dummy mode (--dummy)."
@@ -214,3 +214,83 @@ def test_a_failing_simulation_does_not_stop_the_widget(qapp):
     app.simulation.active = MagicMock(side_effect=RuntimeError("broken"))
     widget = SimulationWidget(app)
     assert widget.faults is not None
+
+
+class PumpSimulator(Simulator):
+    settings = {"trip_time": 1.0, "load": {}}
+
+
+class Pump(hc.Instrument):
+    simulator = PumpSimulator
+
+
+def pump_app():
+    pump = Pump("pump")
+    pump.add_parameter("P", "P?", "P {}", dummy_return="0", type=float)
+    return fake_app(instruments=[pump])
+
+
+def test_settings_are_shown(qapp):
+    widget = SimulationWidget(pump_app())
+    widget.select("pump", "offline")
+    assert {name: f.text() for name, f in widget.settings.items()} == {
+        "trip_time": "1.0",
+        "load": "{}",
+    }
+
+
+def test_settings_of_the_selected_instrument(qapp):
+    widget = SimulationWidget(pump_app())
+    widget.faults.setCurrentItem(widget.faults.topLevelItem(1))
+    assert set(widget.settings) == {"trip_time", "load"}
+
+
+def test_apply_changes_a_setting(qapp):
+    app = pump_app()
+    widget = SimulationWidget(app)
+    widget.select("pump", "offline")
+    widget.settings["trip_time"].setText("2.5")
+    widget.settings["load"].setText("{0: 5e6}")
+    widget.apply_button.click()
+    assert app.simulation.settings("pump") == {"trip_time": 2.5, "load": {0: 5e6}}
+    assert "pump" in widget.message.text()
+
+
+def test_not_a_literal_shows_the_error(qapp):
+    app = pump_app()
+    widget = SimulationWidget(app)
+    widget.select("pump", "offline")
+    widget.settings["trip_time"].setText("2.5")
+    widget.settings["load"].setText("{0: lots}")
+    widget.apply_settings()
+    assert "load" in widget.message.text()
+    # nothing changed
+    assert app.simulation.settings("pump")["trip_time"] == 1.0
+
+
+def test_without_a_simulator(qapp):
+    widget = SimulationWidget(pump_app())
+    widget.select("supply", "offline")
+    assert widget.settings == {}
+    assert not widget.apply_button.isEnabled()
+    assert "no simulator" in widget.settings_note.text()
+
+
+def test_only_changed_settings_are_sent(qapp):
+    # a value whose repr is no literal, e.g. of numpy, does not block the others
+    import numpy as np
+
+    app = pump_app()
+    app.simulation.settings("pump", trip_time=np.float64(1.0))
+    widget = SimulationWidget(app)
+    widget.select("pump", "offline")
+    widget.settings["load"].setText("{1: 2.0}")
+    widget.apply_settings()
+    assert app.simulation.settings("pump")["load"] == {1: 2.0}
+
+
+def test_apply_without_a_change(qapp):
+    widget = SimulationWidget(pump_app())
+    widget.select("pump", "offline")
+    widget.apply_settings()
+    assert widget.message.text() == "No setting was changed"

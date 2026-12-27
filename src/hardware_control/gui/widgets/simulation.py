@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import logging
 from typing import Any
 
@@ -58,6 +59,8 @@ class SimulationWidget(QWidget):
         self.faults: QTreeWidget | None = None
         self.fields: dict[str, QComboBox | QLineEdit] = {}
         self._selected: tuple[str, str] | None = None
+        self.settings: dict[str, QLineEdit] = {}
+        self._settings_of: str | None = None
         self._shown: list[tuple] | None = None
         self._failed = False
         self.timer = QTimer(self)
@@ -103,7 +106,25 @@ class SimulationWidget(QWidget):
         buttons.addWidget(self.trigger_button)
         buttons.addStretch()
         layout.addLayout(buttons)
+        layout.addWidget(self._make_settings_panel())
         layout.addStretch()
+        return panel
+
+    def _make_settings_panel(self) -> QWidget:
+        panel = QGroupBox("Settings of the simulator")
+        layout = QVBoxLayout(panel)
+        self.settings_note = QLabel("Select an instrument.")
+        self.settings_note.setWordWrap(True)
+        layout.addWidget(self.settings_note)
+        self.settings_form = QFormLayout()
+        layout.addLayout(self.settings_form)
+        buttons = QHBoxLayout()
+        self.apply_button = QPushButton("Apply")
+        self.apply_button.setEnabled(False)
+        self.apply_button.clicked.connect(self.apply_settings)
+        buttons.addWidget(self.apply_button)
+        buttons.addStretch()
+        layout.addLayout(buttons)
         return panel
 
     def _make_active_panel(self) -> QWidget:
@@ -140,10 +161,76 @@ class SimulationWidget(QWidget):
         self.faults.resizeColumnToContents(0)
 
     def _item_changed(self, item: QTreeWidgetItem | None, _previous=None) -> None:
-        if item is None or item.parent() is None:
+        if item is None:
             self._show_fault(None)
+            self._show_settings(None)
+        elif item.parent() is None:
+            self._show_fault(None)
+            self._show_settings(item.text(0))
         else:
             self._show_fault((item.parent().text(0), item.text(0)))
+            self._show_settings(item.parent().text(0))
+
+    def _show_settings(self, instrument: str | None) -> None:
+        while self.settings_form.rowCount():
+            self.settings_form.removeRow(0)
+        self.settings = {}
+        self._shown_settings: dict[str, str] = {}
+        self._settings_of = None
+        self.apply_button.setEnabled(False)
+        if instrument is None:
+            self.settings_note.setText("Select an instrument.")
+            return
+        try:
+            values = self.app.simulation.settings(instrument)
+        except SimulationError as e:
+            self.settings_note.setText(str(e))
+            return
+        self._settings_of = instrument
+        if not values:
+            self.settings_note.setText(
+                f"The simulator of {instrument} has no settings."
+            )
+            return
+        self.settings_note.setText(
+            f"{instrument}, as Python values, e.g. 2.5 or {{0: 5e6}}"
+        )
+        for name, value in values.items():
+            field = QLineEdit(repr(value))
+            # only changed ones are sent; a repr can be no literal, e.g. of numpy
+            self._shown_settings[name] = field.text()
+            self.settings[name] = field
+            self.settings_form.addRow(name, field)
+        self.apply_button.setEnabled(True)
+
+    def apply_settings(self) -> None:
+        """Change the settings of the simulator of the selected instrument."""
+        instrument = self._settings_of
+        if instrument is None:
+            return
+        values = {}
+        for name, field in self.settings.items():
+            if field.text() == self._shown_settings[name]:
+                continue
+            try:
+                values[name] = ast.literal_eval(field.text())
+            except (ValueError, SyntaxError, TypeError, MemoryError, RecursionError):
+                self._show_message(
+                    f"{name}: {field.text()!r} is not a Python value; "
+                    "nothing was changed",
+                    error=True,
+                )
+                return
+        if not values:
+            self._show_message("No setting was changed")
+            return
+        try:
+            self.app.simulation.settings(instrument, **values)
+        except SimulationError as e:
+            self._show_message(str(e), error=True)
+            return
+        self._show_message(f"Settings of {instrument} changed")
+        self._show_settings(instrument)
 
     def select(self, instrument: str, fault: str) -> None:
         """Select a fault, as a click on it does."""
