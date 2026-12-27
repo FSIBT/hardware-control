@@ -274,3 +274,33 @@ def test_a_function_of_the_user_can_trigger_while_the_app_waits(setup):
     thread.start()
     thread.join(5)
     assert outer and inner and sorted(outer + inner) == [1, 2]
+
+
+def test_a_busy_remote_program_does_not_hide_the_others(setup, monkeypatch, caplog):
+    sim, gauge, remote = setup
+    monkeypatch.setattr(SIMULATION, "REMOTE_TIMEOUT", 0.2)
+    monkeypatch.setattr(SIMULATION, "REMOTE_LIST_TIMEOUT", 0.2)
+    near = sim.trigger("near", "offline")
+    far = sim.trigger("far", "offline")
+    remote.send(Set("SLOW", 1))
+    assert gauge.waiting.wait(5)
+    assert [row["id"] for row in sim.active()] == [near]
+    assert {row["instrument"] for row in sim.faults()} == {"near"}
+    with pytest.raises(SimulationError, match="far"):
+        sim.clear()
+    assert sim._instruments["near"].active_faults() == {}
+    # it can still be cleared later
+    assert sim._owners == {far: "far"}
+    assert caplog.text.count("far did not answer") == 1
+
+
+def test_lists_wait_only_a_short_time(setup, monkeypatch):
+    """The fault tab and the status bar ask every second."""
+    sim, gauge, remote = setup
+    monkeypatch.setattr(SIMULATION, "REMOTE_LIST_TIMEOUT", 0.2)
+    monkeypatch.setattr(SIMULATION, "REMOTE_QUIET", 0.0)
+    remote.send(Set("SLOW", 1))
+    assert gauge.waiting.wait(5)
+    start = time.monotonic()
+    sim.active()
+    assert time.monotonic() - start < 1

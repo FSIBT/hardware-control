@@ -22,6 +22,8 @@ logger = logging.getLogger(__name__)
 REMOTE_TIMEOUT = 2.0
 # seconds after a missing answer in which requests to that program fail at once
 REMOTE_QUIET = 10.0
+# seconds to wait for the answer to a list of faults, which the GUI asks every second
+REMOTE_LIST_TIMEOUT = 0.5
 
 
 class SimulationError(Exception):
@@ -124,6 +126,8 @@ class AppSimulation:
         self._id_lock = threading.Lock()
         # which instrument has a fault, by id
         self._owners: dict[int, str] = {}
+        # programs whose missing answer was logged, to log it once
+        self._unanswered: set[str] = set()
 
     @property
     def clock(self) -> Clock:
@@ -180,8 +184,14 @@ class AppSimulation:
             if getattr(remote, "connected", False)
         ]
 
-    def _ask(self, name: str, action: str, **arguments: Any) -> Any:
-        """Ask the program that runs an instrument; wait for its answer."""
+    def _ask(
+        self, name: str, action: str, _timeout: float | None = None, **arguments: Any
+    ) -> Any:
+        """Ask the program that runs an instrument; wait for its answer.
+
+        While it waits, the App handles the other messages of the instrument, which can
+        run functions of the user, e.g. hooks.
+        """
         remote = self._remotes()[name]
         if not remote.connected:
             raise SimulationError(f"{name} is offline")
@@ -192,7 +202,7 @@ class AppSimulation:
             number = remote.ask_simulation(action, arguments)
         except RuntimeError as e:
             raise SimulationError(f"{name}: {e}") from None
-        deadline = time.monotonic() + REMOTE_TIMEOUT
+        deadline = time.monotonic() + (REMOTE_TIMEOUT if _timeout is None else _timeout)
         while number not in remote.simulation_replies:
             if not remote.connected or remote.subscriber is None:
                 remote.forget_simulation(number)
@@ -208,6 +218,18 @@ class AppSimulation:
         if reply.error:
             raise SimulationError(f"{name}: {reply.error}")
         return reply.result
+
+    def _ask_for_list(self, name: str, action: str) -> Any | None:
+        """The answer of a program for a list, None if it fails, logged once."""
+        try:
+            result = self._ask(name, action, _timeout=REMOTE_LIST_TIMEOUT)
+        except SimulationError as e:
+            if name not in self._unanswered:
+                self._unanswered.add(name)
+                logger.warning(f"{e}; its faults are left out")
+            return None
+        self._unanswered.discard(name)
+        return result
 
     def _new_id(self) -> int:
         """A new id for a remote instrument; it is used also if the request fails."""
@@ -268,7 +290,7 @@ class AppSimulation:
             for fault_name, fault in instrument.simulation_faults().items()
         ]
         for name in self._connected_remotes():
-            faults = self._ask(name, "faults")
+            faults = self._ask_for_list(name, "faults")
             rows.extend(
                 {
                     "instrument": name,
@@ -312,7 +334,7 @@ class AppSimulation:
         self._check()
         rows = []
         for name in self._connected_remotes():
-            for fault_id, fault, params in self._ask(name, "active"):
+            for fault_id, fault, params in self._ask_for_list(name, "active") or []:
                 rows.append(
                     {
                         "id": fault_id,
@@ -342,12 +364,22 @@ class AppSimulation:
         self._check()
         now = self.clock.now()
         if fault_id is None:
-            for name, instrument in self._instruments.items():
+            cleared = set(self._instruments)
+            for instrument in self._instruments.values():
                 for one in list(instrument.active_faults()):
                     instrument.clear_fault(one, now)
-            self._owners.clear()
+            errors = []
             for name in self._connected_remotes():
-                self._ask(name, "clear", fault_id=None)
+                try:
+                    self._ask(name, "clear", fault_id=None)
+                except SimulationError as e:
+                    errors.append(str(e))
+                else:
+                    cleared.add(name)
+            # the others can be cleared later
+            self._owners = {i: n for i, n in self._owners.items() if n not in cleared}
+            if errors:
+                raise SimulationError("; ".join(errors))
             return
         name = self._owners.get(fault_id)
         if name is None:
