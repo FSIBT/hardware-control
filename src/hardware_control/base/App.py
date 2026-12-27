@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import platform
 import re
+import reprlib
 import secrets
 import sys
 import tempfile
@@ -2616,18 +2617,45 @@ class App(QApplication):
             logger.exception(f"Remote request {command} failed")
             message = f"{type(e).__name__}: {e}"
         else:
+            self._log_simulation_request(command, request, data, None)
             return {
                 "status": "success",
                 "timestamp": now,
                 "app_name": self.app_name,
                 "data": data,
             }
+        self._log_simulation_request(command, request, None, message)
         return {
             "status": "error",
             "message": message,
             "timestamp": now,
             "app_name": self.app_name,
         }
+
+    @staticmethod
+    def _log_simulation_request(
+        command: str, request: dict, data: Any, error: str | None
+    ) -> None:
+        """Log a remote change of the simulation, as remote sets are logged."""
+        instrument = request.get("instrument")
+        if command == "trigger_fault":
+            parameters = reprlib.repr(request.get("parameters") or {})
+            what = f"{instrument} {request.get('fault')} {parameters}"
+        elif command == "clear_faults":
+            fault_id = request.get("id")
+            what = "all" if fault_id is None else reprlib.repr(fault_id)
+        elif command == "set_simulation":
+            what = f"{instrument} {reprlib.repr(request.get('settings') or {})}"
+        else:
+            return  # only reads
+        if error is not None:
+            text = error if len(error) <= 200 else f"{error[:200]}..."
+            outcome = f": refused: {text}"
+        elif command == "trigger_fault":
+            outcome = f": id {data['id']}"
+        else:
+            outcome = ""
+        logger.info(f"Remote request {command} {what}{outcome}")
 
     def _simulation_request(self, command: str, request: dict) -> Any:
         """Do a request for the simulation; SimulationError if it is wrong."""

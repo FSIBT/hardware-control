@@ -306,3 +306,39 @@ def test_clear_takes_only_whole_numbers(tmp_path, fault_id):
     assert response["status"] == "error"
     assert "no fault with the id" in response["message"]
     assert len(app.simulation.active()) == 1
+
+
+@pytest.mark.parametrize(
+    ("command", "fields", "logged"),
+    [
+        (
+            "trigger_fault",
+            {"instrument": "pump", "fault": "leak", "parameters": {"rate": 1}},
+            "trigger_fault pump leak {'rate': 1}: id 1",
+        ),
+        ("clear_faults", {}, "clear_faults all"),
+        (
+            "set_simulation",
+            {"instrument": "pump", "settings": {"trip_time": 2}},
+            "set_simulation pump {'trip_time': 2}",
+        ),
+        (
+            "trigger_fault",
+            {"instrument": "pump", "fault": "lek"},
+            "trigger_fault pump lek {}: refused",
+        ),
+    ],
+)
+def test_remote_changes_of_the_simulation_are_logged(
+    tmp_path, caplog, command, fields, logged
+):
+    caplog.set_level("INFO", logger="hardware_control.base.App")
+    request(make_app(tmp_path), command, **fields)
+    assert any(logged in record.getMessage() for record in caplog.records)
+
+
+def test_reading_the_simulation_is_not_logged(tmp_path, caplog):
+    caplog.set_level("INFO", logger="hardware_control.base.App")
+    request(make_app(tmp_path), "get_simulation", instrument="pump")
+    request(make_app(tmp_path), "list_faults")
+    assert not [r for r in caplog.records if "Remote request" in r.getMessage()]
