@@ -28,8 +28,13 @@ Each instrument has its own name there, and the Tab key completes parameters and
    help_hc()  # the names that can be used
    help_hc(psu)  # units, limits, and commands
 
+   sim.trigger("psu", "offline")  # a fault, in dummy mode
+
 Hooks, limits, and types apply as everywhere else in the program. If the instrument does
 not take a value, the reason is shown in red, and a misspelled parameter is an error.
+
+In dummy mode, ``sim`` triggers and clears faults of the simulated instruments, see
+:doc:`/simulation`.
 
 .. code-block:: python
 
