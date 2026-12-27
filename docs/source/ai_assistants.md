@@ -27,3 +27,8 @@ everything that turns an output on. Start it with `--dummy` first.
 
 To let an assistant read or set values of a program that is running, see `hc-mcp` in
 [](remote_access.rst).
+
+In dummy mode, with full remote access, `hc-mcp` also lets the assistant trigger and
+clear faults of the simulated instruments. So it can test a whole program: ramp a high
+voltage, trip a channel, and check that interlocks and alarms react, without any real
+instrument.
