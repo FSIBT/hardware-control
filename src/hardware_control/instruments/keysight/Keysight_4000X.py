@@ -127,7 +127,7 @@ class Keysight_4000X(Instrument):
             "LABELS_ENABLED",
             read_command="DISP:LAB?",
             set_command="DISP:LAB {}",
-            dummy_return="False",
+            dummy_return="0",
             type=bool,
             restore=True,
         )
@@ -172,7 +172,7 @@ class Keysight_4000X(Instrument):
             set_command="TRIG:SOUR CHAN{}",
             pre_hooks=[format_int],
             post_hooks=[substring_hook(4, None)],
-            dummy_return="1",
+            dummy_return="CHAN1",
             type=int,
             choices=self.chan_nums,
             restore=True,
@@ -225,7 +225,7 @@ class Keysight_4000X(Instrument):
                 f"CH{channel}_IMPEDANCE",
                 read_command=f"CHAN{channel}:IMP?",
                 set_command=f"CHAN{channel}:IMP {{}}",
-                dummy_return="1e6",
+                dummy_return="ONEM",
                 type=str,
                 restore=True,
             )
@@ -253,7 +253,7 @@ class Keysight_4000X(Instrument):
                 f"CH{channel}_ON-OFF",
                 read_command=f"CHAN{channel}:DISP?",
                 set_command=f"CHAN{channel}:DISP {{}}",
-                dummy_return="True",
+                dummy_return="1",
                 type=bool,
                 restore=True,
             )
@@ -263,7 +263,7 @@ class Keysight_4000X(Instrument):
                 f"CH{channel}_BW_LIM",
                 read_command=f"CHAN{channel}:BWL?",
                 set_command=f"CHAN{channel}:BWL {{}}",
-                dummy_return="True",
+                dummy_return="1",
                 type=bool,
                 restore=True,
             )
@@ -273,7 +273,7 @@ class Keysight_4000X(Instrument):
                 f"CH{channel}_INVERT",
                 read_command=f"CHAN{channel}:INV?",
                 set_command=f"CHAN{channel}:INV {{}}",
-                dummy_return="True",
+                dummy_return="1",
                 type=bool,
                 restore=True,
             )
