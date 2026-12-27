@@ -79,6 +79,13 @@ except PackageNotFoundError:
 ANSWER_TIMEOUT = 30.0
 # seconds that other programs wait for the result of a value or command
 REPLY_TIMEOUT = 5.0
+# a dummy App must not drive the hardware of another program, which may not run
+# in dummy mode; until programs tell each other, it sends them nothing
+_REMOTE_IN_DUMMY_MODE = (
+    "not sent: the instrument runs in another program, and in dummy mode the App "
+    "sends nothing to another program yet"
+)
+
 # milliseconds between two checks for streams of remote instruments
 REMOTE_STREAM_INTERVAL = 15
 # seconds to save what is still waiting when the App is closed
@@ -1673,6 +1680,9 @@ class App(QApplication):
         if self._is_disconnected(instrument):
             finish(Status.FAILED, f"Instrument '{instrument}' is offline")
             return
+        if self.dummy and instrument in self._remote_instruments:
+            finish(Status.SKIPPED, _REMOTE_IN_DUMMY_MODE)
+            return
 
         if not skip_hooks:
             if "pre_set_hooks" not in self._data[instrument][parameter]:
@@ -1830,6 +1840,9 @@ class App(QApplication):
             return
         if self._is_disconnected(instrument):
             finish(Status.FAILED, f"Instrument '{instrument}' is offline")
+            return
+        if self.dummy and instrument in self._remote_instruments:
+            finish(Status.SKIPPED, _REMOTE_IN_DUMMY_MODE)
             return
         hook = None
         try:
