@@ -2333,11 +2333,7 @@ class App(QApplication):
             if parameter in reads:
                 return f"'{parameter}' is read-only"
             return f"Unknown parameter '{parameter}' for instrument '{instrument}'"
-        if (
-            not self.dummy
-            and "ONLINE" in self._data[instrument]
-            and not self.is_online(instrument)
-        ):
+        if "ONLINE" in self._data[instrument] and not self.is_online(instrument):
             return f"Instrument '{instrument}' is offline"
         return None
 
@@ -2350,11 +2346,7 @@ class App(QApplication):
         _, _, commands = self.get_instrument_parameters_and_commands(instrument)
         if command not in commands:
             return f"Unknown command '{command}' for instrument '{instrument}'"
-        if (
-            not self.dummy
-            and "ONLINE" in self._data[instrument]
-            and not self.is_online(instrument)
-        ):
+        if "ONLINE" in self._data[instrument] and not self.is_online(instrument):
             return f"Instrument '{instrument}' is offline"
         return None
 

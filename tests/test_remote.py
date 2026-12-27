@@ -168,8 +168,10 @@ def test_command_with_arguments():
     json.dumps(described)
 
 
-def test_set_offline_instrument():
-    app = FakeApp()
+@pytest.mark.parametrize("dummy", [False, True])
+def test_set_offline_instrument(dummy):
+    """In dummy mode too, e.g. with the simulated fault offline."""
+    app = FakeApp(dummy=dummy)
     app._online_states["PSU"] = False
     assert "offline" in app.set_one()["error"]
     assert app.zmq_publisher.messages == []
