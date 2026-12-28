@@ -30,6 +30,8 @@ from PyQt6.QtWidgets import (
     QDoubleSpinBox,
     QSpinBox,
     QSizePolicy,
+    QStyle,
+    QStyleOptionButton,
 )
 from PyQt6.QtGui import (
     QDoubleValidator,
@@ -971,6 +973,31 @@ class HCOnOffButton(HCMixin, QPushButton):
             self.setIcon(self.icon_unknown)
         if self.show_text:
             self.setText(self.text_unknown)
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        """Room for the wider of the texts for on and off, so that it keeps its width."""
+        hint = super().sizeHint()
+        if self.show_text:
+            for text in (self.text_checked, self.text_unchecked):
+                hint = hint.expandedTo(self._size_for(text))
+        return hint
+
+    def _size_for(self, text: str) -> QSize:
+        """The size hint of the button with another text, as QPushButton finds it."""
+        option = QStyleOptionButton()
+        self.initStyleOption(option)
+        width = height = 0
+        if not option.icon.isNull():
+            width += option.iconSize.width() + 4
+            height = option.iconSize.height()
+        size = self.fontMetrics().size(QtCore.Qt.TextFlag.TextShowMnemonic, text)
+        width += size.width()
+        height = max(height, size.height())
+        option.text = text
+        option.rect.setSize(QSize(width, height))
+        return self.style().sizeFromContents(
+            QStyle.ContentsType.CT_PushButton, option, QSize(width, height), self
+        )
 
     def set_btn_state(self, value):
         """Change the icon and/or text display."""

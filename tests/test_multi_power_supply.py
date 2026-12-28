@@ -9,6 +9,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication
 
+from hardware_control.gui.widgets import HCOnOffButton
 from hardware_control.gui.controls.MultiPowerSupply import (
     RAMP_ARROWS,
     MultiPowerSupply,
@@ -188,3 +189,15 @@ def test_parameters_that_the_driver_lacks_are_left_out(app):
     app.is_parameter = lambda instrument, parameter: parameter not in missing
     channel(app)
     assert not missing & set(app.widgets)
+
+
+def test_an_on_off_button_keeps_its_width(app):
+    """The widest text sets the width; with "On" and "Off" one pixel differs."""
+    button = HCOnOffButton(
+        app, "psu", "CH0_ENABLE", text_checked="On", text_unchecked="Off for longer"
+    )
+    app.show("CH0_ENABLE", True)
+    on = button.sizeHint().width()
+    app.show("CH0_ENABLE", False)
+    assert button.sizeHint().width() == on
+    assert button.minimumSizeHint().width() <= on
