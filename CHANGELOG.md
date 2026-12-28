@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - A plot with `backend="pyqtgraph"` has a toolbar like the one of matplotlib: Home, Pan,
   Zoom, and Save (png, svg, or csv)
+- Errors are also shown on the console when the log goes into a file, e.g. a channel of
+  an instrument that does not exist. The same error is shown at most once every 10
+  minutes and without its traceback; the file still has everything
 
 ### Fixed
 - An `HCLabel` keeps its width when a number gets another digit, so widgets next to it,
