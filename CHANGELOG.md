@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.2.0] 2026-12-28
+
 ### Added
 - A plot with `backend="pyqtgraph"` has a toolbar like the one of matplotlib: Home, Pan,
   Zoom, and Save (png, svg, or csv)
