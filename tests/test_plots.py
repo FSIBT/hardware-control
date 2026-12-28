@@ -505,3 +505,17 @@ def test_pyqtgraph_toolbar_saves_the_plot(app, tmp_path, suffix):
         assert path.read_text().splitlines()[0] == "a:x time,a:x,a:y time,a:y"
     with pytest.raises(ValueError, match="png, svg, or csv"):
         plot.nav.save(tmp_path / "plot.doc")
+
+
+def test_pyqtgraph_pan_and_zoom_move_the_right_axis_too(app):
+    """As in matplotlib: the part that is shown is the same on both axes."""
+    plot = PlotTool(app, backend="pyqtgraph", active_update=False)
+    plot.update()
+    view_1, view_2 = plot.canvas.view_1, plot.canvas.view_2
+    (low_1, high_1), (low_2, high_2) = view_1.viewRange()[1], view_2.viewRange()[1]
+    size_1, size_2 = high_1 - low_1, high_2 - low_2
+    # what pyqtgraph does when the mouse shows the upper half
+    view_1.setYRange(low_1 + size_1 / 2, high_1, padding=0)
+    view_1.sigRangeChangedManually.emit([False, True])
+    assert view_2.viewRange()[1] == pytest.approx([low_2 + size_2 / 2, high_2])
+    assert not plot.autoscale_Y

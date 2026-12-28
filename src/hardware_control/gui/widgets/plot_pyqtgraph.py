@@ -167,6 +167,8 @@ class PyqtgraphCanvas(PlotCanvas):
         self._alarms: list = []
         self._labels: list = []
         self.legend = None
+        # the ranges of the left and right axis that were set last
+        self._shown: tuple | None = None
         if small:
             self.plot_item.hideAxis("bottom")
             self.plot_item.hideAxis("left")
@@ -199,8 +201,33 @@ class PyqtgraphCanvas(PlotCanvas):
         self.view_2.linkedViewChanged(self.view_1, self.view_2.XAxis)
 
     def _moved(self, *_) -> None:
+        self._follow_on_the_right()
         self.x_changed.emit()
         self.y_changed.emit()
+
+    def _follow_on_the_right(self) -> None:
+        """Move the right axis as the user moved the left one, as matplotlib does.
+
+        The mouse only moves the left axis, whose box lies below the other one.
+        """
+        if self._shown is None:
+            return
+        (old_low, old_high), (low_2, high_2) = self._shown
+        low, high = self.view_1.viewRange()[1]
+        if old_high > old_low:
+            scale = (high_2 - low_2) / (old_high - old_low)
+            self.view_2.setYRange(
+                low_2 + (low - old_low) * scale,
+                low_2 + (high - old_low) * scale,
+                padding=0,
+            )
+        self._remember_shown()
+
+    def _remember_shown(self) -> None:
+        self._shown = (
+            tuple(self.view_1.viewRange()[1]),
+            tuple(self.view_2.viewRange()[1]),
+        )
 
     def x_range(self) -> tuple[float, float]:
         left, right = self.view_1.viewRange()[0]
@@ -260,6 +287,7 @@ class PyqtgraphCanvas(PlotCanvas):
         if x is not None:
             margin = max(0.03 * (x[1] - x[0]), 0.5)
             self.view_1.setXRange(x[0] - margin, x[1] + margin, padding=0)
+        self._remember_shown()
 
     def _update_labels(self, lines, labels) -> None:
         self.plot_item.setLabel("left", labels[0])
