@@ -453,3 +453,55 @@ def test_pyqtgraph_plots_are_deleted_by_qt():
         del app, plot
         flush()
         assert len(_existing) == before
+
+
+def test_both_backends_have_a_toolbar_but_not_when_small(app, backend):
+    assert PlotTool(app, backend=backend, active_update=False).nav is not None
+    assert MiniPlotTool(app, backend=backend).canvas.toolbar is None
+
+
+def test_pyqtgraph_toolbar_pan_and_zoom_like_matplotlib(app):
+    """As in matplotlib, the mouse moves nothing until Pan or Zoom is on."""
+    from pyqtgraph import ViewBox
+
+    plot = PlotTool(app, backend="pyqtgraph", active_update=False)
+    bar, views = plot.nav, (plot.canvas.view_1, plot.canvas.view_2)
+
+    def state():
+        return (
+            bar.pan_action.isChecked(),
+            bar.zoom_action.isChecked(),
+            [view.state["mouseMode"] for view in views],
+            [view.state["mouseEnabled"] for view in views],
+        )
+
+    off = [[False, False]] * 2
+    on = [[True, True]] * 2
+    pan, zoom = [ViewBox.PanMode] * 2, [ViewBox.RectMode] * 2
+    assert state()[:2] == (False, False) and state()[3] == off
+    bar.pan_action.trigger()
+    assert state() == (True, False, pan, on)
+    bar.zoom_action.trigger()
+    assert state() == (False, True, zoom, on)
+    bar.zoom_action.trigger()
+    assert state()[:2] == (False, False) and state()[3] == off
+
+
+def test_pyqtgraph_toolbar_home_shows_all_data(app):
+    plot = PlotTool(app, backend="pyqtgraph", active_update=False)
+    plot.set_autoscale(x=False, y=False)
+    plot.nav.home_action.trigger()
+    assert plot.autoscale_X and plot.autoscale_Y
+
+
+@pytest.mark.parametrize("suffix", ["png", "svg", "csv"])
+def test_pyqtgraph_toolbar_saves_the_plot(app, tmp_path, suffix):
+    plot = PlotTool(app, backend="pyqtgraph", active_update=False)
+    plot.update()
+    path = tmp_path / f"plot.{suffix}"
+    plot.nav.save(path)
+    assert path.stat().st_size > 0
+    if suffix == "csv":  # also the line on the right axis
+        assert path.read_text().splitlines()[0] == "a:x time,a:x,a:y time,a:y"
+    with pytest.raises(ValueError, match="png, svg, or csv"):
+        plot.nav.save(tmp_path / "plot.doc")

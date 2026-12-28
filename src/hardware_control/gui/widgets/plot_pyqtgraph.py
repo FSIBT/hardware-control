@@ -1,7 +1,22 @@
 """Draw plots with pyqtgraph."""
 
+import csv
+import itertools
+from pathlib import Path
+
+import matplotlib
 import pyqtgraph as pg
+import pyqtgraph.exporters
 from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QAction, QIcon, QPainter, QPixmap
+from PyQt6.QtSvg import QSvgGenerator
+from PyQt6.QtWidgets import (
+    QFileDialog,
+    QMessageBox,
+    QSizePolicy,
+    QToolBar,
+    QWidget,
+)
 
 from .plot_canvas import ALARM_COLOR, MIN_HEIGHT, PlotCanvas, format_time
 from .pyqtgraph_tools import keep_until_deleted
@@ -17,6 +32,117 @@ class TimeAxis(pg.DateAxisItem):
     def tickStrings(self, values, scale, spacing):
         time_range = self.range[1] - self.range[0]
         return [format_time(value, time_range, self.zone) for value in values]
+
+
+def toolbar_icon(name: str, widget: QWidget) -> QIcon:
+    """An icon of the toolbar of matplotlib, in the color of the text.
+
+    It can then also be seen in dark mode.
+    """
+    path = Path(matplotlib.get_data_path()) / "images" / f"{name}_large.png"
+    pixmap = QPixmap(str(path))
+    painter = QPainter(pixmap)
+    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
+    painter.fillRect(pixmap.rect(), widget.palette().windowText().color())
+    painter.end()
+    return QIcon(pixmap)
+
+
+class PyqtgraphToolbar(QToolBar):
+    """Buttons like those of matplotlib: Home, Pan, Zoom, and Save.
+
+    As in matplotlib, dragging with the mouse moves nothing until Pan or Zoom is on.
+    """
+
+    def __init__(self, canvas: "PyqtgraphCanvas") -> None:
+        super().__init__()
+        self.canvas = canvas
+        self.home_action = self._add("home", "Home", "Show all data again")
+        self.home_action.triggered.connect(canvas.reset.emit)
+        self.pan_action = self._add("move", "Pan", "Move with the left mouse button")
+        self.zoom_action = self._add("zoom_to_rect", "Zoom", "Zoom to a rectangle")
+        for action in (self.pan_action, self.zoom_action):
+            action.setCheckable(True)
+            action.triggered.connect(self._set_mode)
+        self.save_action = self._add("filesave", "Save", "Save the plot")
+        self.save_action.triggered.connect(self._ask_where)
+        self._set_mode()
+
+    def _add(self, icon: str, text: str, tip: str) -> QAction:
+        action = self.addAction(toolbar_icon(icon, self), text)
+        action.setToolTip(tip)
+        return action
+
+    def _set_mode(self) -> None:
+        """Pan and Zoom are never both on; the last one clicked stays."""
+        sender = self.sender()
+        for action in (self.pan_action, self.zoom_action):
+            if action is not sender:
+                action.setChecked(False)
+        pan, zoom = self.pan_action.isChecked(), self.zoom_action.isChecked()
+        for view in (self.canvas.view_1, self.canvas.view_2):
+            view.setMouseEnabled(pan or zoom, pan or zoom)
+            view.setMouseMode(pg.ViewBox.RectMode if zoom else pg.ViewBox.PanMode)
+
+    def _ask_where(self) -> None:
+        name, chosen = QFileDialog.getSaveFileName(
+            self, "Save the plot", "plot.png", "PNG (*.png);;SVG (*.svg);;CSV (*.csv)"
+        )
+        if not name:
+            return
+        path = Path(name)
+        if not path.suffix:
+            path = path.with_suffix("." + chosen.split()[0].lower())
+        try:
+            self.save(path)
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(self, "Plot not saved", str(error))
+
+    def save(self, path: str | Path) -> None:
+        """Save the plot as a picture (png, svg) or its lines as a table (csv)."""
+        path = Path(path)
+        suffix = path.suffix.lower()
+        if suffix == ".csv":
+            self._save_table(path)
+        elif suffix == ".svg":
+            self._save_svg(path)
+        elif suffix == ".png":
+            pg.exporters.ImageExporter(self.canvas.plot_item).export(str(path))
+        else:
+            raise ValueError(
+                f"A plot can be saved as png, svg, or csv, not {path.name}"
+            )
+
+    def _save_svg(self, path: Path) -> None:
+        """The exporter of pyqtgraph fails on the paths that Qt writes into an SVG."""
+        widget = self.canvas.widget
+        generator = QSvgGenerator()
+        generator.setFileName(str(path))
+        generator.setSize(widget.size())
+        generator.setViewBox(widget.rect())
+        painter = QPainter(generator)
+        widget.render(painter)
+        painter.end()
+        if not path.exists():
+            raise OSError(f"Could not write {path}")
+
+    def _save_table(self, path: Path) -> None:
+        """Two columns for each line, its times (seconds since 1970) and values.
+
+        The exporter of pyqtgraph would leave out the lines on the right axis.
+        """
+        lines = [(key, item) for (key, _), item in self.canvas.lines.items()]
+        columns = []
+        for _, item in lines:
+            times, values = item.getData()
+            columns += [
+                [] if times is None else times,
+                [] if values is None else values,
+            ]
+        with path.open("w", newline="") as file:
+            writer = csv.writer(file)
+            writer.writerow(name for key, _ in lines for name in (f"{key} time", key))
+            writer.writerows(itertools.zip_longest(*columns, fillvalue=""))
 
 
 class PyqtgraphCanvas(PlotCanvas):
@@ -56,6 +182,10 @@ class PyqtgraphCanvas(PlotCanvas):
                 axis = self.plot_item.getAxis(name)
                 axis.setPen("k")
                 axis.setTextPen("k")
+            self.toolbar = PyqtgraphToolbar(self)
+            self.toolbar.setSizePolicy(
+                QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed
+            )
         self.view_1.sigRangeChangedManually.connect(self._moved)
         # the button "A" in the corner, instead of what it does in pyqtgraph
         self.plot_item.autoBtn.clicked.disconnect()
