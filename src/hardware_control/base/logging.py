@@ -6,6 +6,7 @@ import logging.handlers
 import os
 from pathlib import Path
 import sys
+import time
 
 from platformdirs import user_log_dir
 
@@ -101,6 +102,44 @@ class LogFileHandler(logging.handlers.RotatingFileHandler):
             self._lock_file = None
 
 
+# seconds until the console shows the same error again
+REPEAT_SECONDS = 600
+
+
+class ConsoleErrors(logging.StreamHandler):
+    """Shows the errors on the console when the log goes into a file.
+
+    The same error is shown at most once every ``REPEAT_SECONDS``, e.g. that an
+    instrument is offline, and without its traceback: the file has everything.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(sys.stderr)
+        self.setLevel(logging.ERROR)
+        self._shown: dict[tuple, float] = {}
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        key = (record.name, record.getMessage())
+        now = time.monotonic()
+        if now - self._shown.get(key, -REPEAT_SECONDS) < REPEAT_SECONDS:
+            return False
+        if len(self._shown) > 1000:  # errors that contain a value, e.g. a time
+            self._shown = {
+                key: shown
+                for key, shown in self._shown.items()
+                if now - shown < REPEAT_SECONDS
+            }
+        self._shown[key] = now
+        return super().filter(record)
+
+    def format(self, record: logging.LogRecord) -> str:
+        text = f"{record.levelname}: {record.getMessage()}"
+        if record.exc_info and record.exc_info[1] is not None:
+            error = record.exc_info[1]
+            text += f" ({type(error).__name__}: {error}, more in the log file)"
+        return text
+
+
 # the handler of the last call to setup_logging
 _current_handler = None
 
@@ -156,6 +195,9 @@ def setup_logging(
     _current_handler = handler
     handler.setFormatter(logging.Formatter(format_str))
     handler.setLevel(loglevel)
+    handlers: list[logging.Handler] = [handler]
+    if output != "Console":
+        handlers.append(ConsoleErrors())
 
     # Clear all other handlers
     for name in logging.root.manager.loggerDict:
@@ -164,15 +206,13 @@ def setup_logging(
 
         if "hardware_control" in name:
             lgr.setLevel(loglevel)
-            lgr.handlers = []
-            lgr.addHandler(handler)
+            lgr.handlers = list(handlers)
         else:
             lgr.setLevel(logging.WARNING)
             lgr.handlers = []
 
     logger.setLevel(loglevel)
-    logger.handlers = []
-    logger.addHandler(handler)
+    logger.handlers = list(handlers)
 
 
 def setup_logging_docopt(logger, commands, app_name: str | None = None):

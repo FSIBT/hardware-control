@@ -214,3 +214,70 @@ def test_dev_null(logger):
 def test_missing_directory_of_a_given_file_is_an_error(directories, logger):
     with pytest.raises(FileNotFoundError):
         hc_logging.setup_logging(logger, directories / "missing" / "a.log")
+
+
+# -- errors on the console ------------------------------------------------------
+
+
+@pytest.fixture
+def hc_logger():
+    import hardware_control.base.Dataset  # noqa: F401  so that its logger exists
+
+    return logging.getLogger("hardware_control.base.Dataset")
+
+
+def test_errors_are_also_shown_on_the_console(directories, logger, hc_logger, capsys):
+    """Otherwise e.g. a mistake in the name of a channel is only in the file."""
+    hc_logging.setup_logging(logger, directories / "a.log")
+    capsys.readouterr()
+    hc_logger.error("nope not found in App.")
+    hc_logger.warning("only in the file")
+    logger.error("of the program")
+    err = capsys.readouterr().err
+    assert "ERROR: nope not found in App." in err
+    assert "ERROR: of the program" in err
+    assert "only in the file" not in err
+    text = (directories / "a.log").read_text()
+    assert "nope not found" in text and "only in the file" in text
+
+
+def test_the_same_error_is_shown_once_in_ten_minutes(
+    directories, logger, hc_logger, capsys, monkeypatch
+):
+    """An instrument that is offline would otherwise fill the console."""
+    now = [1000.0]
+    monkeypatch.setattr(hc_logging.time, "monotonic", lambda: now[0])
+    hc_logging.setup_logging(logger, directories / "a.log")
+    capsys.readouterr()
+    for _ in range(3):
+        hc_logger.error("(caen) cannot connect")
+    hc_logger.error("(psu) cannot connect")
+    now[0] += 599
+    hc_logger.error("(caen) cannot connect")
+    assert capsys.readouterr().err.count("cannot connect") == 2
+    now[0] += 2
+    hc_logger.error("(caen) cannot connect")
+    assert capsys.readouterr().err.count("(caen) cannot connect") == 1
+    assert (directories / "a.log").read_text().count("(caen) cannot connect") == 5
+
+
+def test_the_console_shows_no_traceback(directories, logger, hc_logger, capsys):
+    hc_logging.setup_logging(logger, directories / "a.log")
+    capsys.readouterr()
+    try:
+        1 / 0
+    except ZeroDivisionError:
+        hc_logger.exception("a hook failed")
+    err = capsys.readouterr().err
+    assert "ERROR: a hook failed (ZeroDivisionError: division by zero" in err
+    assert "Traceback" not in err
+    assert "Traceback" in (directories / "a.log").read_text()
+
+
+def test_errors_are_shown_once_when_logging_to_the_console(logger, hc_logger, capsys):
+    hc_logging.setup_logging(logger, "console")
+    capsys.readouterr()
+    hc_logger.error("nope not found in App.")
+    output = capsys.readouterr()
+    assert output.out.count("nope not found") == 1
+    assert output.err == ""
