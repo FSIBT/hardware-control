@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An instrument cannot have an empty name, a `:` in its name, or the name `time`, which
   datasets cannot use: the App logs an error and does not add it
 - An `HCOnOffButton` keeps its width when it turns on or off
+- The TPI keeps what was set in dummy mode, so its output can be turned on there
 
 ## [5.1.0] 2026-12-27
 
