@@ -354,6 +354,30 @@ def test_an_instrument_must_not_be_called_world(kind, caplog):
     assert "'world' is the name of the world of the simulation" in caplog.text
 
 
+@pytest.mark.parametrize("kind", ["instrument", "remote", "virtual"])
+@pytest.mark.parametrize(
+    "name, reason",
+    [
+        ("", "an instrument needs a name"),
+        ("a:b", "':' joins the instrument and the parameter"),
+        ("time", "'time' is the name of the column of the times in a dataset"),
+    ],
+)
+def test_names_that_datasets_cannot_use(kind, name, reason, caplog):
+    from fake_app import FakeApp
+
+    app = FakeApp(dummy=True)
+    with caplog.at_level(logging.ERROR):
+        if kind == "instrument":
+            app.add_instrument(Gauge(name))
+        elif kind == "remote":
+            app.add_remote_instrument(name, "127.0.0.1:5555")
+        else:
+            app.add_virtual_instrument(name, ["X"])
+    assert name not in app._data
+    assert reason in caplog.text
+
+
 def test_an_unknown_target_is_logged_once(lab, caplog):
     world = World(lab.app)
     world.compute(("HV", "V_READ"), lambda: 1.0, inputs=[])

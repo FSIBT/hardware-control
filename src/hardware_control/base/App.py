@@ -93,7 +93,10 @@ SIMULATION_COMMANDS = (
 # milliseconds between two checks for streams of remote instruments
 REMOTE_STREAM_INTERVAL = 15
 # names that an instrument cannot have, with the reason
-RESERVED_NAMES = {WORLD: "the name of the world of the simulation"}
+RESERVED_NAMES = {
+    WORLD: "the name of the world of the simulation",
+    "time": "the name of the column of the times in a dataset",
+}
 # seconds to save what is still waiting when the App is closed
 STREAM_FINISH_TIME = 60.0
 # the status that other programs get
@@ -692,12 +695,16 @@ class App(QApplication):
     @staticmethod
     def _reserved(name: str) -> bool:
         """Log an error and return True if an instrument cannot have this name."""
-        if name not in RESERVED_NAMES:
+        if not name:
+            reason = "an instrument needs a name"
+        elif ":" in name:
+            # datasets and alarms use "instrument:parameter"
+            reason = "':' joins the instrument and the parameter in a dataset"
+        elif name in RESERVED_NAMES:
+            reason = f"'{name}' is {RESERVED_NAMES[name]}"
+        else:
             return False
-        logger.error(
-            f"Cannot add the instrument '{name}': '{name}' is "
-            f"{RESERVED_NAMES[name]}, use another name"
-        )
+        logger.error(f"Cannot add the instrument '{name}': {reason}, use another name")
         return True
 
     def add_instrument(
