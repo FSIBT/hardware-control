@@ -392,3 +392,23 @@ def test_a_readback_replaces_an_edit_that_was_not_sent(app):
     app.show(spin, "5.1234")
     spin.value_change()
     assert app.sent == []
+
+
+def test_a_label_keeps_its_width_when_the_number_changes():
+    """Widgets next to it do not move when a value gets another digit."""
+    app = FakeApp({"P": 0.284})
+    label = HCLabel(app, "i", "P", "P", "kV", use_prefix=False)
+    widths = []
+    for value in (0.284, 12.284, 1.1, 0.284):
+        app.read["P"] = value
+        label.hc_update()
+        widths.append(label.minimumSizeHint().width())
+    assert len(set(widths)) == 1, widths
+    # a longer text gets the room it needs, and keeps it
+    app.read["P"] = "a text much longer than ten digits"
+    label.hc_update()
+    wide = label.minimumSizeHint().width()
+    assert wide > widths[0]
+    app.read["P"] = 1.0
+    label.hc_update()
+    assert label.minimumSizeHint().width() == wide

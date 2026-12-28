@@ -40,6 +40,7 @@ from PyQt6.QtGui import (
     QValidator,
 )
 from PyQt6 import QtCore
+from PyQt6.QtCore import QSize
 
 from ...base.hooks import call_hooks, keeps_unit
 from ...base.parameter import is_change, to_bool
@@ -484,6 +485,10 @@ class HCLabel(HCMixin, QLabel):
     use_prefix
         Use, e.g., "mV" for small values. With None, this depends on the unit, see
         :func:`~.widget_state.format_value`
+    min_width
+        The number of characters to keep room for. The label is as wide as this many
+        digits, or as the widest text it showed, so that widgets next to it do not
+        move when a value gets another digit
     """
 
     def __init__(
@@ -509,6 +514,10 @@ class HCLabel(HCMixin, QLabel):
         self.unit = unit
         self.use_prefix = use_prefix
         self.min_width = min_width
+        self._widest = 0  # the widest size hint, in pixels, of the texts shown
+        self.setAlignment(
+            QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter
+        )
 
     def widget_update(self, value) -> None:
         self.setText(value)
@@ -520,6 +529,24 @@ class HCLabel(HCMixin, QLabel):
         if self.min_width:
             text = text.rjust(self.min_width)
         super().setText(text)
+        self._widest = max(self._widest, super().sizeHint().width())
+
+    def _room(self, hint: QSize) -> QSize:
+        """``hint`` with room for the widest text and for ``min_width`` digits."""
+        margins = self.contentsMargins()
+        digits = (
+            self.fontMetrics().horizontalAdvance("0" * self.min_width)
+            + margins.left()
+            + margins.right()
+            + 2 * self.margin()
+        )
+        return QSize(max(hint.width(), self._widest, digits), hint.height())
+
+    def sizeHint(self) -> QSize:
+        return self._room(super().sizeHint())
+
+    def minimumSizeHint(self) -> QSize:
+        return self._room(super().minimumSizeHint())
 
     def show_unknown(self) -> None:
         self._show_text("unknown")
