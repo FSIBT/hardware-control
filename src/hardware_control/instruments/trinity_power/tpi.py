@@ -264,6 +264,7 @@ class TPI(Instrument):
                     f"{parameter} was not set: {e}", status=Status.REJECTED
                 )
                 return
+            checked = value
             if parameter in self.pre_hooks:
                 converted = call_hooks(self.pre_hooks[parameter], value)
                 if converted is None:
@@ -275,9 +276,13 @@ class TPI(Instrument):
             if value is None:
                 return
 
+            sent = value
             value = np.array(value, dtype=self.set_commands[parameter].parameter_type)
             msg = self.set_commands[parameter].command + value.tobytes()
             self._send(msg)
+            if self._dummy:
+                # read this value from now on, as with a real TPI
+                self._dummy_send(parameter, sent, checked)
             return
         self.report_problem(
             f"When calling 'Instrument.set_value': '{parameter}' not available in instrument '{self.name}'",

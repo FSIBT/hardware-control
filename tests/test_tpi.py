@@ -94,3 +94,19 @@ def test_problems_are_the_result():
     assert result[0] is Status.FAILED
     result = run_request(instrument, instrument.set_value, "FREQUENCY", "high")
     assert result[0] is Status.REJECTED
+
+
+def dummy_tpi():
+    instrument = TPI("tpi", "None")
+    instrument._dummy = instrument._online = True
+    return instrument
+
+
+@pytest.mark.parametrize(
+    "parameter, value",
+    [("OUTPUT_ON_OFF", True), ("OUTPUT_LEVEL", -3), ("FREQUENCY", 2_450_000)],
+)
+def test_dummy_mode_keeps_what_was_set(parameter, value):
+    instrument = dummy_tpi()
+    instrument[parameter] = value
+    assert instrument[parameter] == value
