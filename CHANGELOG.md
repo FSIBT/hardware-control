@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   e.g. in a status bar, do not move. It keeps room for `min_width` digits, or for the
   widest text it showed, and shows the value at the right
 - A `TracePlotter` does not show its plot as a window of its own, which flashed at startup
+- On macOS a program with a Python tab (`Qtconsole`) sometimes could not be activated at
+  startup: its window took no clicks and could not be closed. The tab now connects to its
+  kernel once the program is active
 
 ## [5.1.0] 2026-12-27
 
