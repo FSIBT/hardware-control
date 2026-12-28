@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   an instrument that does not exist. The same error is shown at most once every 10
   minutes and without its traceback; the file still has everything
 
+### Changed
+- `MultiPowerSupply` shows each channel in a compact box with its name as title: an
+  On/Off button, below it the power and the statuses that are on, and the rows set, out,
+  and max. A green arrow shows ramping, a reading at its max is red, and a setting above
+  its max is red and is not sent. Channels whose name is `None` or empty are not shown
+
 ### Fixed
 - An `HCLabel` keeps its width when a number gets another digit, so widgets next to it,
   e.g. in a status bar, do not move. It keeps room for `min_width` digits, or for the
