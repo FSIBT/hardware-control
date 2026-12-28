@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Pan and zoom of a plot with `backend="pyqtgraph"` move the right axis too
 - An instrument cannot have an empty name, a `:` in its name, or the name `time`, which
   datasets cannot use: the App logs an error and does not add it
+- An `HCOnOffButton` keeps its width when it turns on or off
 
 ## [5.1.0] 2026-12-27
 
