@@ -7,6 +7,8 @@ import os
 import sys
 
 import numpy as np
+from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QGuiApplication
 
 # The debugger of ipykernel (debugpy) otherwise prints a warning about frozen modules
 # when it is imported; it cannot be used in this tab anyway.
@@ -16,6 +18,19 @@ from qtconsole.rich_jupyter_widget import RichJupyterWidget
 
 from ...base.App import App
 from .interactive import DataAccess, InstrumentAccess, InteractiveTools, is_usable
+
+
+def _waits_for_activation() -> bool:
+    """Whether the program can still become the active one but is not yet.
+
+    Without a screen (offscreen in tests) a program never becomes active.
+    """
+    app = QGuiApplication.instance()
+    return (
+        app is not None
+        and app.platformName() not in ("offscreen", "minimal")
+        and app.applicationState() != Qt.ApplicationState.ApplicationActive
+    )
 
 
 class Qtconsole(RichJupyterWidget):
@@ -66,9 +81,26 @@ class Qtconsole(RichJupyterWidget):
         self.custom_interrupt = True
         self.custom_interrupt_requested.connect(self._interrupt)
 
+        # On macOS a program that is being activated can lose the activation when
+        # the console talks to its kernel, which runs in the same thread: the window
+        # then takes no clicks and cannot be closed. So it starts once it is active.
         self.kernel_client = self.kernel_manager.client()
-        self.kernel_client.start_channels()
+        if _waits_for_activation():
+            QGuiApplication.instance().applicationStateChanged.connect(
+                self._start_when_active
+            )
+        else:
+            self.kernel_client.start_channels()
         self.destroyed.connect(self.tools.close)
+
+    def _start_when_active(self, state: Qt.ApplicationState) -> None:
+        """Connect to the kernel once the program has become active."""
+        if state != Qt.ApplicationState.ApplicationActive:
+            return
+        QGuiApplication.instance().applicationStateChanged.disconnect(
+            self._start_when_active
+        )
+        self.kernel_client.start_channels()
 
     def update_names(self) -> None:
         """Offer all instruments by name, also those that were added later.

@@ -334,6 +334,27 @@ class TestConsole:
         assert time.monotonic() - start < 5
         assert "KeyboardInterrupt" in text
 
+    def test_starts_once_the_program_is_active(self, app, monkeypatch):
+        """While macOS activates a program, an answer of the console can make it
+        lose the activation: its window then takes no clicks and cannot be closed."""
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtWidgets import QApplication
+
+        from hardware_control.gui.widgets import qtconsole
+
+        monkeypatch.setattr(qtconsole, "_waits_for_activation", lambda: True)
+        console = hc.gui.Qtconsole(app)
+        try:
+            app.processEvents()
+            assert not console.kernel_client.channels_running
+            QApplication.instance().applicationStateChanged.emit(
+                Qt.ApplicationState.ApplicationActive
+            )
+            wait_until(app, lambda: "In [" in console._control.toPlainText())
+        finally:
+            console.tools.close()
+            console.kernel_client.stop_channels()
+
     def test_without_an_app(self, app):
         console = hc.gui.Qtconsole(None)
         assert console.tools.app is None
