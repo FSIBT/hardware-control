@@ -15,6 +15,7 @@ import sys
 import hardware_control as hc
 from hardware_control.base.alarm import Alarm
 from hardware_control.gui import widgets
+from PyQt6.QtCore import QEvent, QObject
 from PyQt6.QtWidgets import QWidget
 
 app = hc.App(dummy=True)
@@ -65,6 +66,21 @@ skipped = {
     "HCHeader",  # needs an image
 }
 
+
+class WindowsShown(QObject):
+    # notes each widget that is shown as a window of its own
+
+    def __init__(self):
+        super().__init__()
+        self.names = []
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Type.Show and isinstance(obj, QWidget):
+            if obj.isWindow():
+                self.names.append(type(obj).__name__)
+        return False
+
+
 created = {}
 for name in dir(widgets):
     if name in skipped or name == "qtconsole":  # its module
@@ -72,7 +88,12 @@ for name in dir(widgets):
     cls = getattr(widgets, name)
     if isinstance(cls, type) and issubclass(cls, (QWidget, widgets.HCDoubleSpinComboBox)):
         print("creating", name, flush=True)
+        # on macOS, a window that is shown takes the activation of the program
+        shown = WindowsShown()
+        app.installEventFilter(shown)
         created[name] = cls(*arguments[name])
+        app.removeEventFilter(shown)
+        assert shown.names == [], f"{name} showed a window: {shown.names}"
         if isinstance(created[name], QWidget):
             created[name].grab()  # paints it
 assert set(created) == set(arguments), set(arguments) ^ set(created)

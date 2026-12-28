@@ -93,7 +93,6 @@ class TracePlotter(QGroupBox):
 
         # Create pyqtgraph plot widget
         self.display = pg.PlotWidget()
-        self.display.show()
         self.display.setBackground(bkg_color)
 
         # First axis
