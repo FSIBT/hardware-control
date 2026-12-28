@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An `HCLabel` keeps its width when a number gets another digit, so widgets next to it,
   e.g. in a status bar, do not move. It keeps room for `min_width` digits, or for the
   widest text it showed, and shows the value at the right
+- A `TracePlotter` does not show its plot as a window of its own, which flashed at startup
 
 ## [5.1.0] 2026-12-27
 
