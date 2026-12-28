@@ -21,6 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   On/Off button, below it the power and the statuses that are on, and the rows set, out,
   and max. A green arrow shows ramping, a reading at its max is red, and a setting above
   its max is red and is not sent. Channels whose name is `None` or empty are not shown
+- The `MicrowaveController` shows the online state as a green "online" or a red
+  "offline", and the power and frequency that the instrument reads back. The power uses
+  the names of the levels and is 0 W while the output is off
 
 ### Fixed
 - An `HCLabel` keeps its width when a number gets another digit, so widgets next to it,
