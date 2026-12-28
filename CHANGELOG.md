@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On macOS a program with a Python tab (`Qtconsole`) sometimes could not be activated at
   startup: its window took no clicks and could not be closed. The tab now connects to its
   kernel once the program is active
+- Pan and zoom of a plot with `backend="pyqtgraph"` move the right axis too
 
 ## [5.1.0] 2026-12-27
 
